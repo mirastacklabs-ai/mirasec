@@ -43,7 +43,7 @@ patterns:
 
   - signatureId: ring-unparsed-public-key
     type: regex
-    value: '\bUnparsedPublicKey::new\s*\(\s*&?(?:\w+::)*((?:RSA_|ECDSA_|ED25519|X25519|ECDH_)\w*)'
+    value: '\bUnparsedPublicKey::new\s*\(\s*&?(?:\w+::)*((?:RSA_|ECDSA_)\w+|ED25519|X25519|ECDH_P\d+)\b'
     usage: signature
     scope: file
     evidence:
@@ -52,7 +52,7 @@ patterns:
 
   - signatureId: ring-private-key-generate
     type: regex
-    value: '\b(?:EphemeralPrivateKey|PrivateKey)::generate\s*\(\s*&?(?:\w+::)*(X25519|ECDH_P\w+)'
+    value: '\b(?:EphemeralPrivateKey|PrivateKey)::generate\s*\(\s*&?(?:\w+::)*(X25519|ECDH_P\d+)\b'
     usage: key_exchange
     scope: file
     evidence:
