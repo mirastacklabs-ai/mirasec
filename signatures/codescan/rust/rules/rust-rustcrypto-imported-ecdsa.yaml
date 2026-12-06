@@ -3,7 +3,7 @@ version: "0.1.2"
 language: rust
 description: "RustCrypto ECDSA key types used through an import (SigningKey::random); only in files that name a RustCrypto curve crate."
 tags: [crypto,rust,public-key]
-prefilter: ["p256", "p384", "p521", "k256"]
+prefilter: ["p256::ecdsa", "p384::ecdsa", "p521::ecdsa", "k256::ecdsa", "p256::{", "p384::{", "p521::{", "k256::{", "ecdsa::{"]
 patterns:
   - signatureId: rust-rustcrypto-imported-ecdsa-0
     type: regex
