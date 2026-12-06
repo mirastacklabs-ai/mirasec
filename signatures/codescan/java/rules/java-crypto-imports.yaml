@@ -1,0 +1,36 @@
+signatureId: java-crypto-imports
+version: 1.0.0
+language: java
+description: Detect Java crypto API usage and common crypto libraries (BouncyCastle)
+tags: [crypto,java,imports]
+patterns:
+  - signatureId: javax-crypto-import
+    type: regex
+    value: '^\\s*import\\s+(javax\\.crypto|java\\.security)'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.9
+
+  - signatureId: bouncycastle-import
+    type: regex
+    value: '^\\s*import\\s+org\\.bouncycastle'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.95
+
+  - signatureId: pom-dependency-bouncycastle
+    type: manifest
+    value:
+      path: "pom.xml"
+      xpath: "/project/dependencies/dependency[groupId='org.bouncycastle']"
+    scope: manifest
+    evidence:
+      fileMatch: true
+    confidence: 0.85
+
+componentMapping:
+  type: library
+  nameTemplate: "${detectedSymbol}"
+  versionSource: manifest

@@ -1,0 +1,42 @@
+---
+services:
+  mirasec:
+    build:
+      context: ../../
+      dockerfile: Dockerfile
+    container_name: mirasec-app
+    environment:
+      CONFIG_PATH: /app/config.yaml
+      MIRASEC_PORT: 8020
+      LOG_LEVEL: "debug"
+      # External services (set in .env or environment). Defaults point to local service names
+      WEAVIATE_HOST: "${WEAVIATE_HOST:-weaviate:8080}"
+      WEAVIATE_SCHEME: "${WEAVIATE_SCHEME:-http}"
+      WEAVIATE_API_KEY: "${WEAVIATE_API_KEY:-}"
+      VALKEY_URL: "${VALKEY_URL:-redis://valkey:6379}"
+      VALKEY_PASSWORD: "${VALKEY_PASSWORD:-}"
+    ports:
+      - "8020:8020"
+    # mirasec expects WEAVIATE and VALKEY to be available at the addresses above.
+    # When using external providers, do NOT rely on local compose-managed services.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8020/api || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - localdev_mirasec-net
+    restart: on-failure
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # NOTE: weaviate and valkey are no longer started by this compose file. Use external instances
+  # and set the corresponding environment variables (WEAVIATE_HOST, VALKEY_URL) in a .env file
+  # or via your environment when running the stack.
+networks:
+  localdev_mirasec-net:
+    external: true

@@ -1,0 +1,63 @@
+signatureId: quantum-safe-key-exchange
+language: endpointscan
+version: "1.0"
+description: "Post-quantum safe key exchange mechanisms"
+tags:
+  - quantum
+  - key-exchange
+  - pqc
+metadata:
+  category: quantum-safety
+  algorithm_type: key_exchange
+  threat_model: "Resistant to Shor's algorithm"
+  nist_reference: "NIST PQC Standardization Round 3"
+patterns:
+  - signatureId: kyber-quantum-safe
+    type: cipher_component
+    value: Kyber
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "CRYSTALS-Kyber is NIST-selected lattice-based KEM resistant to quantum attacks"
+      nist_selected: true
+      
+  - signatureId: kyber512-quantum-safe
+    type: cipher_component
+    value: Kyber512
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "Kyber-512 provides NIST Security Level 1 (AES-128 equivalent)"
+      security_level: 1
+      
+  - signatureId: kyber768-quantum-safe
+    type: cipher_component
+    value: Kyber768
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "Kyber-768 provides NIST Security Level 3 (AES-192 equivalent)"
+      security_level: 3
+      
+  - signatureId: kyber1024-quantum-safe
+    type: cipher_component
+    value: Kyber1024
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "Kyber-1024 provides NIST Security Level 5 (AES-256 equivalent)"
+      security_level: 5
+      
+  - signatureId: psk-quantum-safe
+    type: cipher_component
+    value: PSK
+    match: equals
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "Pre-Shared Key doesn't use public-key cryptography, quantum-safe if keys are securely distributed"
+      caveat: "Requires secure out-of-band key distribution"

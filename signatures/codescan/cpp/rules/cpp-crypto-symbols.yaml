@@ -1,0 +1,58 @@
+signatureId: cpp-crypto-symbols
+version: 1.0.0
+language: cpp
+description: Detect common C++ crypto libraries and symbols (Crypto++, Botan, OpenSSL)
+tags: [crypto,cpp,include,symbol]
+patterns:
+  - signatureId: cryptopp-include
+    type: regex
+    value: '#include\s*<cryptopp/|#include\s*<crypto++>'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: botan-namespace
+    type: regex
+    value: '\bBotan::[A-Za-z0-9_]+\b'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: openssl-link-cmake
+    type: regex
+    value: 'find_package\(OpenSSL|target_link_libraries\(.*OpenSSL::SSL\)'
+    scope: project
+    evidence:
+      fileMatch: true
+    confidence: 0.8
+
+  - signatureId: openssl-rand-bytes
+    type: regex
+    value: '\bRAND_bytes\s*\('
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-rsa-public-encrypt
+    type: regex
+    value: '\bRSA_public_encrypt\s*\('
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cryptopp-classes
+    type: regex
+    value: '\bCryptoPP::(AES|RSA|AutoSeededRandomPool|GCM)\b'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.88
+
+componentMapping:
+  type: library
+  nameTemplate: "${detectedSymbol}"
+  versionSource: none

@@ -1,0 +1,62 @@
+signatureId: quantum-vulnerable-authentication
+language: endpointscan
+version: "1.0"
+description: "Quantum-vulnerable digital signature algorithms (Shor's algorithm threat)"
+tags:
+  - quantum
+  - authentication
+  - signatures
+  - vulnerable
+metadata:
+  category: quantum-vulnerability
+  algorithm_type: authentication
+  threat_model: "Shor's algorithm (exponential speedup)"
+  nist_reference: "NIST FIPS 186-4"
+patterns:
+  - signatureId: rsa-sig-quantum-vulnerable
+    type: cipher_component
+    value: RSA
+    match: equals
+    severity: high
+    metadata:
+      quantum_safe: false
+      reason: "RSA signatures vulnerable to Shor's algorithm on quantum computers"
+      remediation: "Plan migration to CRYSTALS-Dilithium, Falcon, or SPHINCS+"
+      recommended_target: "2030-01-01"
+      priority: "P1"
+      
+  - signatureId: ecdsa-quantum-vulnerable
+    type: cipher_component
+    value: ECDSA
+    match: contains
+    severity: high
+    metadata:
+      quantum_safe: false
+      reason: "ECDSA vulnerable to Shor's algorithm (discrete logarithm problem on elliptic curves)"
+      remediation: "Plan migration to CRYSTALS-Dilithium, Falcon, or SPHINCS+"
+      recommended_target: "2030-01-01"
+      priority: "P1"
+      
+  - signatureId: dsa-quantum-vulnerable
+    type: cipher_component
+    value: DSA
+    match: contains
+    severity: high
+    metadata:
+      quantum_safe: false
+      reason: "DSA vulnerable to Shor's algorithm (discrete logarithm problem)"
+      remediation: "Plan migration to post-quantum signature schemes"
+      recommended_target: "2030-01-01"
+      priority: "P1"
+      
+  - signatureId: tls13-auth-quantum-vulnerable
+    type: cipher_component
+    value: TLS_1.3
+    match: equals
+    severity: high
+    metadata:
+      quantum_safe: false
+      reason: "TLS 1.3 uses ECDSA or RSA for authentication, both vulnerable to Shor's algorithm"
+      remediation: "Monitor for hybrid TLS 1.3 extensions with PQC signatures"
+      recommended_target: "2030-01-01"
+      priority: "P1"

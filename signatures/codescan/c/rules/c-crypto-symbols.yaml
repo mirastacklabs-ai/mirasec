@@ -1,0 +1,74 @@
+signatureId: c-crypto-symbols
+version: 1.0.0
+language: c
+description: Detect OpenSSL, mbedTLS and libsodium usage via includes, symbols and build flags
+tags: [crypto,c,include,symbol]
+patterns:
+  - signatureId: openssl-include
+    type: regex
+    value: '#include\s*<openssl/'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: evp-symbol
+    type: regex
+    value: '\bEVP_[A-Za-z0-9_]+\b'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: makefile-link-libcrypto
+    type: regex
+    value: '-lcrypto|-lssl'
+    scope: project
+    evidence:
+      fileMatch: true
+    confidence: 0.7
+
+  - signatureId: evp-encrypt-init
+    type: regex
+    value: '\bEVP_EncryptInit_ex\s*\('
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.9
+
+  - signatureId: rand-bytes
+    type: regex
+    value: '\bRAND_bytes\s*\('
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: aes-set-key
+    type: regex
+    value: '\bAES_set_encrypt_key\s*\('
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: mbedtls-include
+    type: regex
+    value: '#include\\s*<mbedtls/'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: libsodium-include
+    type: regex
+    value: '#include\\s*<sodium.h|#include\\s*<sodium/'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+componentMapping:
+  type: library
+  nameTemplate: "OpenSSL"
+  versionSource: none

@@ -1,0 +1,22 @@
+signatureId: weak-ciphers
+language: endpointscan
+description: "Detect endpoints that support weak or deprecated cipher suites"
+tags:
+  - tls
+  - ciphers
+patterns:
+  - signatureId: supports-3des
+    type: cipher_suite
+    value: DES-CBC3
+    match: present
+    severity: high
+  - signatureId: supports-rc4
+    type: cipher_suite
+    value: RC4
+    match: present
+    severity: high
+  - signatureId: supports-export
+    type: cipher_suite
+    value: EXPORT
+    match: present
+    severity: high

@@ -1,0 +1,27 @@
+signatureId: missing-headers-advanced
+language: endpointscan
+description: "Detect endpoints missing additional security headers"
+tags:
+  - http
+  - headers
+patterns:
+  - signatureId: missing-expect-ct
+    type: header_presence
+    value: Expect-CT
+    match: absent
+    severity: low
+  - signatureId: missing-permissions
+    type: header_presence
+    value: Permissions-Policy
+    match: absent
+    severity: low
+  - signatureId: missing-referrer
+    type: header_presence
+    value: Referrer-Policy
+    match: absent
+    severity: low
+  - signatureId: permissive-csp
+    type: header_presence
+    value: Content-Security-Policy
+    match: contains
+    severity: medium

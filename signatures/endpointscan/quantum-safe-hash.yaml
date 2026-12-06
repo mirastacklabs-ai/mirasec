@@ -1,0 +1,53 @@
+signatureId: quantum-safe-hash
+language: endpointscan
+version: "1.0"
+description: "NIST-approved quantum-safe hash algorithms"
+tags:
+  - quantum
+  - hash
+  - pqc
+metadata:
+  category: quantum-safety
+  algorithm_type: hash
+  threat_model: "Grover's algorithm (halves security bits)"
+  nist_reference: "NIST FIPS 180-4"
+patterns:
+  - signatureId: sha-384-quantum-safe
+    type: cipher_component
+    value: SHA-384
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "SHA-384 provides 192-bit post-quantum security against Grover's algorithm"
+      post_quantum_bits: 192
+      
+  - signatureId: sha-512-quantum-safe
+    type: cipher_component
+    value: SHA-512
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "SHA-512 provides 256-bit post-quantum security against Grover's algorithm"
+      post_quantum_bits: 256
+      
+  - signatureId: sha-256-quantum-safe
+    type: cipher_component
+    value: SHA-256
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "SHA-256 provides 128-bit post-quantum security against Grover's algorithm"
+      post_quantum_bits: 128
+      
+  - signatureId: sha256-quantum-safe
+    type: cipher_component
+    value: SHA256
+    match: equals
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "SHA256 provides 128-bit post-quantum security against Grover's algorithm"
+      post_quantum_bits: 128

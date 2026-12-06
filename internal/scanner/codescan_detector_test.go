@@ -1,0 +1,247 @@
+package scanner
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	uuid "github.com/gofrs/uuid/v5"
+	"github.com/mirastacklabs-ai/mirasec/internal/store"
+	"github.com/mirastacklabs-ai/mirasec/pkg/models"
+)
+
+func TestCompileSignatureRegex_AutoDotAllAndTags(t *testing.T) {
+	sig := store.Signature{Tags: []string{}}
+	pattern := "foo\nbar"
+	re, err := compileSignatureRegex(pattern, sig)
+	if err != nil {
+		t.Fatalf("compile error: %v", err)
+	}
+	if !re.MatchString("foo\nbar") {
+		t.Fatalf("expected dotall behavior for multiline pattern")
+	}
+
+	sig2 := store.Signature{Tags: []string{"case-insensitive"}}
+	re2, err := compileSignatureRegex("FOO", sig2)
+	if err != nil {
+		t.Fatalf("compile error: %v", err)
+	}
+	if !re2.MatchString("foo") {
+		t.Fatalf("expected case-insensitive match")
+	}
+
+	sig3 := store.Signature{Metadata: map[string]any{"flags": "i,s"}}
+	re3, err := compileSignatureRegex("A.*B", sig3)
+	if err != nil {
+		t.Fatalf("compile error: %v", err)
+	}
+	if !re3.MatchString("a\nB") {
+		t.Fatalf("expected flags from metadata to enable dotall and case-insensitive")
+	}
+}
+
+// minimal fake store for detector tests: only ListSignatures is used
+type fakeStoreForDetector struct {
+	sigs []store.Signature
+}
+
+func (f *fakeStoreForDetector) EnsureSchema(ctx context.Context) error { return nil }
+func (f *fakeStoreForDetector) CreateScanJob(ctx context.Context, job models.ScanJob) error {
+	return nil
+}
+func (f *fakeStoreForDetector) UpdateScanStatus(ctx context.Context, scanID uuid.UUID, status string, startedAt, finishedAt *time.Time) error {
+	return nil
+}
+func (f *fakeStoreForDetector) GetScanJob(ctx context.Context, scanID uuid.UUID) (*models.ScanJob, error) {
+	return nil, nil
+}
+func (f *fakeStoreForDetector) AppendEvent(ctx context.Context, event models.ProgressEvent) error {
+	return nil
+}
+func (f *fakeStoreForDetector) ListEvents(ctx context.Context, scanID uuid.UUID, limit int) ([]models.ProgressEvent, error) {
+	return nil, nil
+}
+func (f *fakeStoreForDetector) StoreDetection(ctx context.Context, detection models.Detection) error {
+	return nil
+}
+func (f *fakeStoreForDetector) StoreCBOM(ctx context.Context, envelope models.CBOMEnvelope) error {
+	return nil
+}
+func (f *fakeStoreForDetector) GetCBOM(ctx context.Context, scanID uuid.UUID) (*models.CBOMEnvelope, error) {
+	return nil, nil
+}
+func (f *fakeStoreForDetector) ListCBOMs(ctx context.Context, limit int, offset int) ([]models.CBOMEnvelope, error) {
+	return nil, nil
+}
+
+func (f *fakeStoreForDetector) ListScanJobs(ctx context.Context, limit int, offset int) ([]models.ScanJob, error) {
+	return nil, nil
+}
+func (f *fakeStoreForDetector) SearchCBOMsByGitURL(ctx context.Context, gitUrl string) ([]models.CBOMEnvelope, error) {
+	return nil, nil
+}
+func (f *fakeStoreForDetector) GetCBOMByObjectID(ctx context.Context, id uuid.UUID) (*models.CBOMEnvelope, error) {
+	return nil, nil
+}
+func (f *fakeStoreForDetector) UpdateScanMetadata(ctx context.Context, scanID uuid.UUID, metadata map[string]any) error {
+	return nil
+}
+func (f *fakeStoreForDetector) CreateSignature(ctx context.Context, s store.Signature) error {
+	return nil
+}
+func (f *fakeStoreForDetector) UpdateSignature(ctx context.Context, s store.Signature) error {
+	return nil
+}
+func (f *fakeStoreForDetector) DeleteSignature(ctx context.Context, id string) error { return nil }
+func (f *fakeStoreForDetector) GetSignature(ctx context.Context, id string) (*store.Signature, error) {
+	return nil, nil
+}
+func (f *fakeStoreForDetector) ListSignatures(ctx context.Context, language string, limit int, offset int) ([]store.Signature, error) {
+	return f.sigs, nil
+}
+func (f *fakeStoreForDetector) SearchSignatures(ctx context.Context, language string, tag string, vector []float32, limit int) ([]store.Signature, error) {
+	return nil, nil
+}
+
+// Crypto/Quantum stubs (no-op) to satisfy store.Store interface in tests
+func (f *fakeStoreForDetector) CreateCryptoAsset(ctx context.Context, a models.CryptoAsset) error {
+	return nil
+}
+
+func (f *fakeStoreForDetector) CreateTLSVulnerability(ctx context.Context, v models.TLSVulnerability) error {
+	return nil
+}
+
+func (f *fakeStoreForDetector) ListTLSVulnerabilities(ctx context.Context, scanID uuid.UUID, limit int, offset int) ([]models.TLSVulnerability, error) {
+	return nil, nil
+}
+func (f *fakeStoreForDetector) ListCryptoAssets(ctx context.Context, scanID uuid.UUID, limit int, offset int) ([]models.CryptoAsset, error) {
+	return nil, nil
+}
+func (f *fakeStoreForDetector) CreateQuantumFinding(ctx context.Context, q models.QuantumFinding) error {
+	return nil
+}
+func (f *fakeStoreForDetector) ListQuantumFindings(ctx context.Context, scanID uuid.UUID, limit int, offset int) ([]models.QuantumFinding, error) {
+	return nil, nil
+}
+
+// GetEndpointScanReport stub for tests
+func (f *fakeStoreForDetector) GetEndpointScanReport(ctx context.Context, scanID uuid.UUID) (*models.EndpointScanReport, error) {
+	return nil, nil
+}
+func (f *fakeStoreForDetector) CreateEndpointScanReport(ctx context.Context, r models.EndpointScanReport) error {
+	return nil
+}
+func (f *fakeStoreForDetector) ListEndpointScanReports(ctx context.Context, limit int, offset int) ([]models.EndpointScanReport, error) {
+	return nil, nil
+}
+func (f *fakeStoreForDetector) CreateNetworkDiscoveryScanReport(ctx context.Context, reportID, scanID uuid.UUID, report any) error {
+	return nil
+}
+func (f *fakeStoreForDetector) ListNetworkDiscoveryScanReports(ctx context.Context, limit, offset int) ([]string, error) {
+	return nil, nil
+}
+func (f *fakeStoreForDetector) GetNetworkDiscoveryScanReportByReportID(ctx context.Context, reportID uuid.UUID) (string, error) {
+	return "", nil
+}
+
+// Network discovery ingestion no-ops for tests
+func (f *fakeStoreForDetector) CreateHost(ctx context.Context, scanID uuid.UUID, hostIP string, metadata map[string]any) error {
+	return nil
+}
+func (f *fakeStoreForDetector) CreatePort(ctx context.Context, scanID uuid.UUID, hostIP string, portNum int, protocol, service string, serviceConfidence float64, isTls bool, metadata map[string]any) error {
+	return nil
+}
+func (f *fakeStoreForDetector) CreateTlsFinding(ctx context.Context, scanID uuid.UUID, endpoint string, portNum int, tlsVersion, cipher, serverName string, evidence map[string]any) error {
+	return nil
+}
+func (f *fakeStoreForDetector) CreateOsGuess(ctx context.Context, scanID uuid.UUID, hostIP, name string, confidence int) error {
+	return nil
+}
+
+func TestDetector_RegexMatch(t *testing.T) {
+	tmp := t.TempDir()
+	_ = os.WriteFile(filepath.Join(tmp, "sample.txt"), []byte("this contains PASSWORD=secret"), 0644)
+
+	// legacy newline-split pattern fallback will be used when PatternsJSON isn't JSON
+	fake := &fakeStoreForDetector{sigs: []store.Signature{{ID: "sig-pass", PatternsJSON: "PASSWORD=\\w+", Priority: 0.8}}}
+	d := NewCodescanDetector(fake)
+	comps, err := d.Detect(context.Background(), tmp)
+	if err != nil {
+		t.Fatalf("detect error: %v", err)
+	}
+	if len(comps) == 0 {
+		t.Fatalf("expected at least one detection")
+	}
+}
+
+func TestDetector_ManifestMatch(t *testing.T) {
+	tmp := t.TempDir()
+	_ = os.WriteFile(filepath.Join(tmp, "package.json"), []byte(`{"name":"example"}`), 0644)
+
+	fake := &fakeStoreForDetector{sigs: []store.Signature{{ID: "sig-pkg", PatternsJSON: "manifest:package.json", Priority: 0.5}}}
+	d := NewCodescanDetector(fake)
+	comps, err := d.Detect(context.Background(), tmp)
+	if err != nil {
+		t.Fatalf("detect error: %v", err)
+	}
+	if len(comps) == 0 {
+		t.Fatalf("expected at least one detection")
+	}
+}
+
+// TestDetector_FiltersEndpointScanSignatures verifies that the codescan detector
+// correctly excludes endpointscan signatures and only processes source code signatures
+func TestDetector_FiltersEndpointScanSignatures(t *testing.T) {
+	tmp := t.TempDir()
+	// Create a test file with some content that might match patterns
+	_ = os.WriteFile(filepath.Join(tmp, "test.java"), []byte("import java.security.MessageDigest;\nclass Test {}"), 0644)
+
+	// Create a mix of signatures: some for source code languages and some for endpointscan
+	fake := &fakeStoreForDetector{sigs: []store.Signature{
+		// Source code signatures that should be included
+		{ID: "java-sig", Language: "java", PatternsJSON: `[{"type":"regex","value":"import java\\.security\\.","signatureId":"java-sec"}]`, Priority: 0.8},
+		{ID: "python-sig", Language: "python", PatternsJSON: `[{"type":"regex","value":"import hashlib","signatureId":"python-hash"}]`, Priority: 0.7},
+		{ID: "generic-sig", Language: "generic", PatternsJSON: `[{"type":"regex","value":"password","signatureId":"generic-pwd"}]`, Priority: 0.6},
+
+		// HTTP endpoint scan signatures that should be excluded
+		{ID: "http-sig1", Language: "endpointscan", PatternsJSON: `[{"type":"cipher_component","value":"RSA","match":"equals","signatureId":"rsa-sig"}]`, Priority: 0.9},
+		{ID: "http-sig2", Language: "endpointscan", PatternsJSON: `[{"type":"header","value":"X-Frame-Options","signatureId":"frame-opts"}]`, Priority: 0.8},
+
+		// Another source code signature
+		{ID: "go-sig", Language: "go", PatternsJSON: `[{"type":"regex","value":"crypto/md5","signatureId":"go-md5"}]`, Priority: 0.5},
+	}}
+
+	d := NewCodescanDetector(fake)
+	detections, err := d.Detect(context.Background(), tmp)
+	if err != nil {
+		t.Fatalf("detect error: %v", err)
+	}
+
+	// Verify that we get detections (the java signature should match)
+	if len(detections) == 0 {
+		t.Fatal("expected at least one detection from java signature")
+	}
+
+	// Verify that none of the detections came from endpointscan signatures
+	// ComponentName contains the signature ID
+	for _, detection := range detections {
+		if detection.ComponentName == "http-sig1" || detection.ComponentName == "http-sig2" {
+			t.Errorf("detected pattern from endpointscan signature: %s (this should be filtered out)", detection.ComponentName)
+		}
+	}
+
+	// The detection should be from the java signature
+	foundJavaDetection := false
+	for _, detection := range detections {
+		if detection.ComponentName == "java-sig" {
+			foundJavaDetection = true
+			break
+		}
+	}
+	if !foundJavaDetection {
+		t.Error("expected to find detection from java source code signature")
+	}
+}

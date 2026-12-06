@@ -1,0 +1,173 @@
+# NIST FIPS aligned: 203 (ML-KEM), 204 (ML-DSA), 205 (SLH-DSA)
+
+defaults:
+  transitionMode: "hybrid"
+  policyRefs:
+    - "NIST-FIPS-203"   # ML-KEM
+    - "NIST-FIPS-204"   # ML-DSA
+    - "NIST-FIPS-205"   # SLH-DSA
+
+  # Practical defaults if your engine needs a concrete target:
+  defaultTargets:
+    key_exchange: "ML-KEM-768"
+    signature: "ML-DSA-65"
+    signature_long_term: "SLH-DSA"
+
+mappings:
+  # -------------------------
+  # 1) Public-key algorithms (quantum-vulnerable via Shor)
+  # -------------------------
+
+  # RSA family (common variants across languages / libraries)
+  - match:
+      assetType: "algorithm"
+      anyNamePrefix:
+        - "RSA"
+        - "RSASSA"
+        - "RSAES"
+        - "PKCS1"
+        - "OAEP"
+        - "PSS"
+        - "SHA1withRSA"
+        - "SHA256withRSA"
+        - "SHA384withRSA"
+        - "SHA512withRSA"
+    classify:
+      vulnerable: true
+      reason: "public_key_shor"
+      priority: "P0"
+      recommendedTargetByUsage:
+        key_exchange: "ML-KEM-768"
+        signature: "ML-DSA-65"
+      notes: "RSA is quantum-vulnerable. Migrate key establishment to ML-KEM and signatures to ML-DSA (or SLH-DSA for long-term signing)."
+
+  # ECC / ECDSA / EdDSA / curves / ECDH / KEX variants
+  - match:
+      assetType: "algorithm"
+      anyNamePrefix:
+        - "EC"
+        - "ECC"
+        - "ECDSA"
+        - "ECDH"
+        - "ECDHE"
+        - "Ed25519"
+        - "Ed448"
+        - "X25519"
+        - "X448"
+        - "secp"
+        - "prime256v1"
+        - "P-256"
+        - "P-384"
+        - "P-521"
+        - "curve25519"
+    classify:
+      vulnerable: true
+      reason: "public_key_shor"
+      priority: "P0"
+      recommendedTargetByUsage:
+        key_exchange: "ML-KEM-768"
+        signature: "ML-DSA-65"
+      notes: "ECC-based key exchange/signatures are quantum-vulnerable. Migrate to ML-KEM and ML-DSA; consider SLH-DSA for long-term signatures."
+
+  # Finite-field DH / DSA family
+  - match:
+      assetType: "algorithm"
+      anyNamePrefix:
+        - "DH"
+        - "DHE"
+        - "Diffie"
+        - "DiffieHellman"
+        - "DSA"
+    classify:
+      vulnerable: true
+      reason: "public_key_shor"
+      priority: "P0"
+      recommendedTargetByUsage:
+        key_exchange: "ML-KEM-768"
+        signature: "ML-DSA-65"
+      notes: "DH/DSA are quantum-vulnerable; migrate to ML-KEM / ML-DSA."
+
+  # -------------------------
+  # 2) Protocol-level assets
+  # -------------------------
+
+  - match:
+      assetType: "protocol"
+      anyNamePrefix: ["TLS", "SSL"]
+    classify:
+      vulnerable: true
+      reason: "public_key_shor"
+      priority: "P0"
+      recommendedTarget: "TLS1.3 + Hybrid KEX (ML-KEM + ECDHE where supported)"
+      transitionMode: "hybrid"
+      notes: "TLS uses public-key crypto for key exchange and authentication. Enable hybrid key exchange and migrate cert/signature schemes."
+
+  # -------------------------
+  # 3) Certificates / keys (inventory objects)
+  # -------------------------
+
+  - match:
+      assetType: "certificate"
+      anyNamePrefix: ["X.509", "X509", "CERT", "CERTIFICATE"]
+    classify:
+      vulnerable: true
+      reason: "public_key_shor"
+      priority: "P0"
+      recommendedTarget: "PQC-ready certificates (ML-DSA or SLH-DSA signatures) + hybrid transition where possible"
+      notes: "Certificates using RSA/ECDSA/EdDSA are quantum-vulnerable. Inventory + plan replacement to PQC-ready cert chains."
+
+  - match:
+      assetType: "key"
+      anyNamePrefix: ["RSA", "EC", "ECDSA", "ED25519", "ED448", "PRIVATE KEY", "PUBLIC KEY"]
+    classify:
+      vulnerable: true
+      reason: "public_key_shor"
+      priority: "P0"
+      recommendedTarget: "Replace classical public-key material; use ML-KEM for KEX and ML-DSA/SLH-DSA for signing"
+      notes: "Key material indicates deployed crypto. Treat as high priority inventory for migration."
+
+  # -------------------------
+  # 4) Symmetric & hash primitives (typically margin review)
+  # -------------------------
+
+  - match:
+      assetType: "algorithm"
+      anyNamePrefix:
+        - "AES"
+        - "HMAC"
+        - "SHA"
+        - "HKDF"
+        - "PBKDF"
+        - "scrypt"
+        - "bcrypt"
+        - "Argon2"
+        - "ChaCha20"
+        - "Poly1305"
+        - "GCM"
+    classify:
+      vulnerable: false
+      reason: "symmetric_margin"
+      priority: "P2"
+      recommendedTargetByUsage:
+        encryption: "AES-256 (or ChaCha20-Poly1305 with appropriate key sizes)"
+        mac: "HMAC-SHA-256/384/512 with sufficient key length"
+        hash: "SHA-256/384/512 or SHA-3"
+      notes: "Symmetric/hash are not broken by Shor; review key sizes and security margins."
+
+  # -------------------------
+  # 5) Already-PQC assets (mark as not vulnerable)
+  # -------------------------
+
+  - match:
+      assetType: "algorithm"
+      anyNamePrefix:
+        - "ML-KEM"
+        - "ML-DSA"
+        - "SLH-DSA"
+    classify:
+      vulnerable: false
+      reason: "not-applicable"
+      priority: "P3"
+      recommendedTarget: ""
+      transitionMode: "not-applicable"
+      notes: "Asset already aligns with NIST PQC FIPS families (203/204/205)."

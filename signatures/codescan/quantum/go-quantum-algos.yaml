@@ -1,0 +1,42 @@
+signatureId: go-quantum-algos
+version: 1.0.0
+language: go
+description: Detect Go imports and API usage for RSA/ECDSA and other crypto primitives relevant to quantum readiness
+tags: [crypto,go,quantum]
+patterns:
+  - signatureId: import-crypto-rsa
+    type: regex
+    value: '^\s*import\s+\(?[\s\S]*crypto/rsa[\s\S]*\)?'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.9
+
+  - signatureId: import-crypto-ecdsa
+    type: regex
+    value: '^\s*import\s+\(?[\s\S]*crypto/ecdsa[\s\S]*\)?'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.9
+
+  - signatureId: rsa-generatekey
+    type: regex
+    value: 'rsa\.GenerateKey\s*\('
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.95
+
+  - signatureId: ecdsa-generatekey
+    type: regex
+    value: 'ecdsa\.GenerateKey\s*\('
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.95
+
+componentMapping:
+  type: algorithm
+  nameTemplate: "${detectedSymbol}"
+  versionSource: none

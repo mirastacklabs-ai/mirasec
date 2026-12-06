@@ -1,0 +1,1058 @@
+package cbom
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	uuid "github.com/gofrs/uuid/v5"
+	"github.com/mirastacklabs-ai/mirasec/internal/cache/valkeycache"
+	"github.com/mirastacklabs-ai/mirasec/internal/engine"
+	"github.com/mirastacklabs-ai/mirasec/internal/logging"
+	gitpkg "github.com/mirastacklabs-ai/mirasec/internal/scan/git"
+	"github.com/mirastacklabs-ai/mirasec/internal/scanner"
+	"github.com/mirastacklabs-ai/mirasec/internal/store"
+	"github.com/mirastacklabs-ai/mirasec/pkg/cyclonedx"
+	"github.com/mirastacklabs-ai/mirasec/pkg/models"
+)
+
+// CBOMEngine is a minimal implementation of engine.Engine used for the first
+// iteration of the project. It intentionally does minimal work and can be
+// expanded with scanner orchestration logic and persistence.
+type CBOMEngine struct {
+	scanner    *scanner.Manager
+	store      store.Store
+	cache      valkeycache.CacheClient
+	policyPath string
+}
+
+// analyzeCryptoAndQuantum removed; related logic is implemented inline in ProcessScan.
+
+// New constructs a CBOM engine. Pass a non-nil store to have the engine
+// persist canonical CBOM envelopes via the store API when they are produced.
+func New(s store.Store, c valkeycache.CacheClient, policyPath string) engine.Engine {
+	return &CBOMEngine{scanner: scanner.NewManager(scanner.NewGoDetector(), scanner.NewPythonDetector()), store: s, cache: c, policyPath: policyPath}
+}
+
+func (c *CBOMEngine) Name() string { return "CBOMEngine" }
+
+func (c *CBOMEngine) Start(ctx context.Context) error { return nil }
+
+func (c *CBOMEngine) Stop(ctx context.Context) error { return nil }
+
+func (c *CBOMEngine) ProcessScan(ctx context.Context, input any) (string, error) {
+	if id, ok := c.handleBomPayload(input); ok {
+		// If a BOM payload was provided directly, persist via store if available.
+		if c.store != nil {
+			if m, ok := input.(map[string]any); ok {
+				// reconstruct BOM bytes
+				var bomBytes []byte
+				switch v := m["bom"].(type) {
+				case string:
+					bomBytes = []byte(v)
+				case []byte:
+					bomBytes = v
+				case map[string]any:
+					if b, err := json.Marshal(v); err == nil {
+						bomBytes = b
+					}
+				}
+				if len(bomBytes) > 0 {
+					// determine scanID if provided
+					var scanID uuid.UUID
+					if sid, ok := m["scanId"].(string); ok && sid != "" {
+						if parsed, err := uuid.FromString(sid); err == nil {
+							scanID = parsed
+						}
+					}
+					// If a projectIdentifier was provided as part of the engine input, use it when building the envelope
+					proj := ""
+					if p, ok := m["projectIdentifier"].(string); ok {
+						proj = p
+					}
+					env, err := models.NewCBOMEnvelope(scanID, proj, bomBytes, time.Now().UTC(), "")
+					if err == nil {
+						if err := c.store.StoreCBOM(ctx, env); err == nil {
+							// Persist final CBOM object id into scan metadata so clients can discover it
+							_ = c.store.UpdateScanMetadata(ctx, env.ScanID, map[string]any{"cbomObjectId": env.ID.String()})
+						}
+					}
+				}
+			}
+		}
+		return id, nil
+	}
+	if m, ok := input.(map[string]any); ok {
+		if repoVal, ok := m["repo"]; ok {
+			if repoURL, ok := repoVal.(string); ok && repoURL != "" {
+				return c.processRepo(ctx, m)
+			}
+		}
+	}
+	id := fmt.Sprintf("cbom-scan:%v", input)
+	return id, nil
+}
+
+func (c *CBOMEngine) handleBomPayload(input any) (string, bool) {
+	m, ok := input.(map[string]any)
+	if !ok {
+		return "", false
+	}
+	bomVal, ok := m["bom"]
+	if !ok {
+		return "", false
+	}
+	var bomBytes []byte
+	switch v := bomVal.(type) {
+	case string:
+		bomBytes = []byte(v)
+	case []byte:
+		bomBytes = v
+	case map[string]any:
+		b, err := json.Marshal(v)
+		if err == nil {
+			bomBytes = b
+		}
+	}
+	if len(bomBytes) == 0 {
+		return "", false
+	}
+	if h, err := cyclonedx.ComputeBomHash(bomBytes); err == nil {
+		return fmt.Sprintf("cbom:%s", h), true
+	}
+	return "", false
+}
+
+func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (string, error) {
+	// extract repo url from input
+	repoURL := ""
+	if rv, ok := input["repo"]; ok {
+		if s, ok := rv.(string); ok {
+			repoURL = s
+		}
+	}
+	// create a temp workdir that embeds the repository name for easier tracing
+	// derive a simple repo name from the repo URL and sanitize it
+	repoName := "repo"
+	if repoURL != "" {
+		repoName = strings.TrimSuffix(filepath.Base(repoURL), ".git")
+		// sanitize to avoid path characters
+		reSan := regexp.MustCompile(`[^a-zA-Z0-9._-]`)
+		repoName = reSan.ReplaceAllString(repoName, "-")
+		if repoName == "" {
+			repoName = "repo"
+		}
+	}
+	tmp, err := os.MkdirTemp("", fmt.Sprintf("cbom-clone-%s-", repoName))
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	gs := gitpkg.New()
+	if err := gs.Clone(ctx, repoURL, nil, tmp); err != nil {
+		return "", err
+	}
+	logging.Logger.Infow("processing repo", "repo", repoURL, "workdir", tmp)
+	components, err := c.scanner.Detect(ctx, tmp)
+	if err != nil {
+		return "", err
+	}
+
+	// parse scanId early so we can use it for deterministic bom-ref generation
+	var scanID uuid.UUID
+	if sid, ok := input["scanId"].(string); ok && sid != "" {
+		if parsed, err := uuid.FromString(sid); err == nil {
+			scanID = parsed
+		}
+	}
+
+	// Attempt to load the file->language mapping produced by the codescan detector
+	fileLangPath := filepath.Join(tmp, "mirasec_file_languages.json")
+	fileLang := map[string]string{}
+	if b, err := os.ReadFile(fileLangPath); err == nil {
+		_ = json.Unmarshal(b, &fileLang)
+	}
+	// If cache is configured and we have a scanId, stage the mapping in valkey for large monorepos
+	if c.cache != nil {
+		if sid, ok := input["scanId"].(string); ok && sid != "" {
+			// best-effort: store mapping under scan id
+			_ = c.cache.StageFileLanguages(ctx, sid, fileLang)
+		}
+	}
+
+	// Run codescan detector to produce detections. Persist detections only when
+	// a store is configured; but always run the detector so we can derive
+	// cryptographic evidence even when persistence is disabled.
+	var dets []models.Detection
+	// scanID was parsed earlier (if provided) for deterministic bom-ref generation
+	cd := scanner.NewCodescanDetector(c.store)
+	dets, derr := cd.Detect(ctx, tmp)
+	if derr != nil {
+		logging.Logger.Errorw("codescan detector error", "error", derr)
+	} else {
+		if c.store != nil {
+			if scanID == uuid.Nil && len(dets) > 0 {
+				logging.Logger.Warnw("codescan: detections produced but no scanId provided; set input[\"scanId\"] to attribute detections", "repo", repoURL)
+			}
+			for _, det := range dets {
+				// set scan id and persist
+				if scanID != uuid.Nil {
+					det.ScanID = scanID
+				}
+				if err := c.store.StoreDetection(ctx, det); err != nil {
+					// Log and continue; don't fail the whole scan because of persistence errors
+					// include evidence file/snippet for easier tracing
+					file := ""
+					snippet := ""
+					if len(det.Evidence) > 0 {
+						file = det.Evidence[0].File
+						snippet = det.Evidence[0].Snippet
+					}
+					logging.Logger.Errorw("failed to persist detection", "signature", det.ComponentName, "file", file, "snippet", snippet, "error", err)
+				}
+				// convert detection to Component and append for visibility
+				comp := scanner.Component{
+					Type:        "library",
+					Language:    det.Language,
+					Name:        det.ComponentName,
+					Description: det.DetectorName,
+				}
+				components = append(components, comp)
+			}
+		} else {
+			// No store configured: still convert detections to components so they
+			// appear in the BOM and can be analyzed for crypto evidence.
+			for _, det := range dets {
+				comp := scanner.Component{
+					Type:        "library",
+					Language:    det.Language,
+					Name:        det.ComponentName,
+					Description: det.DetectorName,
+				}
+				components = append(components, comp)
+			}
+		}
+		// Normalize evidence file paths to be repository-relative (do not leak temp path)
+		for di := range dets {
+			for ei := range dets[di].Evidence {
+				ef := dets[di].Evidence[ei].File
+				if ef == "" {
+					continue
+				}
+				if filepath.IsAbs(ef) {
+					if rel, err := filepath.Rel(tmp, ef); err == nil && !strings.HasPrefix(rel, "..") {
+						dets[di].Evidence[ei].File = rel
+					} else {
+						// fallback to basename to avoid leaking tmp path
+						dets[di].Evidence[ei].File = filepath.Base(ef)
+					}
+				}
+			}
+		}
+	}
+	// analyze cryptographic assets and compute a quantum readiness summary
+	// Use the scanner normalization + classifier to produce structured crypto assets and findings.
+	var cryptAssets []map[string]any
+	var qr map[string]any
+	if len(dets) > 0 {
+		// produce assets and findings using scanner helper
+		assets, findings := scanner.ProduceCryptoAssetsAndFindings(scanID, dets, c.policyPath)
+
+		// Persist assets and findings as first-class objects when a store is configured.
+		if c.store != nil {
+			for _, a := range assets {
+				if err := c.store.CreateCryptoAsset(ctx, a); err != nil {
+					logging.Logger.Errorw("failed to persist crypto asset", "name", a.Name, "error", err)
+				}
+			}
+			for _, f := range findings {
+				if err := c.store.CreateQuantumFinding(ctx, f); err != nil {
+					logging.Logger.Errorw("failed to persist quantum finding", "assetId", f.AssetID, "error", err)
+				}
+			}
+		}
+		// convert assets to generic maps for inclusion in BOM metadata
+		for _, a := range assets {
+			// include the asset id so consumers can correlate findings -> asset -> evidence
+			m := map[string]any{"id": a.ID.String(), "name": a.Name, "assetType": a.AssetType, "language": a.Language, "confidence": a.Confidence}
+			if a.Metadata != nil {
+				m["metadata"] = a.Metadata
+			}
+			if len(a.Evidence) > 0 {
+				m["evidence"] = a.Evidence
+			}
+			cryptAssets = append(cryptAssets, m)
+		}
+		// build a small quantum readiness summary from findings
+		vulnerable := []string{}
+		for _, f := range findings {
+			if f.Vulnerable {
+				vulnerable = append(vulnerable, f.AssetID.String())
+			}
+		}
+		score := "resistant-or-unknown"
+		if len(vulnerable) > 0 {
+			score = "vulnerable"
+		}
+		qr = map[string]any{"score": score, "vulnerable": vulnerable, "recommendation": "Consider migrating vulnerable classical algorithms to post-quantum equivalents where practical", "findings": findings}
+	} else {
+		cryptAssets, qr = nil, map[string]any{"score": "unknown", "notes": "no crypto detections"}
+	}
+
+	// Convert incoming components into maps for flexible post-processing
+	componentMaps := make([]map[string]any, 0, len(components))
+	for _, comp := range components {
+		componentMaps = append(componentMaps, comp.ToMap())
+	}
+
+	// Post-process components: dedupe, classify crypto assets, attach cryptoProperties
+	enriched := make([]map[string]any, 0, len(componentMaps)+len(cryptAssets))
+	seen := map[string]bool{}
+
+	// prepare quick lookup of analyzed crypto assets by lowercase name/algorithm
+	cryptoLookup := map[string]map[string]any{}
+	for _, a := range cryptAssets {
+		if alg, ok := a["algorithm"].(string); ok && alg != "" {
+			k := strings.ToLower(alg)
+			cryptoLookup[k] = a
+			// also add normalized key without separators for flexible matching
+			nk := strings.ReplaceAll(strings.ReplaceAll(k, "-", ""), "_", "")
+			cryptoLookup[nk] = a
+		}
+		if compName, ok := a["component"].(string); ok && compName != "" {
+			k := strings.ToLower(compName)
+			cryptoLookup[k] = a
+			nk := strings.ReplaceAll(strings.ReplaceAll(k, "-", ""), "_", "")
+			cryptoLookup[nk] = a
+		}
+	}
+
+	// Helper to canonicalize algorithm names into richer cryptoProperties
+	canonicalizeAlgorithm := func(name string, keyLength any) map[string]any {
+		cp := map[string]any{"assetType": "algorithm"}
+		algProps := map[string]any{}
+		lname := strings.ToLower(name)
+		// normalize common variants
+		lname = strings.ReplaceAll(lname, "_", "")
+		lname = strings.ReplaceAll(lname, "-", "")
+
+		// helper to get parameterSetIdentifier from keyLength
+		getParam := func() string {
+			if keyLength == nil {
+				return ""
+			}
+			switch v := keyLength.(type) {
+			case int:
+				return fmt.Sprintf("%d", v)
+			case int32:
+				return fmt.Sprintf("%d", v)
+			case int64:
+				return fmt.Sprintf("%d", v)
+			case float64:
+				return fmt.Sprintf("%d", int(v))
+			case string:
+				return v
+			default:
+				return ""
+			}
+		}
+
+		// mapping table (small) - keys are normalized lower-case names without separators
+		var oid string
+		switch {
+		case strings.HasPrefix(lname, "sha256") || lname == "sha256":
+			algProps["primitive"] = "hash"
+			algProps["parameterSetIdentifier"] = "256"
+			algProps["cryptoFunctions"] = []string{"digest"}
+			oid = "2.16.840.1.101.3.4.2.1"
+		case strings.HasPrefix(lname, "sha384") || lname == "sha384":
+			algProps["primitive"] = "hash"
+			algProps["parameterSetIdentifier"] = "384"
+			algProps["cryptoFunctions"] = []string{"digest"}
+			oid = "2.16.840.1.101.3.4.2.2"
+		case strings.HasPrefix(lname, "sha224") || lname == "sha224":
+			algProps["primitive"] = "hash"
+			algProps["parameterSetIdentifier"] = "224"
+			algProps["cryptoFunctions"] = []string{"digest"}
+			oid = "2.16.840.1.101.3.4.2.4"
+		case strings.HasPrefix(lname, "sha512") || lname == "sha512":
+			algProps["primitive"] = "hash"
+			algProps["parameterSetIdentifier"] = "512"
+			algProps["cryptoFunctions"] = []string{"digest"}
+			oid = "2.16.840.1.101.3.4.2.3"
+		case strings.HasPrefix(lname, "sha1") || lname == "sha1":
+			algProps["primitive"] = "hash"
+			algProps["parameterSetIdentifier"] = "160"
+			algProps["cryptoFunctions"] = []string{"digest"}
+			// common SHA1 OID
+			oid = "1.3.14.3.2.26"
+		case strings.HasPrefix(lname, "sha3") || strings.HasPrefix(lname, "sha-3"):
+			algProps["primitive"] = "hash"
+			algProps["cryptoFunctions"] = []string{"digest"}
+			// map SHA3 variants
+			if strings.Contains(lname, "224") {
+				algProps["parameterSetIdentifier"] = "224"
+				oid = "2.16.840.1.101.3.4.2.7"
+			} else if strings.Contains(lname, "256") {
+				algProps["parameterSetIdentifier"] = "256"
+				oid = "2.16.840.1.101.3.4.2.8"
+			} else if strings.Contains(lname, "384") {
+				algProps["parameterSetIdentifier"] = "384"
+				oid = "2.16.840.1.101.3.4.2.9"
+			} else if strings.Contains(lname, "512") {
+				algProps["parameterSetIdentifier"] = "512"
+				oid = "2.16.840.1.101.3.4.2.10"
+			}
+		case strings.HasPrefix(lname, "shake"):
+			algProps["primitive"] = "hash"
+			algProps["cryptoFunctions"] = []string{"digest"}
+			// SHAKE (extendable-output) OIDs (shake128/shake256)
+			if strings.Contains(lname, "128") {
+				oid = "2.16.840.1.101.3.4.2.11"
+			} else if strings.Contains(lname, "256") {
+				oid = "2.16.840.1.101.3.4.2.12"
+			}
+		case strings.HasPrefix(lname, "hmacsha512") || strings.HasPrefix(lname, "hmacha512"):
+			algProps["primitive"] = "mac"
+			algProps["cryptoFunctions"] = []string{"tag"}
+			oid = "1.2.840.113549.2.11"
+		case strings.HasPrefix(lname, "hmacsha384") || strings.HasPrefix(lname, "hmacha384"):
+			algProps["primitive"] = "mac"
+			algProps["cryptoFunctions"] = []string{"tag"}
+			oid = "1.2.840.113549.2.10"
+		case strings.HasPrefix(lname, "hmacsha256") || strings.HasPrefix(lname, "hmacha256"):
+			algProps["primitive"] = "mac"
+			algProps["cryptoFunctions"] = []string{"tag"}
+			oid = "1.2.840.113549.2.9"
+		case strings.HasPrefix(lname, "hmacsha224") || strings.HasPrefix(lname, "hmacha224"):
+			algProps["primitive"] = "mac"
+			algProps["cryptoFunctions"] = []string{"tag"}
+			oid = "1.2.840.113549.2.8"
+		case strings.HasPrefix(lname, "hmacsha1") || strings.HasPrefix(lname, "hmacha1"):
+			algProps["primitive"] = "mac"
+			algProps["cryptoFunctions"] = []string{"tag"}
+			oid = "1.2.840.113549.2.7"
+		case strings.HasPrefix(lname, "rsa"):
+			algProps["primitive"] = "pke"
+			algProps["cryptoFunctions"] = []string{"keygen"}
+			if p := getParam(); p != "" {
+				algProps["parameterSetIdentifier"] = p
+			}
+			oid = "1.2.840.113549.1.1.1"
+			// special cases: RSA-PSS and OAEP variants
+			if strings.Contains(lname, "pss") {
+				oid = "1.2.840.113549.1.1.10"
+			}
+			if strings.Contains(lname, "oaep") {
+				// OAEP is an encryption padding mode; hint at encryption functionality
+				algProps["cryptoFunctions"] = append(algProps["cryptoFunctions"].([]string), "encryption")
+			}
+		case strings.HasPrefix(lname, "dsa"):
+			algProps["primitive"] = "signature"
+			algProps["cryptoFunctions"] = []string{"keygen"}
+			if p := getParam(); p != "" {
+				algProps["parameterSetIdentifier"] = p
+			}
+			oid = "1.2.840.10040.4.1"
+		case strings.HasPrefix(lname, "ecdsa") || strings.HasPrefix(lname, "ec"):
+			algProps["primitive"] = "pke"
+			algProps["cryptoFunctions"] = []string{"keygen"}
+			if p := getParam(); p != "" {
+				algProps["parameterSetIdentifier"] = p
+			}
+			// map common curve names to OIDs when present in the name
+			if strings.Contains(lname, "p-256") || strings.Contains(lname, "secp256r1") || strings.Contains(lname, "prime256v1") {
+				oid = "1.2.840.10045.3.1.7"
+			} else if strings.Contains(lname, "p-384") || strings.Contains(lname, "secp384r1") {
+				oid = "1.3.132.0.34"
+			} else if strings.Contains(lname, "p-521") || strings.Contains(lname, "secp521r1") {
+				oid = "1.3.132.0.35"
+			}
+		case strings.HasPrefix(lname, "ed25519"):
+			algProps["primitive"] = "signature"
+			algProps["cryptoFunctions"] = []string{"sig"}
+		case strings.HasPrefix(lname, "ed448"):
+			algProps["primitive"] = "signature"
+			algProps["cryptoFunctions"] = []string{"sig"}
+			// EdDSA OIDs
+			if strings.Contains(lname, "ed25519") {
+				oid = "1.3.101.112"
+			} else if strings.Contains(lname, "ed448") {
+				oid = "1.3.101.113"
+			}
+		case strings.HasPrefix(lname, "aes"):
+			algProps["primitive"] = "symmetric"
+			if p := getParam(); p != "" {
+				algProps["parameterSetIdentifier"] = p
+			}
+			// map common AES mode OIDs when mode appears in name
+			if strings.Contains(lname, "cbc") {
+				switch algProps["parameterSetIdentifier"] {
+				case "128":
+					oid = "2.16.840.1.101.3.4.1.2"
+				case "192":
+					oid = "2.16.840.1.101.3.4.1.22"
+				case "256":
+					oid = "2.16.840.1.101.3.4.1.42"
+				}
+			} else if strings.Contains(lname, "gcm") {
+				switch algProps["parameterSetIdentifier"] {
+				case "128":
+					oid = "2.16.840.1.101.3.4.1.6"
+				case "192":
+					oid = "2.16.840.1.101.3.4.1.26"
+				case "256":
+					oid = "2.16.840.1.101.3.4.1.46"
+				}
+			} else if strings.Contains(lname, "ecb") {
+				// AES-ECB OIDs per key size
+				switch algProps["parameterSetIdentifier"] {
+				case "128":
+					oid = "2.16.840.1.101.3.4.1.1"
+				case "192":
+					oid = "2.16.840.1.101.3.4.1.21"
+				case "256":
+					oid = "2.16.840.1.101.3.4.1.41"
+				}
+			}
+		default:
+			// fallback: mark as other
+			algProps["primitive"] = "other"
+		}
+
+		if len(algProps) > 0 {
+			cp["algorithmProperties"] = algProps
+		}
+		if oid != "" {
+			cp["oid"] = oid
+		}
+		return cp
+	}
+
+	// Helper to create deterministic bom-ref using scanID + repoURL + name
+	makeBomRef := func(name string) string {
+		base := name
+		if repoURL != "" {
+			base = fmt.Sprintf("%s|%s", repoURL, name)
+		}
+		if scanID != uuid.Nil {
+			base = fmt.Sprintf("%s|%s", scanID.String(), base)
+		}
+		u := uuid.NewV5(uuid.Nil, base)
+		return u.String()
+	}
+
+	// If no cryptographic assets were discovered, avoid heuristic classification
+	// of components as cryptographic assets. This prevents noisy "unknown" or
+	// speculative entries when there is no evidence of crypto usage in the
+	// scan. The detection-driven path (cryptoLookup) remains active when
+	// cryptAssets is non-empty.
+
+	for _, comp := range componentMaps {
+		name, _ := comp["name"].(string)
+		lname := strings.ToLower(name)
+		lnameNorm := strings.ReplaceAll(strings.ReplaceAll(lname, "-", ""), "_", "")
+
+		// Skip noisy aggregator signature components when we already have crypto assets
+		if strings.Contains(lname, "java-crypto") && len(cryptAssets) > 0 {
+			continue
+		}
+
+		// if this component matches a crypto asset, convert and enrich it
+		// try strict then normalized lookup
+		var a map[string]any
+		var ok bool
+		if a, ok = cryptoLookup[lname]; !ok {
+			a, ok = cryptoLookup[lnameNorm]
+		}
+		if ok {
+			comp["type"] = "cryptographic-asset"
+			// attach cryptoProperties using canonicalization helper
+			algName := name
+			if aAlg, ok2 := a["algorithm"].(string); ok2 && aAlg != "" {
+				algName = aAlg
+			}
+			cp := canonicalizeAlgorithm(algName, a["keyLength"])
+			if len(cp) > 0 {
+				comp["cryptoProperties"] = cp
+			}
+			// prefer evidence from analyzed asset if not present
+			if comp["evidence"] == nil {
+				if ev, ok := a["evidence"]; ok {
+					comp["evidence"] = ev
+				}
+			}
+		} else {
+			// only attempt heuristic classification when we have some crypto assets
+			// discovered by detectors; otherwise skip to avoid noisy/logging of
+			// speculative cryptographic-asset components.
+			if shouldClassifyAsCrypto(name, cryptAssets) {
+				comp["type"] = "cryptographic-asset"
+				// canonicalize heuristically
+				if cp := canonicalizeAlgorithm(name, nil); len(cp) > 0 {
+					comp["cryptoProperties"] = cp
+				} else {
+					comp["cryptoProperties"] = map[string]any{"algorithm": name}
+				}
+			}
+		}
+
+		// generate deterministic bom-ref for component
+		if comp["bom-ref"] == nil {
+			if br := makeBomRef(name); br != "" {
+				comp["bom-ref"] = br
+			}
+		}
+
+		key := fmt.Sprintf("%s|%s", comp["type"], strings.ToLower(name))
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		enriched = append(enriched, comp)
+	}
+
+	// Ensure all analyzed cryptAssets are represented as components
+	for _, a := range cryptAssets {
+		// determine canonical name (prefer algorithm then component)
+		name := ""
+		if v, ok := a["algorithm"].(string); ok && v != "" {
+			name = v
+		} else if v, ok := a["component"].(string); ok && v != "" {
+			name = v
+		}
+		// Skip assets without a usable name to avoid adding spurious "unknown" components
+		if name == "" {
+			continue
+		}
+		key := fmt.Sprintf("%s|%s", "cryptographic-asset", strings.ToLower(name))
+		if seen[key] {
+			continue
+		}
+		compMap := map[string]any{"type": "cryptographic-asset", "name": name}
+		if ev, ok := a["evidence"]; ok {
+			compMap["evidence"] = ev
+		}
+		// canonicalize cryptoProperties for asset
+		algName := name
+		if aAlg, ok := a["algorithm"].(string); ok && aAlg != "" {
+			algName = aAlg
+		}
+		if cp := canonicalizeAlgorithm(algName, a["keyLength"]); len(cp) > 0 {
+			compMap["cryptoProperties"] = cp
+		}
+		if br := makeBomRef(name); br != "" {
+			compMap["bom-ref"] = br
+		}
+		enriched = append(enriched, compMap)
+		seen[key] = true
+	}
+
+	componentMaps = enriched
+	// When no components were detected, leave the components array empty instead of
+	// inserting a placeholder {"name":"unknown""} which pollutes CBOM outputs.
+	// Build CycloneDX BOM and enrich with mirador-specific metadata
+	bom := map[string]any{
+		"specVersion": "1.6",
+		"components":  componentMaps,
+	}
+	// attach file->language mapping into the BOM under a vendor extension
+	if len(fileLang) > 0 {
+		bom["x-mirasec-file-languages"] = fileLang
+	}
+	if len(cryptAssets) > 0 {
+		bom["x-mirasec-cryptographic-assets"] = cryptAssets
+	}
+	if len(qr) > 0 {
+		bom["x-mirasec-quantum-readiness"] = qr
+		// also provide a more queryable quantum-properties entry
+		bom["x-mirasec-quantum-properties"] = qr
+	}
+	b, err := json.Marshal(bom)
+	if err != nil {
+		return "", err
+	}
+	h, err := cyclonedx.ComputeBomHash(b)
+	if err != nil {
+		return "", err
+	}
+	cbomID := fmt.Sprintf("cbom:%s", h)
+	// Persist canonical CBOMEnvelope via store if available. Use scanId from
+	// input when present.
+	if c.store != nil {
+		var scanID uuid.UUID
+		if sid, ok := input["scanId"].(string); ok && sid != "" {
+			if parsed, err := uuid.FromString(sid); err == nil {
+				scanID = parsed
+			}
+		}
+		proj := ""
+		if p, ok := input["projectIdentifier"].(string); ok {
+			proj = p
+		}
+		env, err := models.NewCBOMEnvelope(scanID, proj, b, time.Now().UTC(), repoURL)
+		if err == nil {
+			// attach quantum readiness summary into envelope metadata for storage
+			if env.Metadata == nil {
+				env.Metadata = map[string]any{}
+			}
+			if len(qr) > 0 {
+				env.Metadata["quantumReadiness"] = qr
+			}
+			if len(cryptAssets) > 0 {
+				env.Metadata["cryptographicAssets"] = cryptAssets
+			}
+			// gitUrl is stored on the envelope directly (set when the envelope was created)
+			// persist both CBOM envelope and a summary quantum readiness property for fast queries
+			if err := c.store.StoreCBOM(ctx, env); err != nil {
+				logging.Logger.Errorw("failed to store cbom", "error", err)
+			}
+			// If storing the CBOM succeeded, attempt to remove the temporary
+			// clone directory used for the scan to avoid leaving artifacts.
+			if err == nil {
+				if tmp != "" {
+					if remErr := os.RemoveAll(tmp); remErr != nil {
+						logging.Logger.Errorw("failed to remove tmp clone dir", "dir", tmp, "error", remErr)
+					} else {
+						logging.Logger.Infow("removed tmp clone dir after successful cbom persist", "dir", tmp)
+					}
+				}
+			}
+			// store quantum readiness summary separately in scan metadata for quick UI access
+			if scanID != uuid.Nil {
+				// Only update scan metadata if the ScanJob exists; avoid creating orphan scan records.
+				if sj, err := c.store.GetScanJob(ctx, scanID); err == nil && sj != nil {
+					// include gitUrl (when available) in scan metadata and CBOM metadata for traceability
+					meta := map[string]any{"quantumReadiness": qr}
+					if repoURL != "" {
+						meta["gitUrl"] = repoURL
+					}
+					_ = c.store.UpdateScanMetadata(ctx, scanID, meta)
+					// CBOM envelope metadata already includes gitUrl when repoURL was available
+				}
+			}
+		}
+	}
+	return cbomID, nil
+}
+
+// ProcessEndpointScan accepts endpoint-specific scan results and converts them
+// into a CycloneDX CBOM envelope with cryptographic assets mapped from the
+// provided protocols, cipher suites, and certificates. The input map should
+// contain keys: "scanId" (string uuid), "endpoint" (string), "protocols"
+// ([]string), "cipherSuites" ([]string), "certificates" ([]map[string]any).
+func (c *CBOMEngine) ProcessEndpointScan(ctx context.Context, input map[string]any) (string, error) {
+	// parse scan ID if provided
+	var scanID uuid.UUID
+	if sid, ok := input["scanId"].(string); ok && sid != "" {
+		if parsed, err := uuid.FromString(sid); err == nil {
+			scanID = parsed
+		}
+	}
+	endpoint := ""
+	if e, ok := input["endpoint"].(string); ok {
+		endpoint = e
+	}
+
+	cryptAssets := make([]map[string]any, 0)
+
+	// protocols
+	if ps, ok := input["protocols"].([]string); ok {
+		for _, p := range ps {
+			id := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|protocol|%s", scanID.String(), p))
+			m := map[string]any{"id": id.String(), "name": p, "assetType": "protocol"}
+			if endpoint != "" {
+				m["evidence"] = []map[string]any{{"endpoint": endpoint}}
+			}
+			cryptAssets = append(cryptAssets, m)
+		}
+	} else if psi, ok := input["protocols"].([]any); ok {
+		for _, pi := range psi {
+			if p, ok := pi.(string); ok {
+				id := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|protocol|%s", scanID.String(), p))
+				m := map[string]any{"id": id.String(), "name": p, "assetType": "protocol"}
+				if endpoint != "" {
+					m["evidence"] = []map[string]any{{"endpoint": endpoint}}
+				}
+				cryptAssets = append(cryptAssets, m)
+			}
+		}
+	}
+
+	// cipher suites
+	keyExchangesSeen := map[string]bool{}
+	if cs, ok := input["cipherSuites"].([]string); ok {
+		for _, cstr := range cs {
+			id := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|cipher|%s", scanID.String(), cstr))
+			m := map[string]any{"id": id.String(), "name": cstr, "assetType": "cipher-suite"}
+			if endpoint != "" {
+				m["evidence"] = []map[string]any{{"endpoint": endpoint}}
+			}
+			cryptAssets = append(cryptAssets, m)
+
+			// Extract key-exchange algorithm from cipher suite name and add as separate asset
+			if kx := extractKeyExchangeFromCipher(cstr); kx != "" {
+				if !keyExchangesSeen[kx] {
+					keyExchangesSeen[kx] = true
+					kxid := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|kx|%s", scanID.String(), kx))
+					km := map[string]any{"id": kxid.String(), "name": kx, "assetType": "key-exchange"}
+					if endpoint != "" {
+						km["evidence"] = []map[string]any{{"endpoint": endpoint}}
+					}
+					cryptAssets = append(cryptAssets, km)
+				}
+			}
+		}
+	} else if csi, ok := input["cipherSuites"].([]any); ok {
+		for _, ci := range csi {
+			if cstr, ok := ci.(string); ok {
+				id := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|cipher|%s", scanID.String(), cstr))
+				m := map[string]any{"id": id.String(), "name": cstr, "assetType": "cipher-suite"}
+				if endpoint != "" {
+					m["evidence"] = []map[string]any{{"endpoint": endpoint}}
+				}
+				cryptAssets = append(cryptAssets, m)
+
+				// Extract key-exchange algorithm
+				if kx := extractKeyExchangeFromCipher(cstr); kx != "" {
+					if !keyExchangesSeen[kx] {
+						keyExchangesSeen[kx] = true
+						kxid := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|kx|%s", scanID.String(), kx))
+						km := map[string]any{"id": kxid.String(), "name": kx, "assetType": "key-exchange"}
+						if endpoint != "" {
+							km["evidence"] = []map[string]any{{"endpoint": endpoint}}
+						}
+						cryptAssets = append(cryptAssets, km)
+					}
+				}
+			}
+		}
+	}
+
+	// certificates
+	if certs, ok := input["certificates"].([]map[string]any); ok {
+		for _, cert := range certs {
+			name := "certificate"
+			if alg, ok := cert["algorithm"].(string); ok && alg != "" {
+				name = alg
+				if ks, ok := cert["keySize"]; ok {
+					name = fmt.Sprintf("%s-%v", alg, ks)
+				}
+			}
+			id := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|cert|%s", scanID.String(), name))
+			m := map[string]any{"id": id.String(), "name": name, "assetType": "certificate-signature"}
+			if endpoint != "" {
+				m["evidence"] = []map[string]any{{"endpoint": endpoint}}
+			}
+			if len(cert) > 0 {
+				m["metadata"] = cert
+			}
+			cryptAssets = append(cryptAssets, m)
+		}
+	} else if certsAny, ok := input["certificates"].([]any); ok {
+		for _, ci := range certsAny {
+			if cert, ok := ci.(map[string]any); ok {
+				name := "certificate"
+				if alg, ok := cert["algorithm"].(string); ok && alg != "" {
+					name = alg
+					if ks, ok := cert["keySize"]; ok {
+						name = fmt.Sprintf("%s-%v", alg, ks)
+					}
+				}
+				id := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|cert|%s", scanID.String(), name))
+				m := map[string]any{"id": id.String(), "name": name, "assetType": "certificate-signature"}
+				if endpoint != "" {
+					m["evidence"] = []map[string]any{{"endpoint": endpoint}}
+				}
+				if len(cert) > 0 {
+					m["metadata"] = cert
+				}
+				cryptAssets = append(cryptAssets, m)
+			}
+		}
+	}
+
+	// build a simple CBOM payload with cryptAssets attached
+	bom := map[string]any{"specVersion": "1.6", "components": []any{}}
+	if len(cryptAssets) > 0 {
+		bom["x-mirasec-cryptographic-assets"] = cryptAssets
+	}
+
+	// NOTE: The following fields are optional, non-breaking extensions.
+	// They are only added if present in the scan input, and do not alter the
+	// required or existing JSON structure. This preserves UI and downstream compatibility.
+
+	b, err := json.Marshal(bom)
+	if err != nil {
+		return "", err
+	}
+	h, err := cyclonedx.ComputeBomHash(b)
+	if err != nil {
+		return "", err
+	}
+	cbomID := fmt.Sprintf("cbom:%s", h)
+	// enrich metadata with additional evidence when present
+	if handshake, ok := input["handshake"]; ok {
+		if envMetaHandshake, ok2 := handshake.(map[string]any); ok2 {
+			// Optional: attach structured handshake metadata into the BOM
+			bom["x-mirasec-tls-handshake"] = envMetaHandshake
+		} else {
+			// Optional: attach raw value
+			bom["x-mirasec-tls-handshake"] = handshake
+		}
+	}
+	if chain, ok := input["certificateChain"]; ok {
+		// Optional: attach certificate chain as a BOM extension
+		bom["x-mirasec-certificate-chain"] = chain
+	}
+
+	// persist cbom via store if available
+	if c.store != nil {
+		var sid uuid.UUID
+		if scanID != uuid.Nil {
+			sid = scanID
+		}
+		env, err := models.NewCBOMEnvelope(sid, "", b, time.Now().UTC(), "")
+		if err == nil {
+			if env.Metadata == nil {
+				env.Metadata = map[string]any{}
+			}
+			if len(cryptAssets) > 0 {
+				env.Metadata["cryptographicAssets"] = cryptAssets
+			}
+			// copy handshake and certificate chain into envelope metadata for easy querying
+			if v, ok := bom["x-mirasec-tls-handshake"]; ok {
+				env.Metadata["tlsHandshake"] = v
+			}
+			if v, ok := bom["x-mirasec-certificate-chain"]; ok {
+				env.Metadata["certificateChain"] = v
+			}
+
+			// if vulnerabilities provided, persist each as TLSVulnerability
+			if vs, ok := input["vulnerabilities"]; ok {
+				// Accept both []map[string]any and []any
+				if vsMapArr, ok2 := vs.([]map[string]any); ok2 {
+					for _, vm := range vsMapArr {
+						v := models.TLSVulnerability{}
+						v.ScanID = sid
+						if ep, ok := vm["endpoint"].(string); ok {
+							v.Endpoint = ep
+						}
+						if p, ok := vm["port"].(int); ok {
+							v.Port = p
+						} else if pf, ok := vm["port"].(float64); ok {
+							v.Port = int(pf)
+						}
+						if cve, ok := vm["cveId"].(string); ok {
+							v.CVE = cve
+						}
+						if name, ok := vm["name"].(string); ok {
+							v.Name = name
+						}
+						if sev, ok := vm["severity"].(string); ok {
+							v.Severity = sev
+						}
+						if desc, ok := vm["description"].(string); ok {
+							v.Description = desc
+						}
+						if rem, ok := vm["remediation"].(string); ok {
+							v.Remediation = rem
+						}
+						if ev, ok := vm["evidence"].(map[string]any); ok {
+							v.Evidence = ev
+						}
+						v.Detected = true
+						v.DiscoveredAt = time.Now().UTC()
+						_ = c.store.CreateTLSVulnerability(ctx, v)
+					}
+				} else if vsArr, ok3 := vs.([]any); ok3 {
+					for _, vi := range vsArr {
+						if vm, ok4 := vi.(map[string]any); ok4 {
+							v := models.TLSVulnerability{}
+							v.ScanID = sid
+							if ep, ok := vm["endpoint"].(string); ok {
+								v.Endpoint = ep
+							}
+							if p, ok := vm["port"].(int); ok {
+								v.Port = p
+							} else if pf, ok := vm["port"].(float64); ok {
+								v.Port = int(pf)
+							}
+							if cve, ok := vm["cveId"].(string); ok {
+								v.CVE = cve
+							}
+							if name, ok := vm["name"].(string); ok {
+								v.Name = name
+							}
+							if sev, ok := vm["severity"].(string); ok {
+								v.Severity = sev
+							}
+							if desc, ok := vm["description"].(string); ok {
+								v.Description = desc
+							}
+							if rem, ok := vm["remediation"].(string); ok {
+								v.Remediation = rem
+							}
+							if ev, ok := vm["evidence"].(map[string]any); ok {
+								v.Evidence = ev
+							}
+							v.Detected = true
+							v.DiscoveredAt = time.Now().UTC()
+							_ = c.store.CreateTLSVulnerability(ctx, v)
+						}
+					}
+				}
+			}
+
+			if err := c.store.StoreCBOM(ctx, env); err != nil {
+				logging.Logger.Errorw("failed to store cbom", "error", err)
+			}
+			// update scan metadata with cbom object id
+			if sid != uuid.Nil {
+				_ = c.store.UpdateScanMetadata(ctx, sid, map[string]any{"cbomObjectId": env.ID.String()})
+			}
+		}
+	}
+	return cbomID, nil
+}
+
+// shouldClassifyAsCrypto returns true when the given component name looks like
+// an algorithm and we have at least one cryptographic asset discovered in the
+// current scan. This avoids producing speculative cryptographic-asset
+// components when there is no detector evidence.
+func shouldClassifyAsCrypto(name string, cryptAssets []map[string]any) bool {
+	if len(cryptAssets) == 0 {
+		return false
+	}
+	lname := strings.ToLower(name)
+	re := regexp.MustCompile(`(?i)^(sha|sha-?\d+|hmacsha|rsa|ecdsa|ed25519|aes|bls|dsa)`)
+	return re.MatchString(lname)
+}
+
+// extractKeyExchangeFromCipher returns a heuristic key-exchange algorithm name derived from a cipher-suite string.
+func extractKeyExchangeFromCipher(cipher string) string {
+	up := strings.ToUpper(cipher)
+	switch {
+	case strings.Contains(up, "ECDHE"):
+		return "ECDHE"
+	case strings.Contains(up, "DHE") && !strings.Contains(up, "ECDHE"):
+		return "DHE"
+	case strings.Contains(up, "RSA") && !strings.Contains(up, "PSK"):
+		return "RSA"
+	case strings.Contains(up, "PSK"):
+		return "PSK"
+	case strings.Contains(up, "ECDH"):
+		return "ECDH"
+	case strings.Contains(up, "DH"):
+		return "DH"
+	default:
+		return ""
+	}
+}
+
+// computeQuantumReadiness was removed; logic consolidated into ProcessScan and related helpers.

@@ -1,0 +1,89 @@
+server:
+  name: mirasec
+  port: 8020
+  shutdown_timeout_seconds: 30
+
+storage:
+  driver: sqlite  # 'sqlite' | 'mariadb'
+  sqlite:
+    path: "data/mirasec.db"
+    wal_mode: true
+    max_open_conns: 1
+    conn_max_lifetime_seconds: 0
+  job_queue:
+    enabled: false  # only takes effect when valkey.url is empty
+    poll_interval_ms: 500
+    claim_lease_seconds: 300
+    batch_size: 100
+  mariadb:
+    dsn: ""  # e.g. "user:pass@tcp(localhost:3306)/mirasec?parseTime=true"
+
+valkey:
+  url: ""
+  api_key: ""
+  password: ""
+  namespace: "mirasec"
+  cache_ttl_seconds: 300
+  stream: "scan.jobs"
+  stream_source: "sourcecodescan"
+  stream_endpoint: "endpointscan"
+  stream_network: "networkdiscoveryscan"
+  group: "scan-workers"
+  consumer: "worker-1"
+  dlq: "scan.jobs.dlq"
+
+signatures:
+  base_dir: "signatures/codescan"
+
+kms:
+  provider: "aws"
+  key_id: "${KMS_KEY_ID}"
+
+quantum:
+  policy_path: "signatures/standards/quantum-policy.yaml"
+
+scanning:
+  offensive_tests: false
+  source_code_languages:
+    - ""          # empty language (treat as generic/fallback)
+    - "java"
+    - "go"
+    - "python"
+    - "cpp"
+    - "c"
+    - "rust"
+    - "generic"
+    - "javascript"
+    - "typescript"
+    - "csharp"
+    - "php"
+    - "ruby"
+    - "swift"
+    - "kotlin"
+
+scanner:
+  chunkPrefixForLargeCidrs: 24
+  dynamicChunkingEnabled: true
+
+  maxConcurrentNmap: 16
+  discoverWorkers: 8
+  portscanWorkers: 16
+  enrichWorkers: 4
+
+  tcpPingPorts:
+    - 22
+    - 80
+    - 443
+    - 445
+    - 3389
+  udpPingPorts:
+    - 53
+    - 161
+
+  timingTemplate: "T4"
+  maxRetries: 1
+  hostTimeoutSeconds: 120
+  rttTimeoutSeconds: 3
+
+  maxTargetsPerScan: 2000000
+  allowFullPortRangeOn8: false

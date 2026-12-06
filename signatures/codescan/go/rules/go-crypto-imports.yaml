@@ -1,0 +1,68 @@
+signatureId: go-crypto-imports
+version: 1.0.0
+language: go
+description: Detect Go crypto imports and common patterns
+tags: [crypto,go,imports]
+patterns:
+  - signatureId: stdlib-crypto-import
+    type: regex
+    value: '^\s*import\s+\(.*\bcrypto/|^\s*import\s+"crypto/'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: x-crypto-module
+    type: regex
+    value: 'golang.org/x/crypto'
+    scope: project
+    evidence:
+      fileMatch: true
+    confidence: 0.85
+
+  - signatureId: aes-newcipher
+    type: regex
+    value: 'aes\.NewCipher\s*\('
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.95
+
+  - signatureId: cipher-newgcm
+    type: regex
+    value: 'cipher\.NewGCM\s*\('
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.95
+
+  - signatureId: rsa-encrypt-oaep
+    type: regex
+    value: 'rsa\.EncryptOAEP\s*\('
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.9
+
+  - signatureId: crypto-rand-reader
+    type: regex
+    value: 'crypto/rand|rand\.Reader|io\.ReadFull\(rand\.Reader'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: go-mod-dep
+    type: manifest
+    value:
+      path: "go.mod"
+      key: "require"
+    scope: manifest
+    evidence:
+      fileMatch: true
+    confidence: 0.7
+
+componentMapping:
+  type: library
+  nameTemplate: "${packageName}"
+  versionSource: manifest

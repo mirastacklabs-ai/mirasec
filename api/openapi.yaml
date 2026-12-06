@@ -1,0 +1,2283 @@
+---
+openapi: 3.0.0
+info:
+  title: mirasec CBOM Engine API
+  version: 2.0.0-SNAPSHOT
+  description: Service for generating, storing, and retrieving Component Bill of Materials (CBOM) following ECMA-424 specification
+  contact:
+    name: mirasec team
+  license:
+    name: Apache-2.0
+servers:
+- url: http://localhost:8020
+  description: Local development server
+- url: http://0.0.0.0:8020
+  description: Docker/container server
+
+tags:
+- name: Status
+  description: Server health and readiness endpoints
+- name: CBOM
+  description: CBOM (source-code) scan and CBOM storage/retrieval operations
+- name: SourceCode Scans
+  description: Source-code scanning subgroup (CBOM) — use alongside `Scanning` to group source-code scan APIs under the Scanning section.
+- name: Endpoint Scans
+  description: Endpoint (TLS/HTTP) scanning subgroup — use alongside `Scanning` to group endpoint scan APIs under the Scanning section.
+- name: NetworkDiscovery Scans
+  description: Network discovery (subnet/CIDR) scanning subgroup — use alongside `Scanning` to group network discovery scan APIs under the Scanning section.
+- name: Scanning
+  description: Generic scan job submission and status (legacy grouping). Includes endpoint (TLS/HTTP) scanning and endpoint-specific report/vulnerabilities grouped under Scanning.
+- name: Signatures
+  description: Signature management (codescan signatures)
+
+paths:
+  /api:
+    get:
+      summary: Health check endpoint
+      description: Simple health check endpoint to verify server is running
+      operationId: getHealth
+      tags:
+      - Status
+      responses:
+        "200":
+          description: Server is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "ok"
+  
+  # --- CBOM APIs (source-code scan and CBOM storage) ---
+  /api/v1/scan:
+    post:
+      summary: Submit a scanning request
+      description: Submit a git repository URL for CBOM generation. Returns a scan ID for tracking status.
+      operationId: submitScan
+      tags:
+      - Scanning
+      - SourceCode Scans
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScanRequest"
+            example:
+              gitUrl: "https://github.com/example/repo.git"
+              projectIdentifier: "myproject-v1.0"
+              branch: "main"
+              subfolder: ""
+              credentials: null
+      responses:
+        "200":
+          description: Scan request accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scanId:
+                    type: string
+                    format: uuid
+                    example: "550e8400-e29b-41d4-a716-446655440000"
+                  status:
+                    type: string
+                    example: "queued"
+                  projectIdentifier:
+                    type: string
+                    description: Project identifier submitted with the scan request
+                    example: "myproject-v1.0"
+        "400":
+          description: Invalid request (missing required fields)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+
+  # --- Endpoint APIs (TLS/HTTP endpoint scanning) ---
+  /api/v1/scan/endpoint:
+    post:
+      summary: Submit a TLS endpoint scan
+      description: |
+        Submit an endpoint (hostname:port or URL) for TLS security scanning. This covers HTTP and
+        non-HTTP services that speak TLS. Returns a scan ID for tracking status.
+        
+        **Important**: The endpoint is stored in metadata and scanned by the endpoint scanner.
+        This is separate from repository/code scans which use GitURL.
+        
+        **Project Identifier**: If you're scanning endpoints for a specific client/enterprise,
+        you can optionally provide a projectIdentifier query parameter to tag the scan.
+      operationId: submitEndpointScan
+      tags:
+      - Scanning
+      - Endpoint Scans
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EndpointScanRequest"
+            examples:
+              basic:
+                summary: Basic HTTPS endpoint scan
+                value:
+                  endpoint: "http://localhost:8020"
+                  offensiveTests: false
+              hostPort:
+                summary: Host and port format
+                value:
+                  endpoint: "api.example.com:443"
+                  sni: "api.example.com"
+                  offensiveTests: true
+              customProject:
+                summary: With project identifier
+                value:
+                  endpoint: "http://localhost:8020"
+                  projectIdentifier: "example-global-production"
+                  offensiveTests: false
+      responses:
+        "200":
+          description: Scan request accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EndpointScanResponse"
+              example:
+                scanId: "cf73d721-0f52-510f-bf16-9872ae9aa29d"
+                reportId: "d4e5f6a7-b8c9-0123-4567-890abcdef123"
+                status: "queued"
+                endpoint: "http://localhost:8020"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+              example:
+                error: "endpoint is required"
+        "503":
+          description: Store or queue unavailable
+
+  /api/v1/scan/endpoint/{scanId}/certificates:
+    get:
+      summary: List certificate assets for an endpoint scan
+      description: Retrieve certificate information discovered during an endpoint scan.
+      operationId: listEndpointCertificates
+      tags:
+      - Scanning
+      - Endpoint Scans
+      parameters:
+      - name: scanId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: Certificates for the scan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  certificates:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CertificateSummary"
+        "400":
+          description: Invalid scanId
+        "404":
+          description: Scan or certificates not found
+        "503":
+          description: Store unavailable
+
+  /api/v1/sourcecode-cbom/search:
+    post:
+      summary: Search CBOMs by gitUrl
+      description: Search stored CBOMEnvelopes that match the given git repository URL in the JSON body.
+      operationId: searchCbomsByGitUrl
+      tags:
+      - Scanning
+      - SourceCode Scans
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [gitUrl]
+              properties:
+                gitUrl:
+                  type: string
+                  description: Git repository URL to search for
+                  example: "https://github.com/example/repo.git"
+      responses:
+        "200":
+          description: Search results (lightweight CBOM summaries)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CBOMSummary"
+        "400":
+          description: Invalid request
+        "503":
+          description: Store service unavailable
+
+  # --- NetworkDiscovery APIs (network/subnet scanning) ---
+  /api/v1/network_discovery/scan:
+    post:
+      summary: Submit a network discovery scan
+      description: Submit a subnet (CIDR) for network discovery scanning. Returns a scanId and a deterministic reportId.
+      operationId: submitNetworkDiscoveryScan
+      tags:
+      - Scanning
+      - NetworkDiscovery Scans
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subnet]
+              properties:
+                subnet:
+                  type: string
+                  description: 'CIDR notation for the target network to scan (IPv4 or IPv6). Example: "192.0.2.0/24" or "2001:db8::/48".'
+                  example: "192.0.2.0/24"
+                scanOptions:
+                  type: object
+                  description: Options controlling scan behavior. If omitted, sensible defaults are applied.
+                  properties:
+                    pingOnly:
+                      type: boolean
+                      description: Perform host discovery only (no port scans). Useful for a fast inventory of live hosts.
+                      example: false
+                    ports:
+                      type: string
+                      description: 'Port ranges or lists to scan (nmap-style). Examples: "1-1024", "22,80,443", or "1-65535" for full port scan.'
+                      example: "1-1024"
+                    timeoutSeconds:
+                      type: integer
+                      description: Overall maximum duration in seconds for the entire network discovery job. If <= 0, server default applies (2 minutes).
+                      example: 120
+                      default: 120
+                    portIdleTimeoutSeconds:
+                      type: integer
+                      description: Per-host/port idle timeout in seconds passed to the underlying nmap invocation (nmap --host-timeout). Defaults to 3 seconds when unset or <= 0. Use smaller values for large subnets to avoid stalls; the overall scan is limited to 120 seconds.
+                      example: 3
+                      default: 3
+                    serviceDetection:
+                      type: boolean
+                      description: Enable service/version detection (nmap -sV) to populate service names and versions for open ports.
+                      example: true
+                    tlsDetection:
+                      type: boolean
+                      description: Enable TLS detection and run SSL/TLS related scripts (e.g. ssl-cert, ssl-enum-ciphers) to detect TLS-enabled services.
+                      example: true
+                    osDetection:
+                      type: boolean
+                      description: Enable OS detection (nmap -O) to capture probable OS matches for discovered hosts.
+                      example: false
+                requestedBy:
+                  type: string
+                  description: Optional identifier for who requested the scan (email, username, or system id).
+                  example: "alice@example.com"
+            example:
+              subnet: "192.0.2.0/24"
+              scanOptions:
+                pingOnly: false
+                ports: "1-1024"
+                timeoutSeconds: 120
+                portIdleTimeoutSeconds: 10
+                serviceDetection: true
+                tlsDetection: true
+                osDetection: false
+              requestedBy: "alice@example.com"
+      responses:
+        "202":
+          description: Scan accepted and queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scanId:
+                    type: string
+                    format: uuid
+                  reportId:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+              example:
+                scanId: "cf73d721-0f52-510f-bf16-9872ae9aa29d"
+                reportId: "d4e5f6a7-b8c9-0123-4567-890abcdef123"
+                status: "queued"
+        "200":
+          description: Scan queued (legacy; prefer 202 Accepted)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scanId:
+                    type: string
+                    format: uuid
+                  reportId:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+        "400":
+          description: Invalid request
+        "503":
+          description: Store or queue unavailable
+
+  /api/v1/network_discovery/list:
+    get:
+      summary: List recent network discovery reports
+      description: Retrieve a paginated list of recent network discovery reports (reportJson blobs).
+      operationId: listNetworkDiscoveryReports
+      tags:
+      - Scanning
+      - NetworkDiscovery Scans
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      responses:
+        "200":
+          description: List of reports
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reports:
+                    type: array
+                    items:
+                      type: string
+        "503":
+          description: Store service unavailable
+
+  /api/v1/network_discovery/report:
+    post:
+      summary: Fetch a network discovery report
+      description: Fetch the raw network discovery report JSON by reportId.
+      operationId: getNetworkDiscoveryReport
+      tags:
+      - Scanning
+      - NetworkDiscovery Scans
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reportId]
+              properties:
+                reportId:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: Report JSON
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "202":
+          description: Report not ready yet (scan still processing)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+              example:
+                message: "report not ready yet, scan status: running"
+        "400":
+          description: Invalid request
+        "404":
+          description: Report not found
+        "503":
+          description: Store service unavailable
+         "500":
+           description: Unable to queue scan request
+  
+  /api/v1/scan/list:
+    get:
+      summary: List scans
+      description: Retrieve a paginated list of scan jobs, optionally filtered by project identifier
+      operationId: listScans
+      tags:
+      - Scanning
+      parameters:
+      - name: projectIdentifier
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Optional project identifier filter
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+        description: Maximum number of scans to return
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+        description: Number of scans to skip
+      responses:
+        "200":
+          description: List of scans
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scans:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ScanSummary"
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+                  count:
+                    type: integer
+        "500":
+          description: Failed to list scans
+        "503":
+          description: Store service unavailable
+  
+  /api/v1/scan/{scanId}:
+    get:
+      summary: Get scan status and results
+      description: Retrieve the current status of a scan job and any generated CBOMs
+      operationId: getScanStatus
+      tags:
+      - Scanning
+      - SourceCode Scans
+      parameters:
+      - name: scanId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: UUID of the scan job
+      responses:
+        "200":
+          description: Scan status retrieved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScanStatus"
+        "400":
+          description: Invalid scanId format
+        "404":
+          description: Scan not found
+        "503":
+          description: Store service unavailable
+
+  /api/v1/sourcecode-cbom/list:
+    get:
+      summary: List recently generated CBOMs
+      description: Retrieve a paginated list of recently generated CBOM results
+      operationId: listCBOMs
+      tags:
+      - Scanning
+      - SourceCode Scans
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+        description: Maximum number of CBOMs to return
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+        description: Number of CBOMs to skip
+      - name: includeOngoing
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+        description: Include ongoing (non-completed) scan jobs in the list alongside generated CBOMs (optional)
+      responses:
+        "200":
+          description: List of CBOMs (lightweight summaries)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cboms:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CBOMSummary"
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+                  count:
+                    type: integer
+        "503":
+          description: Store service unavailable
+
+  /api/v1/endpoint/scan/list:
+    get:
+      summary: List recent endpoint scans
+      description: Retrieve a paginated list of recent endpoint (TLS/HTTP) scan jobs, including both ongoing and completed endpoint scans by default.
+      operationId: listEndpointScans
+      tags:
+      - Scanning
+      - Endpoint Scans
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+        description: Maximum number of scan jobs to return
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+        description: Number of scan jobs to skip
+      responses:
+        "200":
+          description: List of endpoint scan summaries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scans:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        reportId:
+                          type: string
+                          format: uuid
+                        scanId:
+                          type: string
+                          format: uuid
+                        projectIdentifier:
+                          type: string
+                        endpoint:
+                          type: string
+                        status:
+                          type: string
+                        startedAt:
+                          type: string
+                          format: date-time
+                        finishedAt:
+                          type: string
+                          format: date-time
+                        scanType:
+                          type: string
+                          example: "endpoint"
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+                  count:
+                    type: integer
+        "503":
+          description: Store service unavailable
+
+  /api/v1/sourcecode-cbom/{projectIdentifier}:
+    post:
+      summary: Store a CBOM result
+      description: Store a Component Bill of Materials (CBOM) in the system for a given project. CBOM must be valid ECMA-424 format.
+      operationId: storeCBOM
+      tags:
+      - Scanning
+      - SourceCode Scans
+      parameters:
+      - name: projectIdentifier
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Project identifier for the CBOM
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CBOMEnvelope"
+      responses:
+        "200":
+          description: CBOM stored successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cbomId:
+                    type: string
+                    format: uuid
+      
+        "400":
+          description: Invalid CBOM format
+        "503":
+          description: Store service unavailable
+    
+    get:
+      summary: Retrieve CBOM by project identifier
+      description: Retrieve a previously stored CBOM by its project identifier
+      operationId: getCBOM
+      tags:
+      - Scanning
+      - SourceCode Scans
+      parameters:
+      - name: projectIdentifier
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Project identifier
+      responses:
+        "200":
+          description: CBOM retrieved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CBOMEnvelope"
+        "404":
+          description: CBOM not found
+        "503":
+          description: Store service unavailable
+
+  /api/v1/sourcecode-cbom/{cbomId}:
+    get:
+      summary: Retrieve CBOM by ID
+      description: >-
+        Retrieve a CBOM by UUID. This endpoint accepts either a `scanId` (the
+        UUID of the scan job) or the CBOM object id stored for the CBOM. The
+        service will first attempt to locate a CBOM by treating the provided
+        UUID as a `scanId`; if not found it will attempt a lookup by the stored
+        CBOM object id.
+      operationId: getCBOMDetail
+      tags:
+      - Scanning
+      - SourceCode Scans
+      parameters:
+      - name: cbomId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: CBOM identifier (UUID). Accepts either a `scanId` or the stored CBOM object id.
+      responses:
+        "200":
+          description: CBOM retrieved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CBOMEnvelope"
+        "400":
+          description: Invalid cbomId format
+        "404":
+          description: CBOM not found
+        "503":
+          description: Store service unavailable
+
+  /api/v1/sourcecode-cbom/scan/{scanId}:
+    get:
+      summary: Retrieve CBOM by Scan ID
+      description: >-
+        Retrieve the latest CBOM envelope produced for the specified `scanId`.
+      operationId: getCBOMByScanId
+      tags:
+      - Scanning
+      - SourceCode Scans
+      parameters:
+      - name: scanId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: UUID of the scan job
+      responses:
+        "200":
+          description: CBOM retrieved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CBOMEnvelope"
+        "400":
+          description: Invalid scanId format
+        "404":
+          description: CBOM not found
+        "503":
+          description: Store service unavailable
+
+  /api/v1/sourcecode-cbom/id/{cbomId}:
+    get:
+      summary: Retrieve CBOM by object ID
+      description: >-
+        Retrieve a CBOM by its stored CBOM object id (the CBOM envelope UUID).
+      operationId: getCBOMByObjectId
+      tags:
+      - Scanning
+      - SourceCode Scans
+      parameters:
+      - name: cbomId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: CBOM object id (UUID)
+      responses:
+        "200":
+          description: CBOM retrieved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CBOMEnvelope"
+        "400":
+          description: Invalid cbomId format
+        "404":
+          description: CBOM not found
+        "503":
+          description: Store service unavailable
+
+  /api/v1/scans/{scanId}/quantum-findings:
+    get:
+      summary: List quantum readiness findings for a scan
+      description: |
+        Retrieve quantum cryptography vulnerability findings for a given scan.
+        
+        This endpoint returns quantum readiness analysis for all crypto assets discovered during the scan,
+        including:
+        - **Repository scans**: Cryptographic algorithms and libraries used in source code
+        - **HTTP endpoint scans**: TLS protocols, cipher suites, and certificate signatures
+        
+        Each finding includes:
+        - Vulnerability status (quantum-vulnerable or quantum-safe)
+        - Priority level (P0-P3)
+        - Reason (e.g., "public_key_shor" for RSA/ECDSA)
+        - Recommended post-quantum replacement (e.g., Kyber, Dilithium)
+        - NIST policy references (FIPS-203, FIPS-204, FIPS-205)
+      operationId: listQuantumFindings
+      tags:
+      - Scanning
+      - SourceCode Scans
+      parameters:
+      - name: scanId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: UUID of the scan job
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 100
+        description: Maximum number of findings to return
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+        description: Number of findings to skip
+      responses:
+        "200":
+          description: Quantum findings retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  quantumFindings:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/QuantumFinding"
+                  limit:
+                    type: integer
+                    example: 100
+                  offset:
+                    type: integer
+                    example: 0
+                  count:
+                    type: integer
+                    example: 5
+              example:
+                quantumFindings:
+                - id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+                  scanId: "550e8400-e29b-41d4-a716-446655440000"
+                  assetId: "d4e5f6a7-b8c9-0123-4567-890abcdef123"
+                  vulnerable: true
+                  reason: "public_key_shor"
+                  priority: "P0"
+                  recommendedTarget: "KYBER"
+                  transitionMode: "hybrid"
+                  notes: "Replace classical public-key crypto with PQC or hybrid modes."
+                  policyRefs: ["NIST-FIPS-203", "NIST-FIPS-204", "NIST-FIPS-205"]
+                - id: "b2c3d4e5-f6a7-8901-bcde-f12345678901"
+                  scanId: "550e8400-e29b-41d4-a716-446655440000"
+                  assetId: "e5f6a7b8-c9d0-1234-5678-90abcdef1234"
+                  vulnerable: true
+                  reason: "weak_cipher_no_pfs"
+                  priority: "P1"
+                  recommendedTarget: "TLS_AES_256_GCM_SHA384"
+                  transitionMode: "hybrid"
+                  notes: "Cipher suite lacks perfect forward secrecy; vulnerable to quantum decryption."
+                  policyRefs: ["NIST-FIPS-203"]
+                limit: 100
+                offset: 0
+                count: 2
+        "400":
+          description: Invalid scanId format
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: "scanId is required"
+        "500":
+          description: Failed to retrieve quantum findings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: "failed to list quantum findings"
+        "503":
+          description: Store service unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: "store not available"
+
+  /api/v1/scans/{scanId}/crypto-assets:
+    get:
+      summary: List crypto assets discovered in a scan
+      description: |
+        Retrieve all cryptographic assets discovered during a scan.
+        
+        This endpoint returns the raw inventory of crypto assets detected by the scanner,
+        including:
+        - **Algorithms**: RSA, ECDSA, AES, SHA256, etc.
+        - **Protocols**: TLS 1.2, TLS 1.3, SSL 3.0, etc.
+        - **Cipher suites**: TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, etc.
+        - **Certificates**: X.509 certificate signatures and metadata
+        - **Libraries**: Crypto library usage detected in source code
+        - **Keys**: Key types and configurations
+        
+        Each crypto asset includes:
+        - Type classification (algorithm, protocol, certificate, etc.)
+        - Usage context (signature, key_exchange, encryption, etc.)
+        - Evidence (file paths, line numbers, or endpoints)
+        - Metadata (e.g., quantum_vulnerable flag, algorithm properties)
+        - Confidence score
+        
+        For quantum vulnerability analysis of these assets, use the `/api/v1/scans/{scanId}/quantum-findings` endpoint.
+      operationId: listCryptoAssets
+      tags:
+      - Scanning
+      - SourceCode Scans
+      parameters:
+      - name: scanId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: UUID of the scan job
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 100
+        description: Maximum number of crypto assets to return
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+        description: Number of crypto assets to skip
+      responses:
+        "200":
+          description: Crypto assets retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cryptoAssets:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CryptoAsset"
+                  limit:
+                    type: integer
+                    example: 100
+                  offset:
+                    type: integer
+                    example: 0
+                  count:
+                    type: integer
+                    example: 12
+              example:
+                cryptoAssets:
+                - id: "d4e5f6a7-b8c9-0123-4567-890abcdef123"
+                  scanId: "550e8400-e29b-41d4-a716-446655440000"
+                  assetType: "algorithm"
+                  name: "RSA"
+                  usage: "signature"
+                  language: "go"
+                  module: "crypto/rsa"
+                  evidence:
+                  - file: "internal/auth/jwt.go"
+                    line: 42
+                  confidence: 1.0
+                  discoveredAt: "2025-12-26T10:30:00Z"
+                  metadata:
+                    keySize: 2048
+                    quantum_vulnerable: true
+                - id: "e5f6a7b8-c9d0-1234-5678-90abcdef1234"
+                  scanId: "550e8400-e29b-41d4-a716-446655440000"
+                  assetType: "cipher-suite"
+                  name: "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+                  usage: "key_exchange"
+                  evidence:
+                  - file: "https://example.com:443"
+                  confidence: 1.0
+                  discoveredAt: "2025-12-26T10:32:15Z"
+                  metadata:
+                    preferred: true
+                    pfs: true
+                - id: "f6a7b8c9-d0e1-2345-6789-0abcdef12345"
+                  scanId: "550e8400-e29b-41d4-a716-446655440000"
+                  assetType: "protocol"
+                  name: "TLS 1.2"
+                  usage: "encryption"
+                  evidence:
+                  - file: "https://example.com:443"
+                  confidence: 1.0
+                  discoveredAt: "2025-12-26T10:32:10Z"
+                limit: 100
+                offset: 0
+                count: 3
+        "400":
+          description: Invalid scanId format
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: "scanId is required"
+        "500":
+          description: Failed to retrieve crypto assets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: "failed to list crypto assets"
+        "503":
+          description: Store service unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: "store not available"
+
+  /api/v1/scan/endpoint/{scanId}/vulnerabilities:
+    get:
+      summary: List TLS/SSL vulnerabilities detected in an endpoint scan
+      description: |
+        Retrieve all TLS/SSL vulnerabilities detected during an endpoint scan (covers HTTP and
+        non-HTTP TLS services).
+        
+        **Note**: This endpoint is specific to TLS endpoint scans only. It will return
+        empty results for repository/code scan IDs.
+        
+        This endpoint provides comprehensive TLS/SSL vulnerability detection similar to testssl.sh,
+        including 12 vulnerability tests:
+        
+        **Non-Intrusive Tests (run by default):**
+        - **SWEET32**: 3DES cipher support (CVE-2016-2183)
+        - **FREAK**: Export-grade cipher support (CVE-2015-0204)
+        - **CRIME**: TLS/HTTP compression detection (CVE-2012-4929)
+        - **BREACH**: HTTP response compression analysis
+        
+        **Offensive Tests (require explicit enablement via offensiveTests=true):**
+        - **Heartbleed**: OpenSSL heartbeat bug (CVE-2014-0160)
+        - **POODLE**: SSLv3 fallback vulnerability (CVE-2014-3566)
+        - **BEAST**: CBC cipher timing attacks (CVE-2011-3389)
+        - **Logjam**: Weak Diffie-Hellman parameters (CVE-2015-4000)
+        - **DROWN**: SSLv2 cross-protocol attack (CVE-2016-0800)
+        - **ROBOT**: RSA padding oracle vulnerability (CVE-2017-17382)
+        - **Ticketbleed**: Session ticket memory leak (CVE-2016-9244)
+        - **Lucky13**: CBC padding timing attack
+        
+        **Note**: Offensive tests are only executed when explicitly enabled via the
+        `offensiveTests` flag in the scan request. Non-offensive tests run by default.
+        
+        Each vulnerability includes detection status, severity, CVE references, remediation
+        guidance, and supporting evidence.
+      operationId: listVulnerabilities
+      tags:
+      - Scanning
+      - Endpoint Scans
+      parameters:
+      - name: scanId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: UUID of the scan job
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 100
+        description: Maximum number of vulnerabilities to return
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+        description: Number of vulnerabilities to skip
+      responses:
+        "200":
+          description: Vulnerabilities retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  vulnerabilities:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TLSVulnerability"
+                  limit:
+                    type: integer
+                    example: 100
+                  offset:
+                    type: integer
+                    example: 0
+                  count:
+                    type: integer
+                    example: 3
+              example:
+                vulnerabilities:
+                - id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+                  scanId: "550e8400-e29b-41d4-a716-446655440000"
+                  endpoint: "example.com:443"
+                  port: 443
+                  cveId: "CVE-2016-2183"
+                  name: "SWEET32 (3DES support)"
+                  severity: "high"
+                  detected: true
+                  description: "Server supports 3DES (64-bit block) ciphers which are vulnerable to SWEET32 attacks"
+                  remediation: "Disable 3DES/Triple-DES cipher suites (DES-CBC3) and prefer AEAD ciphers like AES-GCM or ChaCha20-Poly1305"
+                  evidence:
+                    ciphers: ["TLS_RSA_WITH_3DES_EDE_CBC_SHA", "TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA"]
+                  discoveredAt: "2025-12-26T10:35:00Z"
+                - id: "b2c3d4e5-f6a7-8901-bcde-f12345678901"
+                  scanId: "550e8400-e29b-41d4-a716-446655440000"
+                  endpoint: "example.com:443"
+                  port: 443
+                  cveId: "CVE-2015-0204"
+                  name: "FREAK (export-grade ciphers)"
+                  severity: "high"
+                  detected: false
+                  description: ""
+                  remediation: ""
+                  discoveredAt: "2025-12-26T10:35:01Z"
+                - id: "c3d4e5f6-a7b8-9012-cdef-123456789012"
+                  scanId: "550e8400-e29b-41d4-a716-446655440000"
+                  endpoint: "example.com:443"
+                  port: 443
+                  cveId: "CVE-2014-0160"
+                  name: "Heartbleed (OpenSSL heartbeat)"
+                  severity: "critical"
+                  detected: false
+                  description: "skipped: offensive tests disabled"
+                  remediation: ""
+                  discoveredAt: "2025-12-26T10:35:02Z"
+                limit: 100
+                offset: 0
+                count: 3
+        "400":
+          description: Invalid scanId format
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: "scanId is required"
+        "500":
+          description: Failed to retrieve vulnerabilities
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: "failed to list vulnerabilities"
+        "503":
+          description: Store service unavailable
+
+  /api/v1/scan/endpoint/{reportId}/report:
+    get:
+      summary: Retrieve aggregated endpoint scan report by reportId
+      description: Retrieve the aggregated endpoint scan report (structured fields) using the deterministic `reportId` returned at scan submission time.
+      operationId: getEndpointScanReport
+      tags:
+      - Scanning
+      - Endpoint Scans
+      parameters:
+      - name: reportId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: UUID of the EndpointScanReport (reportId)
+      responses:
+        "200":
+          description: Endpoint scan report retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reportId:
+                    type: string
+                    format: uuid
+                  scanId:
+                    type: string
+                    format: uuid
+                  endpoint:
+                    type: string
+                  generatedAt:
+                    type: string
+                    format: date-time
+                  certificates:
+                    type: array
+                    description: Array of certificate summaries or raw certificate metadata
+                    items:
+                      type: object
+                  quantumFindings:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/QuantumFinding"
+                  cryptoAssets:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CryptoAsset"
+                  vulnerabilities:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TLSVulnerability"
+              example:
+                reportId: "d4e5f6a7-b8c9-0123-4567-890abcdef123"
+                scanId: "cf73d721-0f52-510f-bf16-9872ae9aa29d"
+                endpoint: "http://localhost:8020"
+                generatedAt: "2025-12-26T10:35:00Z"
+                certificates:
+                  - issuer: "CN=Let's Encrypt Authority X3"
+                    subject: "CN=example.com"
+                    notBefore: "2025-01-01T00:00:00Z"
+                    notAfter: "2026-01-01T00:00:00Z"
+                    fingerprint: "AA:BB:CC:..."
+                quantumFindings:
+                  - id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+                    vulnerable: true
+                    reason: "rsa-shor"
+                    priority: "P0"
+                cryptoAssets:
+                  - id: "d4e5f6a7-b8c9-0123-4567-890abcdef123"
+                    name: "RSA-2048"
+                    assetType: "algorithm"
+                    discoveredAt: "2025-12-26T10:00:00Z"
+                vulnerabilities:
+                  - id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+                    name: "SWEET32"
+                    severity: "medium"
+                    detected: true
+        "400":
+          description: Invalid reportId format
+        "404":
+          description: Report not found
+        "503":
+          description: Store service unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: "store not available"
+
+  /api/v1/signatures/codescan:
+    post:
+      summary: Create a codescan signature
+      description: Create a new codescan signature. Requires API key in header `X-API-Key` unless anonymous access is enabled in the server.
+      operationId: createSignature
+      tags:
+      - Signatures
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Signature"
+            example:
+              id: "sig-crypto-1"
+              language: "go"
+              description: "Detects weak crypto imports"
+              tags: ["crypto","insecure"]
+              priority: 5
+              patternsJson: "[\"import \\\"crypto/md5\\\"\"]"
+      responses:
+        "201":
+          description: Signature created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+        "400":
+          description: Invalid request
+        "503":
+          description: Store service unavailable
+
+  /api/v1/signatures/codescan/{id}:
+    get:
+      summary: Retrieve a signature
+      operationId: getSignature
+      tags:
+      - Signatures
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Signature identifier
+      responses:
+        "200":
+          description: Signature retrieved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Signature"
+        "404":
+          description: Signature not found
+    put:
+      summary: Update a signature
+      operationId: updateSignature
+      tags:
+      - Signatures
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Signature"
+      responses:
+        "204":
+          description: Signature updated
+        "400":
+          description: Invalid request
+    delete:
+      summary: Delete a signature
+      operationId: deleteSignature
+      tags:
+      - Signatures
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: Signature deleted
+        "400":
+          description: Invalid request
+
+  /api/v1/signatures/codescan/list:
+    get:
+      summary: List signatures
+      operationId: listSignatures
+      tags:
+      - Signatures
+      parameters:
+      - name: language
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+      responses:
+        "200":
+          description: List of signatures
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  signatures:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Signature"
+
+  /api/v1/signatures/codescan/search:
+    get:
+      summary: Search signatures (text/tag or vector via query)
+      operationId: searchSignaturesGet
+      tags:
+      - Signatures
+      parameters:
+      - name: language
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: tag
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: vector
+        in: query
+        required: false
+        schema:
+          type: string
+          description: JSON array encoded vector, e.g. "[0.1,0.2]"
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+      responses:
+        "200":
+          description: Search results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  signatures:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Signature"
+    post:
+      summary: Search signatures using JSON body (supports vector array)
+      operationId: searchSignaturesPost
+      tags:
+      - Signatures
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SearchRequest"
+      responses:
+        "200":
+          description: Search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchResponse"
+
+
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  examples:
+    SignatureCreate:
+      summary: Example signature create payload
+      value:
+        id: "sig-crypto-1"
+        language: "go"
+        version: "1.0"
+        description: "Detects weak crypto imports"
+        tags:
+          - crypto
+          - insecure
+        priority: 5
+        metadata:
+          source: community
+        patternsJson: "[\"import \\\"crypto/md5\\\"\"]"
+  schemas:
+    Credentials:
+      type: object
+      description: Optional authentication credentials for private repositories
+      properties:
+        username:
+          type: string
+          description: Git username or token username
+        password:
+          type: string
+          description: Git password or personal access token
+        pat:
+          type: string
+          description: Personal access token for GitHub/GitLab
+      example:
+        username: "my-user"
+        password: "my-token"
+
+    ScanRequest:
+      type: object
+      required:
+      - gitUrl
+      - projectIdentifier
+      properties:
+        projectIdentifier:
+          type: string
+          description: Project identifier for the scan
+          example: "myproject-v1.0"
+        gitUrl:
+          type: string
+          description: Git repository URL to scan
+          example: "https://github.com/example/repo.git"
+        branch:
+          type: string
+          description: Git branch to scan (default main/master)
+          example: "main"
+        subfolder:
+          type: string
+          description: Subfolder within repository to scan
+          example: "src"
+        credentials:
+          $ref: "#/components/schemas/Credentials"
+
+    ScanStatus:
+      type: object
+      properties:
+        projectIdentifier:
+          type: string
+          description: Project identifier associated with the scan job
+        scanId:
+          type: string
+          format: uuid
+          description: Unique scan identifier
+        status:
+          type: string
+          enum:
+          - queued
+          - pending
+          - running
+          - completed
+          - succeeded
+          - failed
+          description: >-
+            Current scan status. Note: implementations may use different
+            internal capitalization (e.g., `PENDING`, `RUNNING`, `COMPLETED`).
+            Clients should treat these labels as semantic states; both
+            `completed` and `succeeded` are accepted for backward compatibility.
+        createdAt:
+          type: string
+          format: date-time
+          description: Timestamp when scan was created
+        updatedAt:
+          type: string
+          format: date-time
+          description: Timestamp when scan was last updated
+        cboms:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Array of generated CBOM IDs
+        metadata:
+          type: object
+          description: Arbitrary metadata for the scan job. When a CBOM is produced this may contain `cbomObjectId`.
+          properties:
+            cbomObjectId:
+              type: string
+              format: uuid
+              description: Final stored CBOM object id (UUID) produced for this scan
+        error:
+          type: string
+          description: Error message if status is 'failed'
+      example:
+        scanId: "550e8400-e29b-41d4-a716-446655440000"
+        projectIdentifier: "project123"
+        status: "succeeded"
+        createdAt: "2024-01-15T10:30:00Z"
+        updatedAt: "2024-01-15T10:35:00Z"
+        cboms:
+        - "550e8400-e29b-41d4-a716-446655440001"
+        metadata:
+          cbomObjectId: "3d3dcaf5-ae33-54c1-be5b-814ddc685674"
+        error: null
+
+    EndpointScanRequest:
+      type: object
+      required:
+        - endpoint
+      properties:
+        endpoint:
+          type: string
+          description: |
+            Hostname:port or full HTTPS/HTTP URL to scan.
+            Examples: "example.com:443", "https://www.example.com/"
+          example: "http://localhost:8020"
+        sni:
+          type: string
+          description: Optional SNI (Server Name Indication) hostname override for TLS handshake
+          example: "www.example.com"
+        offensiveTests:
+          type: boolean
+          description: |
+            Enable intrusive/offensive vulnerability tests (default: false).
+            When enabled, 8 additional vulnerability tests are performed including
+            Heartbleed, POODLE, BEAST, Logjam, DROWN, ROBOT, Ticketbleed, and Lucky13.
+            Non-intrusive tests (SWEET32, FREAK, CRIME, BREACH) always run.
+          default: false
+        projectIdentifier:
+          type: string
+          description: Optional client/project/enterprise identifier to tag this scan. Use this to associate the scan with a specific customer or project.
+          example: "example-global-production"
+        timeoutSeconds:
+          type: integer
+          description: Request timeout in seconds
+          default: 30
+      example:
+        endpoint: "http://localhost:8020"
+        offensiveTests: true
+
+    EndpointScanResponse:
+      type: object
+      properties:
+        scanId:
+          type: string
+          format: uuid
+          description: Unique identifier for tracking this endpoint scan
+        reportId:
+          type: string
+          format: uuid
+          description: UUID of the deterministic endpoint scan report (reportId)
+        status:
+          type: string
+          description: Current scan status (queued, running, completed, failed)
+          example: "queued"
+        endpoint:
+          type: string
+          description: The endpoint being scanned
+      example:
+        scanId: "cf73d721-0f52-510f-bf16-9872ae9aa29d"
+        reportId: "d4e5f6a7-b8c9-0123-4567-890abcdef123"
+        status: "queued"
+        endpoint: "http://localhost:8020"
+
+    CertificateSummary:
+      type: object
+      properties:
+        issuer:
+          type: string
+        subject:
+          type: string
+        notBefore:
+          type: string
+          format: date-time
+        notAfter:
+          type: string
+          format: date-time
+        isSelfSigned:
+          type: boolean
+        validChain:
+          type: boolean
+        fingerprint:
+          type: string
+        publicKeyAlgorithm:
+          type: string
+        signatureAlgorithm:
+          type: string
+
+    Component:
+      type: object
+      description: Software component in the CBOM
+      properties:
+        type:
+          type: string
+          enum:
+          - library
+          - framework
+          - application
+          - os
+          - hardware
+          - firmware
+          - device
+          - file
+          - container
+          - service
+          - operating-system
+          description: Component type
+        name:
+          type: string
+          description: Component name
+        version:
+          type: string
+          description: Component version
+        purl:
+          type: string
+          description: Package URL identifier
+        license:
+          type: string
+          description: Component license
+        scope:
+          type: string
+          enum:
+          - required
+          - optional
+          description: Component scope
+
+    CBOMEnvelope:
+      type: object
+      description: Component Bill of Materials envelope containing ECMA-424 compliant CBOM
+      properties:
+        gitUrl:
+          type: string
+          description: Git repository URL associated with the CBOM (when available)
+          example: "https://github.com/example/repo.git"
+        scanId:
+          type: string
+          format: uuid
+          description: Associated scan ID
+        projectIdentifier:
+          type: string
+          description: Project identifier
+        version:
+          type: string
+          description: CBOM version
+        metadata:
+          type: object
+          properties:
+            timestamp:
+              type: string
+              format: date-time
+            tool:
+              type: string
+            specVersion:
+              type: string
+          description: CBOM metadata following ECMA-424
+        components:
+          type: array
+          items:
+            $ref: "#/components/schemas/Component"
+          description: List of detected components
+        hash:
+          type: string
+          description: Content hash for deduplication
+      example:
+        scanId: "550e8400-e29b-41d4-a716-446655440000"
+        gitUrl: "https://github.com/example/repo.git"
+        projectIdentifier: "myproject-v1.0"
+        version: "1.0.0"
+        metadata:
+          timestamp: "2024-01-15T10:35:00Z"
+          tool: "mirasec"
+          specVersion: "1.0.0"
+        components:
+        - type: "library"
+          name: "log4j"
+          version: "2.17.1"
+          purl: "pkg:maven/org.apache.logging.log4j/log4j-core@2.17.1"
+          license: "Apache-2.0"
+        - type: "library"
+          name: "jackson-databind"
+          version: "2.13.4"
+          purl: "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.13.4"
+          license: "Apache-2.0"
+        hash: "abc123def456..."
+
+    CBOMSummary:
+      type: object
+      description: Lightweight CBOM summary returned by list/search endpoints. For ongoing scans (when included), status and timestamp fields may be present.
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Object id of stored CBOM (empty when no CBOM has been produced yet)
+        scanId:
+          type: string
+          format: uuid
+        projectIdentifier:
+          type: string
+        scanType:
+          type: string
+          description: Type of scan that produced this CBOM ("sourceCode" when gitUrl present, otherwise "endpoint")
+          enum: ["sourceCode", "endpoint"]
+        generatedAt:
+          type: string
+          format: date-time
+          description: Timestamp when the CBOM was generated; may be empty for ongoing scans
+        gitUrl:
+          type: string
+        status:
+          type: string
+          description: Optional scan status (e.g., queued, running, completed). Present for ongoing scan entries.
+        startedAt:
+          type: string
+          format: date-time
+          description: Optional start time for an ongoing scan
+        finishedAt:
+          type: string
+          format: date-time
+          description: Optional finish time for a scan
+      example:
+        id: "3d3dcaf5-ae33-54c1-be5b-814ddc685674"
+        scanId: "550e8400-e29b-41d4-a716-446655440001"
+        projectIdentifier: "project123"
+        generatedAt: "2025-12-15T12:34:56Z"
+        gitUrl: "https://github.com/example/repo.git"
+        status: "completed"
+        startedAt: "2025-12-15T12:00:00Z"
+        finishedAt: "2025-12-15T12:34:56Z"
+
+    ScanSummary:
+      type: object
+      description: Lightweight scan summary returned by list scans endpoint.
+      properties:
+        scanId:
+          type: string
+          format: uuid
+        projectIdentifier:
+          type: string
+        gitUrl:
+          type: string
+        status:
+          type: string
+        scanType:
+          type: string
+          description: Type of scan ("sourceCode" when gitUrl present, otherwise "endpoint" or metadata scanType)
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+
+    Signature:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Unique identifier for the signature. This is used as the object ID in the backend store.
+        language:
+          type: string
+          description: Programming language or domain this signature targets (e.g., `go`, `java`, `python`, `generic`).
+        version:
+          type: string
+          description: Optional semantic version for the signature (helps with rule evolution).
+        description:
+          type: string
+          description: Human-readable description of what the signature detects and why it matters.
+        tags:
+          type: array
+          items:
+            type: string
+          description: List of tags or labels to classify the signature (e.g., `crypto`, `xss`, `secrets`).
+        priority:
+          type: number
+          description: Numerical priority used to order or filter signatures (higher value = higher priority).
+        metadata:
+          type: object
+          description: Arbitrary metadata stored with the signature. Stored as JSON in the backend.
+        ruleJson:
+          type: string
+          description: Canonical JSON representation of the rule logic. For rules authored as YAML, this field contains the JSON-converted payload.
+        patternsJson:
+          type: string
+          description: JSON-encoded list of detection patterns (regex/manifest patterns) associated with this signature.
+        createdAt:
+          type: string
+          format: date-time
+          description: Creation timestamp in RFC3339 format (UTC).
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last-modified timestamp in RFC3339 format (UTC).
+      example:
+        id: "sig-crypto-1"
+        language: "go"
+        version: "1.0"
+        description: "Detects weak crypto imports"
+        tags:
+        - crypto
+        - insecure
+        priority: 5
+        metadata: {"source":"community"}
+        ruleJson: "{}"
+        patternsJson: "[]"
+        createdAt: "2025-12-14T12:00:00Z"
+        updatedAt: "2025-12-14T12:00:00Z"
+
+    SearchRequest:
+      type: object
+      properties:
+        language:
+          type: string
+        tag:
+          type: string
+        limit:
+          type: integer
+        vector:
+          type: array
+          items:
+            type: number
+      example:
+        language: "go"
+        tag: "crypto"
+        limit: 20
+        vector: [0.012, 0.342, -0.11]
+
+    SearchResponse:
+      type: object
+      properties:
+        signatures:
+          type: array
+          items:
+            $ref: "#/components/schemas/Signature"
+        limit:
+          type: integer
+        count:
+          type: integer
+
+    QuantumFinding:
+      type: object
+      description: Quantum cryptography vulnerability finding for a crypto asset
+      required:
+        - id
+        - scanId
+        - assetId
+        - vulnerable
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique identifier for this quantum finding
+        scanId:
+          type: string
+          format: uuid
+          description: Associated scan ID
+        assetId:
+          type: string
+          format: uuid
+          description: ID of the crypto asset being analyzed
+        vulnerable:
+          type: boolean
+          description: Whether the crypto asset is vulnerable to quantum attacks
+        reason:
+          type: string
+          description: |
+            Classification reason code, e.g.:
+            - "public_key_shor" - RSA/ECDSA vulnerable to Shor's algorithm
+            - "weak_cipher_no_pfs" - Cipher suite lacks perfect forward secrecy
+            - "no_policy_match" - No quantum policy rule matched
+          example: "public_key_shor"
+        priority:
+          type: string
+          description: Priority level (P0=critical, P1=high, P2=medium, P3=low)
+          enum: ["P0", "P1", "P2", "P3"]
+          example: "P0"
+        recommendedTarget:
+          type: string
+          description: |
+            Recommended post-quantum replacement algorithm, e.g.:
+            - "KYBER" - for key exchange
+            - "DILITHIUM" - for digital signatures
+            - "TLS_AES_256_GCM_SHA384" - for TLS cipher suites
+          example: "KYBER"
+        transitionMode:
+          type: string
+          description: |
+            Transition strategy recommendation:
+            - "hybrid" - Use hybrid classical+PQC mode
+            - "pqc-only" - Replace with pure PQC
+            - "not-applicable" - No transition needed
+          enum: ["hybrid", "pqc-only", "not-applicable"]
+          example: "hybrid"
+        notes:
+          type: string
+          description: Additional context or remediation guidance
+          example: "Replace classical public-key crypto with PQC or hybrid modes."
+        policyRefs:
+          type: array
+          items:
+            type: string
+          description: References to quantum readiness policy standards
+          example: ["NIST-FIPS-203", "NIST-FIPS-204", "NIST-FIPS-205"]
+        derivedMetadata:
+          type: object
+          description: Additional computed metadata (extensible)
+          example: {}
+      example:
+        id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+        scanId: "550e8400-e29b-41d4-a716-446655440000"
+        assetId: "d4e5f6a7-b8c9-0123-4567-890abcdef123"
+        vulnerable: true
+        reason: "public_key_shor"
+        priority: "P0"
+        recommendedTarget: "KYBER"
+        transitionMode: "hybrid"
+        notes: "Replace classical public-key crypto with PQC or hybrid modes."
+        policyRefs: ["NIST-FIPS-203", "NIST-FIPS-204", "NIST-FIPS-205"]
+        derivedMetadata: {}
+
+    CryptoAsset:
+      type: object
+      description: |
+        A cryptographic asset discovered during scanning. Represents algorithms, protocols, 
+        cipher suites, certificates, libraries, or other crypto-related components detected 
+        in source code or during endpoint analysis.
+      required:
+        - id
+        - scanId
+        - assetType
+        - name
+        - confidence
+        - discoveredAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique identifier for this crypto asset
+        scanId:
+          type: string
+          format: uuid
+          description: Associated scan ID
+        assetType:
+          type: string
+          description: |
+            Type of cryptographic asset:
+            - algorithm: Cryptographic algorithm (RSA, AES, SHA256, etc.)
+            - protocol: Security protocol (TLS 1.2, TLS 1.3, SSL 3.0, etc.)
+            - cipher-suite: TLS cipher suite
+            - certificate: X.509 certificate
+            - certificate-signature: Certificate signature algorithm
+            - library: Cryptographic library
+            - key: Key material or key configuration
+            - kms: Key management system reference
+            - config: Crypto-related configuration
+          enum:
+            - algorithm
+            - protocol
+            - cipher-suite
+            - certificate
+            - certificate-signature
+            - library
+            - key
+            - kms
+            - config
+          example: "algorithm"
+        name:
+          type: string
+          description: Name of the crypto asset (e.g., "RSA", "TLS 1.2", "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256")
+          example: "RSA"
+        usage:
+          type: string
+          description: |
+            Cryptographic usage context:
+            - signature: Digital signatures
+            - key_exchange: Key exchange/agreement
+            - encryption: Data encryption
+            - hash: Hashing/digests
+            - mac: Message authentication codes
+            - rng: Random number generation
+            - kdf: Key derivation functions
+          enum:
+            - signature
+            - key_exchange
+            - encryption
+            - hash
+            - mac
+            - rng
+            - kdf
+          example: "signature"
+        language:
+          type: string
+          description: Programming language (for code scan assets)
+          example: "go"
+        module:
+          type: string
+          description: Module or package name (for code scan assets)
+          example: "crypto/rsa"
+        evidence:
+          type: array
+          items:
+            $ref: "#/components/schemas/Evidence"
+          description: Evidence locations where this asset was discovered
+        agility:
+          type: string
+          description: Crypto agility classification (ability to swap algorithms)
+        metadata:
+          type: object
+          description: |
+            Additional metadata about the asset (extensible):
+            - quantum_vulnerable: Boolean flag for quantum vulnerability
+            - keySize: Key size in bits
+            - algorithmProperties: Algorithm-specific properties
+            - preferred: Boolean flag for server-preferred cipher
+            - pfs: Boolean flag for perfect forward secrecy
+          example:
+            keySize: 2048
+            quantum_vulnerable: true
+        confidence:
+          type: number
+          format: float
+          description: Confidence score for this detection (0.0 to 1.0)
+          minimum: 0.0
+          maximum: 1.0
+          example: 1.0
+        discoveredAt:
+          type: string
+          format: date-time
+          description: Timestamp when the asset was discovered
+          example: "2025-12-26T10:30:00Z"
+      example:
+        id: "d4e5f6a7-b8c9-0123-4567-890abcdef123"
+        scanId: "550e8400-e29b-41d4-a716-446655440000"
+        assetType: "algorithm"
+        name: "RSA"
+        usage: "signature"
+        language: "go"
+        module: "crypto/rsa"
+        evidence:
+        - file: "internal/auth/jwt.go"
+          lineStart: 42
+          lineEnd: 42
+        confidence: 1.0
+        discoveredAt: "2025-12-26T10:30:00Z"
+        metadata:
+          keySize: 2048
+          quantum_vulnerable: true
+
+    Evidence:
+      type: object
+      description: Evidence location where a crypto asset or detection was found
+      properties:
+        file:
+          type: string
+          description: File path or URL where the asset was detected
+          example: "internal/auth/jwt.go"
+        lineStart:
+          type: integer
+          description: Starting line number (for source code detections)
+          example: 42
+        lineEnd:
+          type: integer
+          description: Ending line number (for source code detections)
+          example: 45
+        offset:
+          type: integer
+          description: Byte offset in the file
+        snippet:
+          type: string
+          description: Code snippet showing the detection context
+          example: "rsa.GenerateKey(rand.Reader, 2048)"
+      example:
+        file: "internal/auth/jwt.go"
+        lineStart: 42
+        lineEnd: 42
+        snippet: "rsa.GenerateKey(rand.Reader, 2048)"
+    TLSVulnerability:
+      type: object
+      description: |
+        TLS/SSL vulnerability detected during an HTTP endpoint scan.
+        
+        Provides comprehensive vulnerability assessment including detection of:
+        - Weak cipher suites (3DES, export-grade ciphers)
+        - Obsolete protocols (SSLv3, TLS 1.0/1.1)
+        - Compression vulnerabilities (CRIME, BREACH)
+        - Cryptographic attacks (Heartbleed, POODLE, BEAST, etc.)
+        
+        Includes results from 12 vulnerability tests covering the most critical
+        TLS/SSL security issues, similar to testssl.sh functionality.
+      required:
+        - id
+        - scanId
+        - endpoint
+        - port
+        - name
+        - severity
+        - detected
+        - discoveredAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique identifier for this vulnerability finding
+        scanId:
+          type: string
+          format: uuid
+          description: Associated scan ID
+        endpoint:
+          type: string
+          description: Endpoint (host:port) where vulnerability was tested
+          example: "example.com:443"
+        port:
+          type: integer
+          description: Port number
+          example: 443
+        cveId:
+          type: string
+          description: CVE identifier if applicable
+          example: "CVE-2016-2183"
+        name:
+          type: string
+          description: Vulnerability test name
+          example: "SWEET32 (3DES support)"
+        severity:
+          type: string
+          description: Severity level
+          enum: ["critical", "high", "medium", "low", "unknown"]
+          example: "high"
+        detected:
+          type: boolean
+          description: Whether the vulnerability was detected (true) or not found (false)
+          example: true
+        description:
+          type: string
+          description: |
+            Description of the vulnerability or test result.
+            For skipped offensive tests, this field contains "skipped: offensive tests disabled".
+          example: "Server supports 3DES (64-bit block) ciphers which are vulnerable to SWEET32 attacks"
+        remediation:
+          type: string
+          description: Remediation guidance if vulnerability was detected
+          example: "Disable 3DES/Triple-DES cipher suites (DES-CBC3) and prefer AEAD ciphers like AES-GCM or ChaCha20-Poly1305"
+        evidence:
+          type: object
+          description: |
+            Supporting evidence for the vulnerability detection (extensible).
+            May include lists of vulnerable cipher suites, protocol versions, etc.
+          example:
+            ciphers: ["TLS_RSA_WITH_3DES_EDE_CBC_SHA", "TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA"]
+        discoveredAt:
+          type: string
+          format: date-time
+          description: Timestamp when the vulnerability test was executed
+          example: "2025-12-26T10:35:00Z"
+      example:
+        id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+        scanId: "550e8400-e29b-41d4-a716-446655440000"
+        endpoint: "example.com:443"
+        port: 443
+        cveId: "CVE-2016-2183"
+        name: "SWEET32 (3DES support)"
+        severity: "high"
+        detected: true
+        description: "Server supports 3DES (64-bit block) ciphers which are vulnerable to SWEET32 attacks"
+        remediation: "Disable 3DES/Triple-DES cipher suites (DES-CBC3) and prefer AEAD ciphers like AES-GCM or ChaCha20-Poly1305"
+        evidence:
+          ciphers: ["TLS_RSA_WITH_3DES_EDE_CBC_SHA"]
+        discoveredAt: "2025-12-26T10:35:00Z"

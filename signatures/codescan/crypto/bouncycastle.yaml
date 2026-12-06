@@ -1,0 +1,14 @@
+signatureId: bouncycastle-algorithms
+language: java
+description: Detect BouncyCastle algorithm usages and class names
+tags: ["crypto", "bouncycastle"]
+priority: 9
+metadata:
+  assetType: library
+patterns:
+  - signatureId: bouncycastle-algos-1
+    type: regex
+    value: 'org\.bouncycastle\.[A-Za-z0-9_.]+'
+  - signatureId: bouncycastle-cipher-getinstance
+    type: regex
+    value: 'Cipher\.getInstance\(["'']([A-Za-z0-9\\-_/]+)["'']'

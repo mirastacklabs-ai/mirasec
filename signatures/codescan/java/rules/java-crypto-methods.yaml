@@ -1,0 +1,87 @@
+signatureId: java-crypto-methods
+version: 1.0.0
+language: java
+description: Curated regex signatures for common Java crypto API usages (Cipher, MessageDigest, KeyPairGenerator, Mac, SecureRandom) and bouncy castle engine names
+tags: [crypto,java,methods]
+patterns:
+  - signatureId: cipher-getinstance
+    type: regex
+    # capture algorithm as group 1, and rest-of-line (call site) as group 2
+    value: 'Cipher\.getInstance\s*\(\s*"([A-Za-z0-9_\-/]+)"\s*\)\s*([^;\n]*)'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.95
+
+  - signatureId: messagedigest-getinstance
+    type: regex
+    # capture algorithm and call site
+    value: 'MessageDigest\.getInstance\s*\(\s*"([A-Za-z0-9_\-]+)"\s*\)\s*([^;\n]*)'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.95
+
+  - signatureId: keypairgenerator-getinstance
+    type: regex
+    value: 'KeyPairGenerator\.getInstance\s*\(\s*"([A-Za-z0-9_\-]+)"\s*\)\s*([^;\n]*)'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.9
+
+  - signatureId: mac-getinstance
+    type: regex
+    value: 'Mac\.getInstance\s*\(\s*"([A-Za-z0-9_\-/]+)"\s*\)\s*([^;\n]*)'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.9
+
+  - signatureId: securerandom-instance
+    type: regex
+    # capture the constructor or getInstance call with optional parameters
+    value: '(new\s+SecureRandom\s*\([^\n]*\))|SecureRandom\.getInstance\s*\([^\n]*\)'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: bouncycastle-engine-names
+    type: regex
+    value: '\b(AESEngine|CFBBlockCipher|CBCBlockCipher|GCMBlockCipher|RSAEngine|OAEPEncoding)\b'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: import-java-security
+    type: regex
+    value: '^\\s*import\\s+java\\.security\\.'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: import-javax-crypto
+    type: regex
+    value: '^\\s*import\\s+javax\\.crypto\\.'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: pom-dependency-bouncycastle
+    type: manifest
+    value:
+      path: "pom.xml"
+      xpath: "/project/dependencies/dependency[groupId='org.bouncycastle']"
+    scope: manifest
+    evidence:
+      fileMatch: true
+    confidence: 0.85
+
+componentMapping:
+  type: library
+  nameTemplate: "${detectedSymbol}"
+  versionSource: manifest

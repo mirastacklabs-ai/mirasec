@@ -1,0 +1,89 @@
+package scanner
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	uuid "github.com/gofrs/uuid/v5"
+	"github.com/mirastacklabs-ai/mirasec/internal/quantum"
+	"github.com/mirastacklabs-ai/mirasec/pkg/models"
+)
+
+// NormalizeDetectionsToCrypto converts detector results into CryptoAsset objects.
+// This is intentionally simple for the MVP: it maps ComponentName -> Name, sets
+// AssetType to "algorithm" by default (signatures can override via metadata),
+// and carries over evidence and confidence.
+func NormalizeDetectionsToCrypto(scanID uuid.UUID, dets []models.Detection) []models.CryptoAsset {
+	out := make([]models.CryptoAsset, 0, len(dets))
+	for _, d := range dets {
+		id := uuid.NewV5(models.NamespaceUUID, d.ID.String())
+		assetType := "algorithm"
+		// allow detectors to set assetType in metadata
+		if d.Metadata != nil {
+			if at, ok := d.Metadata["assetType"].(string); ok && at != "" {
+				assetType = at
+			}
+		}
+
+		// Normalize name for case-insensitive matching and set usage if provided
+		name := d.ComponentName
+		if name == "" && d.Metadata != nil {
+			if n, ok := d.Metadata["name"].(string); ok {
+				name = n
+			}
+		}
+		// normalize to an uppercase canonical form for matching in classifier
+		normName := strings.ToUpper(name)
+
+		usage := ""
+		if d.Metadata != nil {
+			if u, ok := d.Metadata["usage"].(string); ok && u != "" {
+				usage = strings.ToLower(u)
+			}
+		}
+
+		ca := models.CryptoAsset{
+			ID:        id,
+			ScanID:    scanID,
+			AssetType: assetType,
+			Name:      normName,
+			Usage:     usage,
+			Language:  d.Language,
+			Module:    "",
+			Evidence:  d.Evidence,
+			// Default agility: empty when unknown to avoid noisy "unknown" labels in CBOM
+			Agility:      "",
+			Metadata:     d.Metadata,
+			Confidence:   d.Confidence,
+			DiscoveredAt: time.Now().UTC(),
+		}
+		out = append(out, ca)
+	}
+	return out
+}
+
+// ProduceCryptoAssetsAndFindings is a convenience function that converts detections
+// into CryptoAssets and classifies them into QuantumFindings using a default policy.
+// It returns the assets and the derived findings. Intended for MVP integration.
+func ProduceCryptoAssetsAndFindings(scanID uuid.UUID, dets []models.Detection, policyPath string) ([]models.CryptoAsset, []models.QuantumFinding) {
+	assets := NormalizeDetectionsToCrypto(scanID, dets)
+	findings := make([]models.QuantumFinding, 0, len(assets))
+
+	// lazy-load default policy classifier
+	// Try loading a file-based policy (operator-provided) falling back
+	// to dev path and then to the built-in defaults.
+	var policyPaths []string
+	if policyPath != "" {
+		policyPaths = append(policyPaths, policyPath)
+	}
+	policyPaths = append(policyPaths, "signatures/standards/quantum-policy.yaml", "dev/scanning-engine/quantum-policy.yaml")
+	policy := quantum.LoadPolicyFromPaths(policyPaths)
+	classifier := quantum.NewClassifier(policy)
+
+	for _, a := range assets {
+		q := classifier.Classify(context.TODO(), a)
+		findings = append(findings, q)
+	}
+	return assets, findings
+}

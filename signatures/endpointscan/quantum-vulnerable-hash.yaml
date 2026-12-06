@@ -1,0 +1,45 @@
+signatureId: quantum-vulnerable-hash
+language: endpointscan
+version: "1.0"
+description: "Quantum-vulnerable or weak hash algorithms"
+tags:
+  - quantum
+  - hash
+  - vulnerable
+metadata:
+  category: quantum-vulnerability
+  algorithm_type: hash
+  threat_model: "Grover's algorithm + collision attacks"
+patterns:
+  - signatureId: sha1-quantum-vulnerable
+    type: cipher_component
+    value: SHA-1
+    match: contains
+    severity: high
+    metadata:
+      quantum_safe: false
+      reason: "SHA-1 provides only 40-bit post-quantum security and is vulnerable to collision attacks"
+      post_quantum_bits: 40
+      remediation: "Migrate to SHA-256 or SHA-384"
+      
+  - signatureId: sha-quantum-vulnerable
+    type: cipher_component
+    value: SHA
+    match: equals
+    severity: high
+    metadata:
+      quantum_safe: false
+      reason: "Unspecified SHA defaults to SHA-1, which provides only 40-bit post-quantum security"
+      post_quantum_bits: 40
+      remediation: "Use SHA-256 or SHA-384 explicitly"
+      
+  - signatureId: md5-quantum-vulnerable
+    type: cipher_component
+    value: MD5
+    match: contains
+    severity: high
+    metadata:
+      quantum_safe: false
+      reason: "MD5 is completely broken with practical collision attacks"
+      post_quantum_bits: 0
+      remediation: "Migrate to SHA-256 or SHA-384"

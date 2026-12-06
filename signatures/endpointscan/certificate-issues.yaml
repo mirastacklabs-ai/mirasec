@@ -1,0 +1,31 @@
+signatureId: certificate-issues
+language: endpointscan
+description: "Detect certificate issues such as small key sizes or deprecated algorithms"
+tags:
+  - cert
+  - tls
+patterns:
+  - signatureId: cert-keysize-under-2048
+    type: certificate
+    value:
+      field: keySize
+      operator: lt
+      value: 2048
+    match: lt
+    severity: high
+  - signatureId: cert-weak-alg
+    type: certificate
+    value:
+      field: algorithm
+      operator: contains
+      value: rsa-md5
+    match: contains
+    severity: high
+  - signatureId: cert-self-signed
+    type: certificate
+    value:
+      field: selfSigned
+      operator: equals
+      value: true
+    match: equals
+    severity: high

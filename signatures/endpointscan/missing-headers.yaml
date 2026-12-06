@@ -1,0 +1,22 @@
+signatureId: missing-headers-basic
+language: endpointscan
+description: "Detect endpoints missing critical security headers"
+tags:
+  - http
+  - headers
+patterns:
+  - signatureId: missing-hsts
+    type: header_presence
+    value: Strict-Transport-Security
+    match: absent
+    severity: high
+  - signatureId: missing-nosniff
+    type: header_presence
+    value: X-Content-Type-Options
+    match: absent
+    severity: high
+  - signatureId: missing-xframe
+    type: header_presence
+    value: X-Frame-Options
+    match: absent
+    severity: high

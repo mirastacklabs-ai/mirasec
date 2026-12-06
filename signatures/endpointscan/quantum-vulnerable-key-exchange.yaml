@@ -1,0 +1,74 @@
+signatureId: quantum-vulnerable-key-exchange
+language: endpointscan
+version: "1.0"
+description: "Quantum-vulnerable key exchange algorithms (Shor's algorithm threat)"
+tags:
+  - quantum
+  - key-exchange
+  - vulnerable
+  - pqc
+metadata:
+  category: quantum-vulnerability
+  algorithm_type: key_exchange
+  threat_model: "Shor's algorithm (exponential speedup)"
+  nist_reference: "NIST SP 800-56A Rev. 3"
+patterns:
+  - signatureId: ecdhe-quantum-vulnerable
+    type: cipher_component
+    value: ECDHE
+    match: contains
+    severity: high
+    metadata:
+      quantum_safe: false
+      reason: "Elliptic curve cryptography vulnerable to Shor's algorithm on quantum computers"
+      remediation: "Plan migration to CRYSTALS-Kyber or hybrid classical+PQC schemes"
+      recommended_target: "2030-01-01"
+      priority: "P1"
+      
+  - signatureId: ecdh-quantum-vulnerable
+    type: cipher_component
+    value: ECDH
+    match: contains
+    severity: high
+    metadata:
+      quantum_safe: false
+      reason: "Elliptic curve Diffie-Hellman vulnerable to Shor's algorithm"
+      remediation: "Plan migration to CRYSTALS-Kyber or hybrid schemes"
+      recommended_target: "2030-01-01"
+      priority: "P1"
+      
+  - signatureId: dhe-quantum-vulnerable
+    type: cipher_component
+    value: DHE
+    match: contains
+    severity: high
+    metadata:
+      quantum_safe: false
+      reason: "Diffie-Hellman Ephemeral vulnerable to Shor's algorithm on quantum computers"
+      remediation: "Plan migration to CRYSTALS-Kyber or hybrid schemes"
+      recommended_target: "2030-01-01"
+      priority: "P1"
+      
+  - signatureId: rsa-kex-quantum-vulnerable
+    type: cipher_component
+    value: RSA
+    match: equals
+    severity: high
+    metadata:
+      quantum_safe: false
+      reason: "RSA key exchange vulnerable to Shor's algorithm (integer factorization)"
+      remediation: "Plan migration to CRYSTALS-Kyber or hybrid schemes"
+      recommended_target: "2030-01-01"
+      priority: "P1"
+      
+  - signatureId: tls13-kex-quantum-vulnerable
+    type: cipher_component
+    value: TLS_1.3
+    match: equals
+    severity: high
+    metadata:
+      quantum_safe: false
+      reason: "TLS 1.3 uses ECDHE by default, vulnerable to Shor's algorithm"
+      remediation: "Monitor for hybrid TLS 1.3 extensions with PQC support"
+      recommended_target: "2030-01-01"
+      priority: "P1"

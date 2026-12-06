@@ -1,0 +1,56 @@
+signatureId: quantum-vulnerable-encryption
+language: endpointscan
+version: "1.0"
+description: "Quantum-vulnerable or weak symmetric encryption algorithms"
+tags:
+  - quantum
+  - encryption
+  - vulnerable
+metadata:
+  category: quantum-vulnerability
+  algorithm_type: encryption
+  threat_model: "Grover's algorithm + cryptanalytic weaknesses"
+patterns:
+  - signatureId: 3des-quantum-vulnerable
+    type: cipher_component
+    value: 3DES
+    match: contains
+    severity: high
+    metadata:
+      quantum_safe: false
+      reason: "3DES has inadequate key size (56-bit effective, 28-bit post-quantum security)"
+      post_quantum_bits: 28
+      remediation: "Migrate to AES-128 or higher"
+      
+  - signatureId: des-quantum-vulnerable
+    type: cipher_component
+    value: DES
+    match: contains
+    severity: high
+    metadata:
+      quantum_safe: false
+      reason: "DES has inadequate key size (56-bit, 28-bit post-quantum security)"
+      post_quantum_bits: 28
+      remediation: "Migrate to AES-128 or higher"
+      
+  - signatureId: rc4-quantum-vulnerable
+    type: cipher_component
+    value: RC4
+    match: contains
+    severity: high
+    metadata:
+      quantum_safe: false
+      reason: "RC4 is a broken stream cipher with multiple cryptanalytic weaknesses"
+      post_quantum_bits: 0
+      remediation: "Migrate to ChaCha20-Poly1305 or AES-GCM"
+      
+  - signatureId: null-encryption
+    type: cipher_component
+    value: "NULL"
+    match: equals
+    severity: high
+    metadata:
+      quantum_safe: false
+      reason: "No encryption - plaintext communication"
+      post_quantum_bits: 0
+      remediation: "Enable TLS encryption with AES-128-GCM or higher"

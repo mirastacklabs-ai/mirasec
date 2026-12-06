@@ -1,0 +1,748 @@
+package scanner
+
+import (
+	"context"
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	uuid "github.com/gofrs/uuid/v5"
+	"github.com/mirastacklabs-ai/mirasec/internal/config"
+	"github.com/mirastacklabs-ai/mirasec/internal/logging"
+	"github.com/mirastacklabs-ai/mirasec/internal/store"
+	"github.com/mirastacklabs-ai/mirasec/pkg/models"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
+	"gopkg.in/yaml.v3"
+)
+
+// CodescanDetector evaluates signatures (rules) against a workspace to produce Component detections.
+// It supports `regex` and `manifest` pattern types from signature `PatternsJSON`.
+type CodescanDetector struct {
+	store      store.Store
+	NumWorkers int
+}
+
+// NewCodescanDetector creates a new detector backed by the provided store.
+func NewCodescanDetector(s store.Store) *CodescanDetector {
+	d := &CodescanDetector{store: s}
+	d.NumWorkers = 0 // zero means use runtime.NumCPU() default
+	return d
+}
+
+var (
+	prometheusPatternsCompiled = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "codescan_patterns_compiled_total",
+		Help: "Total number of regex patterns successfully compiled by codescan detector",
+	}, []string{"detector", "pattern_type"})
+	prometheusCompileErrors = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "codescan_compile_errors_total",
+		Help: "Total number of regex compile errors encountered by codescan detector",
+	}, []string{"detector", "pattern_type"})
+	prometheusFilesScanned = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "codescan_files_scanned_total",
+		Help: "Total number of files scanned by codescan detector",
+	}, []string{"detector"})
+	prometheusDetectionsFound = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "codescan_detections_found_total",
+		Help: "Total number of detections produced by codescan detector",
+	}, []string{"detector", "pattern_type"})
+	prometheusDetectDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "codescan_detect_duration_seconds",
+		Help:    "Duration of codescan Detect() runs in seconds",
+		Buckets: prometheus.DefBuckets,
+	}, []string{"detector"})
+	prometheusDetectionsBySignature = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "codescan_detections_by_signature_total",
+		Help: "Number of detections grouped by signature id",
+	}, []string{"detector", "signature_id"})
+)
+
+// SetNumWorkers configures the number of worker goroutines used when scanning files.
+// If set to 0 the detector will use runtime.NumCPU().
+func (d *CodescanDetector) SetNumWorkers(n int) { d.NumWorkers = n }
+
+// Detection represents a single match result.
+type Detection struct {
+	SignatureID string
+	FilePath    string
+	Line        int
+	Excerpt     string
+}
+
+// getSourceCodeLanguages returns the list of languages that should be considered
+// for source code scanning, reading from config with fallback to built-in defaults
+func getSourceCodeLanguages() []string {
+	// Try to load from config
+	cfg, err := config.Load("")
+	if err == nil && len(cfg.Scanning.SourceCodeLanguages) > 0 {
+		return cfg.Scanning.SourceCodeLanguages
+	}
+
+	// Fallback to built-in defaults
+	return []string{
+		"", // empty language (treat as generic/fallback)
+		"java",
+		"go",
+		"python",
+		"cpp",
+		"c",
+		"rust",
+		"generic",
+		"javascript",
+		"typescript",
+		"csharp",
+		"php",
+		"ruby",
+		"swift",
+		"kotlin",
+	}
+}
+
+// detectLanguageByExtension returns a best-effort language name using the file
+// extension or common manifest filenames. This is intentionally simple and
+// uses extension heuristics as requested.
+func detectLanguageByExtension(path string) string {
+	name := strings.ToLower(filepath.Base(path))
+	ext := strings.ToLower(filepath.Ext(path))
+	switch ext {
+	case ".go":
+		return "go"
+	case ".py":
+		return "python"
+	case ".java":
+		return "java"
+	case ".js", ".jsx":
+		return "javascript"
+	case ".ts", ".tsx":
+		return "typescript"
+	case ".c":
+		return "c"
+	case ".h":
+		return "c"
+	case ".cpp", ".cc", ".cxx", ".hpp":
+		return "cpp"
+	case ".rs":
+		return "rust"
+	case ".rb":
+		return "ruby"
+	case ".swift":
+		return "swift"
+	case ".kt", ".kts":
+		return "kotlin"
+	case ".cs":
+		return "csharp"
+	case ".php":
+		return "php"
+	case ".xml":
+		// xml is ambiguous; check common manifest basenames below
+		break
+	case ".json":
+		// json ambiguous
+		break
+	case ".toml":
+		// toml ambiguous
+		break
+	}
+	// check common manifest filenames
+	switch name {
+	case "package.json":
+		return "javascript"
+	case "pyproject.toml", "requirements.txt", "setup.py":
+		return "python"
+	case "go.mod":
+		return "go"
+	case "cargo.toml":
+		return "rust"
+	case "pom.xml", "build.gradle", "build.gradle.kts":
+		return "java"
+	case "composer.json":
+		return "php"
+	}
+	return ""
+}
+
+// detectLanguageAdvanced attempts to identify a language using file content heuristics.
+// It's a fallback used when extension-based detection is inconclusive. This is
+// intentionally conservative and returns empty string when uncertain.
+func detectLanguageAdvanced(path, content string) string {
+	// check shebangs
+	if strings.HasPrefix(content, "#!") {
+		// look at the first line
+		first := strings.SplitN(content, "\n", 2)[0]
+		fl := strings.ToLower(first)
+		if strings.Contains(fl, "python") {
+			return "python"
+		}
+		if strings.Contains(fl, "node") || strings.Contains(fl, "nodejs") {
+			return "javascript"
+		}
+		if strings.Contains(fl, "bash") || strings.Contains(fl, "sh") {
+			return "shell"
+		}
+	}
+
+	// sample a prefix for simple heuristics
+	sample := content
+	if len(sample) > 4096 {
+		sample = sample[:4096]
+	}
+	s := strings.ToLower(sample)
+
+	// common keywords
+	if regexp.MustCompile(`(?m)^\s*package\s+\w+`).MatchString(s) || strings.Contains(s, " func ") {
+		return "go"
+	}
+	if strings.Contains(s, "import java") || strings.Contains(s, "public class") || strings.Contains(s, "system.out") {
+		return "java"
+	}
+	if regexp.MustCompile(`(?m)^\s*def\s+\w+\(|^from\s+\w+\s+import`).MatchString(s) || strings.Contains(s, "if __name__ == \"__main__\"") {
+		return "python"
+	}
+	if strings.Contains(s, "#include <") || strings.Contains(s, "int main(") {
+		return "c"
+	}
+	if strings.Contains(s, "using system;") || strings.Contains(s, "namespace ") {
+		return "csharp"
+	}
+	if strings.Contains(s, "import ") && (strings.Contains(s, " from ") || strings.Contains(s, "module.exports") || strings.Contains(s, "console.log") || strings.Contains(s, "require(")) {
+		// could be javascript or typescript; use file extension otherwise — be conservative
+		if strings.Contains(strings.ToLower(filepath.Ext(path)), ".ts") {
+			return "typescript"
+		}
+		return "javascript"
+	}
+	if strings.Contains(s, "<?xml") || strings.Contains(s, "<project") {
+		return "xml"
+	}
+	// detect package.json-like files by common fields
+	if strings.Contains(s, "\"dependencies\"") && strings.Contains(s, "\"name\"") {
+		return "javascript"
+	}
+	// rust: look for fn main or cargo markers
+	if strings.Contains(s, "fn main(") || strings.Contains(s, "cargo") {
+		return "rust"
+	}
+	// fallback: empty when unsure
+	return ""
+}
+
+// Detect walks `root` and evaluates signatures for matches. It returns detected items as models.Detection.
+// The implementation is intentionally simple: for regex patterns it searches file contents; for manifest patterns
+// it tries to match file basename or content contains indicated token. This is an MVP implementation for Task 4.
+func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.Detection, error) {
+	start := time.Now()
+	defer func() {
+		if prometheusDetectDuration != nil {
+			prometheusDetectDuration.WithLabelValues("codescan").Observe(time.Since(start).Seconds())
+		}
+	}()
+	// Fetch signatures for source code scanning languages only (exclude endpointscan)
+	// First, get all signatures and filter out non-source-code languages
+	allSigs, err := d.store.ListSignatures(ctx, "", 1000, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	// Filter to only include signatures for source code languages
+	var sigs []store.Signature
+
+	// Load source code languages from config, with fallback to built-in defaults
+	sourceCodeLanguagesList := getSourceCodeLanguages()
+	sourceCodeLanguages := make(map[string]bool)
+	for _, lang := range sourceCodeLanguagesList {
+		sourceCodeLanguages[lang] = true
+	}
+
+	excludedCount := 0
+	for _, sig := range allSigs {
+		if sourceCodeLanguages[sig.Language] {
+			sigs = append(sigs, sig)
+		} else {
+			excludedCount++
+			logging.Logger.Debugw("excluding non-source-code signature", "signatureId", sig.ID, "language", sig.Language)
+		}
+	}
+
+	if excludedCount > 0 {
+		logging.Logger.Infow("filtered signatures for codescan detector", "total", len(allSigs), "included", len(sigs), "excluded", excludedCount)
+	}
+
+	// prepare compiled regex patterns per signature
+	type sigPattern struct {
+		sig       store.Signature
+		regexps   []*regexp.Regexp
+		manifests []string
+	}
+
+	var patterns []sigPattern
+	for _, s := range sigs {
+		sp := sigPattern{sig: s}
+		if s.PatternsJSON != "" {
+			// Try to parse PatternsJSON as a JSON array of pattern objects (recommended)
+			var parsed []struct {
+				SignatureId string      `json:"signatureId"`
+				Type        string      `json:"type"`
+				Value       interface{} `json:"value"`
+				Scope       string      `json:"scope"`
+			}
+			if err := json.Unmarshal([]byte(s.PatternsJSON), &parsed); err == nil {
+				for _, p := range parsed {
+					t := strings.ToLower(strings.TrimSpace(p.Type))
+					// extract value as string when possible
+					valStr := ""
+					switch v := p.Value.(type) {
+					case string:
+						valStr = v
+					default:
+						if b, err := json.Marshal(v); err == nil {
+							valStr = string(b)
+						}
+					}
+					if t == "manifest" || t == "filename" {
+						if valStr != "" {
+							sp.manifests = append(sp.manifests, valStr)
+						}
+						continue
+					}
+					if t == "regex" {
+						if valStr == "" {
+							continue
+						}
+						// compile regex with optional flags driven by signature tags
+						re, err := compileSignatureRegex(valStr, s)
+						if err != nil {
+							logging.Logger.Errorw("failed to compile regex", "signature", s.ID, "pattern", valStr, "error", err)
+							prometheusCompileErrors.WithLabelValues("codescan", "regex").Inc()
+							continue
+						}
+						sp.regexps = append(sp.regexps, re)
+						prometheusPatternsCompiled.WithLabelValues("codescan", "regex").Inc()
+						continue
+					}
+					// Unknown/unsupported type: attempt best-effort treat as regex
+					if valStr != "" {
+						re, err := regexp.Compile(valStr)
+						if err == nil {
+							sp.regexps = append(sp.regexps, re)
+							prometheusPatternsCompiled.WithLabelValues("codescan", "regex").Inc()
+						} else {
+							logging.Logger.Warnw("unsupported pattern type or invalid regex", "signature", s.ID, "type", p.Type, "value", valStr, "error", err)
+							prometheusCompileErrors.WithLabelValues("codescan", "regex").Inc()
+						}
+					}
+				}
+			} else {
+				// Fallback: legacy newline-split patterns (keeps backwards compatibility)
+				logging.Logger.Debugw("patternsJson parse failed; falling back to legacy parsing", "signature", s.ID, "error", err)
+				for _, line := range strings.Split(s.PatternsJSON, "\n") {
+					line = strings.TrimSpace(line)
+					if line == "" {
+						continue
+					}
+					if strings.HasPrefix(line, "manifest:") {
+						sp.manifests = append(sp.manifests, strings.TrimSpace(strings.TrimPrefix(line, "manifest:")))
+					} else {
+						re, err := regexp.Compile(line)
+						if err != nil {
+							logging.Logger.Errorw("failed to compile regex", "signature", s.ID, "pattern", line, "error", err)
+							prometheusCompileErrors.WithLabelValues("codescan", "regex").Inc()
+							continue
+						}
+						sp.regexps = append(sp.regexps, re)
+						prometheusPatternsCompiled.WithLabelValues("codescan", "regex").Inc()
+					}
+				}
+			}
+		}
+		patterns = append(patterns, sp)
+	}
+
+	// Build a map of file -> detected language (basic extension-based detection)
+	fileLang := make(map[string]string)
+	var filePaths []string
+	// load ignore configuration (config.yaml) with sensible defaults
+	type cfgStruct struct {
+		Scan struct {
+			IgnoreDirs []string `yaml:"ignoreDirs"`
+			IgnoreExts []string `yaml:"ignoreExts"`
+		} `yaml:"scan"`
+	}
+	// default lists
+	defaultDirs := []string{".git", ".github", ".gitlab", "node_modules", "vendor", "__pycache__", "dist", "target", "build"}
+	defaultExts := []string{".md", ".markdown", ".rst"}
+
+	var cfg cfgStruct
+	// try CONFIG_PATH env var first, then `config.yaml` in cwd
+	cfgPath := os.Getenv("CONFIG_PATH")
+	if cfgPath == "" {
+		cfgPath = "config.yaml"
+	}
+	if b, err := os.ReadFile(cfgPath); err == nil {
+		_ = yaml.Unmarshal(b, &cfg)
+	}
+
+	// construct lookup maps merging defaults with config values
+	ignoreDirs := make(map[string]bool)
+	ignoreExts := make(map[string]bool)
+	for _, d := range defaultDirs {
+		ignoreDirs[d] = true
+	}
+	for _, e := range defaultExts {
+		ignoreExts[e] = true
+	}
+	for _, d := range cfg.Scan.IgnoreDirs {
+		if d != "" {
+			ignoreDirs[d] = true
+		}
+	}
+	for _, e := range cfg.Scan.IgnoreExts {
+		if !strings.HasPrefix(e, ".") {
+			e = "." + e
+		}
+		ignoreExts[strings.ToLower(e)] = true
+	}
+
+	_ = filepath.WalkDir(root, func(path string, dentry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		// skip directories that are known noise/metadata
+		if dentry.IsDir() {
+			base := filepath.Base(path)
+			if ignoreDirs[base] {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		// skip files with noisy extensions
+		if ignoreExts[strings.ToLower(filepath.Ext(path))] {
+			return nil
+		}
+		filePaths = append(filePaths, path)
+		fileLang[path] = detectLanguageByExtension(path)
+		return nil
+	})
+
+	// attempt to persist a small mapping file for later inspection (best-effort)
+	if jb, jerr := json.MarshalIndent(fileLang, "", "  "); jerr == nil {
+		_ = os.WriteFile(filepath.Join(root, "mirasec_file_languages.json"), jb, 0644)
+	}
+
+	// Build file path channel and worker pool for concurrent scanning
+	fileCh := make(chan string, 256)
+	var mu sync.Mutex
+	var fileLangMu sync.RWMutex
+	var dets []models.Detection
+
+	// advanced detection: if extension-based detection didn't find a language,
+	// attempt content heuristics while scanning files. We update fileLang in-place
+	// and rewrite the small mapping file for inspection (best-effort).
+
+	// worker function
+	worker := func(wg *sync.WaitGroup) {
+		defer wg.Done()
+		for path := range fileCh {
+			// allow cancellation
+			select {
+			case <-ctx.Done():
+				return
+			default:
+			}
+			prometheusFilesScanned.WithLabelValues("codescan").Inc()
+			b, err := os.ReadFile(path)
+			if err != nil {
+				continue
+			}
+			content := string(b)
+			// if no language detected by extension, try content heuristics
+			fileLangMu.RLock()
+			fl := fileLang[path]
+			fileLangMu.RUnlock()
+			if fl == "" {
+				if detected := detectLanguageAdvanced(path, content); detected != "" {
+					fileLangMu.Lock()
+					fileLang[path] = detected
+					// best-effort: rewrite mapping file
+					if jb, jerr := json.MarshalIndent(fileLang, "", "  "); jerr == nil {
+						_ = os.WriteFile(filepath.Join(root, "mirasec_file_languages.json"), jb, 0644)
+					}
+					fileLangMu.Unlock()
+					logging.Logger.Infow("advanced language detection used", "file", path, "language", detected)
+				} else {
+					logging.Logger.Debugw("advanced language detection inconclusive", "file", path)
+				}
+			}
+			for _, p := range patterns {
+				// indicate we are evaluating this file against this signature
+				logging.Logger.Infow("evaluating file against signature", "signature", p.sig.ID, "file", path)
+				// language filtering: skip signatures that target a different language
+				fileLangMu.RLock()
+				flang := fileLang[path]
+				fileLangMu.RUnlock()
+				if p.sig.Language != "" && flang != "" && !strings.EqualFold(p.sig.Language, flang) {
+					logging.Logger.Debugw("skipping signature due to language mismatch", "signature", p.sig.ID, "sigLang", p.sig.Language, "fileLang", flang, "file", path)
+					continue
+				}
+				// check manifests
+				matched := false
+				for _, m := range p.manifests {
+					if strings.EqualFold(filepath.Base(path), m) || strings.Contains(content, m) {
+						// attempt to locate manifest occurrence index for richer evidence
+						line := 0
+						offset := 0
+						snippet := m
+						if idx := strings.Index(content, m); idx >= 0 {
+							prefix := content[:idx]
+							line = strings.Count(prefix, "\n") + 1
+							lastNL := strings.LastIndex(prefix, "\n")
+							if lastNL >= 0 {
+								offset = idx - lastNL
+							} else {
+								offset = idx + 1
+							}
+						}
+						det := models.Detection{
+							ID:            uuid.Must(uuid.NewV4()),
+							ScanID:        uuid.Nil,
+							Language:      p.sig.Language,
+							DetectorName:  "codescan",
+							ComponentName: p.sig.ID,
+							Evidence: []models.Evidence{{
+								File:      path,
+								LineStart: line,
+								LineEnd:   line,
+								Offset:    offset,
+								Snippet:   snippet,
+							}},
+							Confidence: p.sig.Priority,
+						}
+						mu.Lock()
+						dets = append(dets, det)
+						mu.Unlock()
+						prometheusDetectionsFound.WithLabelValues("codescan", "manifest").Inc()
+						prometheusDetectionsBySignature.WithLabelValues("codescan", p.sig.ID).Inc()
+						logging.Logger.Infow("codescan manifest match", "signature", p.sig.ID, "file", path, "manifest", m)
+						matched = true
+						break
+					}
+				}
+				if matched {
+					continue
+				}
+				// check regexps
+				for _, re := range p.regexps {
+					// try to find a match and capture groups if present
+					idxs := re.FindStringSubmatchIndex(content)
+					if idxs != nil {
+						// idxs contains pairs of start/end positions for the full match and capture groups
+						compName := p.sig.ID
+						// default snippet: full match
+						fullMatch := content[idxs[0]:idxs[1]]
+						snippet := fullMatch
+
+						// prefer first capture group as the detected component name when present
+						if len(idxs) >= 4 && idxs[2] >= 0 {
+							if s := strings.TrimSpace(content[idxs[2]:idxs[3]]); s != "" {
+								compName = s
+							}
+						}
+
+						// if a second capture group exists, prefer it as the snippet (additional context)
+						if len(idxs) >= 6 && idxs[4] >= 0 {
+							if s := strings.TrimSpace(content[idxs[4]:idxs[5]]); s != "" {
+								snippet = s
+							}
+						} else {
+							// otherwise extract the full source line containing the match for context
+							startIdx := idxs[0]
+							if startIdx < 0 {
+								startIdx = 0
+							}
+							prefix := content[:startIdx]
+							// find line boundaries
+							lastNL := strings.LastIndex(prefix, "\n")
+							var lineStartIdx int
+							if lastNL >= 0 {
+								lineStartIdx = lastNL + 1
+							} else {
+								lineStartIdx = 0
+							}
+							nextNL := strings.Index(content[startIdx:], "\n")
+							var lineEndIdx int
+							if nextNL >= 0 {
+								lineEndIdx = startIdx + nextNL
+							} else {
+								lineEndIdx = len(content)
+							}
+							// slice the line text
+							lineText := content[lineStartIdx:lineEndIdx]
+							snippet = strings.TrimSpace(lineText)
+						}
+
+						// compute line and offset (1-based)
+						startIdx := idxs[0]
+						if startIdx < 0 {
+							startIdx = 0
+						}
+						prefix := content[:startIdx]
+						line := strings.Count(prefix, "\n") + 1
+						lastNL := strings.LastIndex(prefix, "\n")
+						var offset int
+						if lastNL >= 0 {
+							offset = startIdx - lastNL
+						} else {
+							offset = startIdx + 1
+						}
+
+						det := models.Detection{
+							ID:            uuid.Must(uuid.NewV4()),
+							ScanID:        uuid.Nil,
+							Language:      p.sig.Language,
+							DetectorName:  "codescan",
+							ComponentName: compName,
+							Evidence: []models.Evidence{{
+								File:      path,
+								LineStart: line,
+								LineEnd:   line,
+								Offset:    offset,
+								Snippet:   snippet,
+							}},
+							Confidence: p.sig.Priority,
+						}
+						mu.Lock()
+						dets = append(dets, det)
+						mu.Unlock()
+						prometheusDetectionsFound.WithLabelValues("codescan", "regex").Inc()
+						prometheusDetectionsBySignature.WithLabelValues("codescan", p.sig.ID).Inc()
+						logging.Logger.Infow("codescan regex match", "signature", p.sig.ID, "file", path, "regex", re.String(), "detected", compName, "line", line, "offset", offset)
+						break
+					}
+				}
+			}
+		}
+	}
+
+	// start workers
+	numWorkers := d.NumWorkers
+	if numWorkers <= 0 {
+		numWorkers = runtime.NumCPU()
+	}
+	var wg sync.WaitGroup
+	wg.Add(numWorkers)
+	for i := 0; i < numWorkers; i++ {
+		go worker(&wg)
+	}
+
+	// send discovered files to channel
+	go func() {
+		for _, p := range filePaths {
+			select {
+			case <-ctx.Done():
+				return
+			default:
+			}
+			fileCh <- p
+		}
+		close(fileCh)
+	}()
+	wg.Wait()
+
+	return dets, nil
+}
+
+// compileSignatureRegex composes regex flags based on signature tags.
+// If the signature includes tags like "case-insensitive" or "ci", the
+// compiled regexp will include the `i` flag. If it includes "dotall" or
+// "multiline" or "s", the `s` flag will be enabled so `.` matches newlines.
+func compileSignatureRegex(pattern string, s store.Signature) (*regexp.Regexp, error) {
+	// if pattern already includes inline flags, trust it as-is
+	if strings.HasPrefix(pattern, "(?") {
+		return regexp.Compile(pattern)
+	}
+	// Build a set of effective flags from tags and metadata. Accept explicit
+	// 'flags:<list>' tags, common names like 'case-insensitive', and a
+	// metadata key `flags` which may be a string like "i,s" or an array.
+	flagSet := map[rune]bool{}
+	// helper to add single-letter flags if valid
+	addFlag := func(r rune) {
+		if r == 'i' || r == 'm' || r == 's' {
+			flagSet[r] = true
+		}
+	}
+
+	// parse tags
+	for _, t := range s.Tags {
+		tt := strings.ToLower(strings.TrimSpace(t))
+		if tt == "case-insensitive" || tt == "ci" || tt == "insensitive" {
+			addFlag('i')
+			continue
+		}
+		if tt == "dotall" || tt == "s" || tt == "dot" {
+			addFlag('s')
+			continue
+		}
+		if tt == "multiline" || tt == "m" {
+			addFlag('m')
+			continue
+		}
+		// support tags like "flags:i,s"
+		if strings.HasPrefix(tt, "flags:") {
+			vf := strings.TrimPrefix(tt, "flags:")
+			for _, ch := range strings.Split(vf, ",") {
+				ch = strings.TrimSpace(ch)
+				if ch == "i" || ch == "m" || ch == "s" {
+					addFlag(rune(ch[0]))
+				}
+			}
+		}
+	}
+
+	// parse metadata flags if provided
+	if s.Metadata != nil {
+		if raw, ok := s.Metadata["flags"]; ok {
+			switch v := raw.(type) {
+			case string:
+				for _, ch := range strings.Split(v, ",") {
+					ch = strings.TrimSpace(ch)
+					if ch == "i" || ch == "m" || ch == "s" {
+						addFlag(rune(ch[0]))
+					}
+				}
+			case []any:
+				for _, el := range v {
+					if sstr, ok := el.(string); ok {
+						sstr = strings.TrimSpace(strings.ToLower(sstr))
+						if sstr == "i" || sstr == "m" || sstr == "s" {
+							addFlag(rune(sstr[0]))
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// auto-enable dotall when pattern contains a literal newline
+	if strings.Contains(pattern, "\n") {
+		addFlag('s')
+	}
+
+	// compose inline flag prefix (ordered i, m, s)
+	var flagsBuilder strings.Builder
+	for _, r := range []rune{'i', 'm', 's'} {
+		if flagSet[r] {
+			flagsBuilder.WriteRune(r)
+		}
+	}
+	flags := flagsBuilder.String()
+	if flags != "" {
+		pattern = "(?" + flags + ")" + pattern
+	}
+	return regexp.Compile(pattern)
+}

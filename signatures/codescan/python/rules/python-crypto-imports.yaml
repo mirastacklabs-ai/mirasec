@@ -1,0 +1,60 @@
+signatureId: python-crypto-imports
+version: 1.0.0
+language: python
+description: Detect common Python cryptography libraries and manifest entries
+tags: [crypto,python,imports]
+patterns:
+  - signatureId: cryptography-import-line
+    type: regex
+    value: '^\\s*(from\\s+cryptography|import\\s+cryptography|import\\s+pyOpenSSL|from\\s+Crypto|import\\s+Crypto)'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.9
+
+  - signatureId: crypto-cipher-aes-new
+    type: regex
+    value: 'Crypto\.Cipher\.AES\.new\s*\(|from\s+Crypto\.Cipher\s+import\s+AES'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.95
+
+  - signatureId: hashlib-usage
+    type: regex
+    value: 'hashlib\.new\s*\(|hashlib\.sha1\s*\(|hashlib\.sha256\s*\('
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: os-urandom-secrets
+    type: regex
+    value: 'os\.urandom\s*\(|secrets\.token_bytes\s*\(|secrets\.SystemRandom\b'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: requirements-file
+    type: filename
+    value: 'requirements.txt|Pipfile|pyproject.toml'
+    scope: project
+    evidence:
+      fileMatch: true
+    confidence: 0.4
+
+  - signatureId: pyproject-dep
+    type: manifest
+    value:
+      path: "pyproject.toml"
+      key: "tool.poetry.dependencies"
+    scope: manifest
+    evidence:
+      fileMatch: true
+    confidence: 0.7
+
+componentMapping:
+  type: library
+  nameTemplate: "${packageName}"
+  versionSource: manifest

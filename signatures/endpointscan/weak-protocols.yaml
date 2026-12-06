@@ -1,0 +1,22 @@
+signatureId: weak-protocols
+language: endpointscan
+description: "Detect endpoints that support obsolete TLS/SSL protocol versions"
+tags:
+  - tls
+  - protocols
+patterns:
+  - signatureId: supports-sslv3
+    type: tls_version
+    value: SSLv3
+    match: present
+    severity: high
+  - signatureId: supports-tls1-0
+    type: tls_version
+    value: TLS1.0
+    match: present
+    severity: high
+  - signatureId: supports-tls1-1
+    type: tls_version
+    value: TLS1.1
+    match: present
+    severity: medium

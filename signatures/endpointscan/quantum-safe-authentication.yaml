@@ -1,0 +1,105 @@
+signatureId: quantum-safe-authentication
+language: endpointscan
+version: "1.0"
+description: "Post-quantum safe digital signature algorithms"
+tags:
+  - quantum
+  - authentication
+  - signatures
+  - pqc
+metadata:
+  category: quantum-safety
+  algorithm_type: authentication
+  threat_model: "Resistant to Shor's algorithm"
+  nist_reference: "NIST PQC Standardization Round 3"
+patterns:
+  - signatureId: dilithium-quantum-safe
+    type: cipher_component
+    value: Dilithium
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "CRYSTALS-Dilithium is NIST-selected lattice-based signature scheme"
+      nist_selected: true
+      
+  - signatureId: dilithium2-quantum-safe
+    type: cipher_component
+    value: Dilithium2
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "Dilithium2 provides NIST Security Level 2"
+      security_level: 2
+      
+  - signatureId: dilithium3-quantum-safe
+    type: cipher_component
+    value: Dilithium3
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "Dilithium3 provides NIST Security Level 3"
+      security_level: 3
+      
+  - signatureId: dilithium5-quantum-safe
+    type: cipher_component
+    value: Dilithium5
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "Dilithium5 provides NIST Security Level 5"
+      security_level: 5
+      
+  - signatureId: falcon-quantum-safe
+    type: cipher_component
+    value: Falcon
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "Falcon is NIST-selected compact lattice-based signature scheme"
+      nist_selected: true
+      
+  - signatureId: falcon512-quantum-safe
+    type: cipher_component
+    value: Falcon-512
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "Falcon-512 provides NIST Security Level 1 with compact signatures"
+      security_level: 1
+      
+  - signatureId: falcon1024-quantum-safe
+    type: cipher_component
+    value: Falcon-1024
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "Falcon-1024 provides NIST Security Level 5 with compact signatures"
+      security_level: 5
+      
+  - signatureId: sphincs-quantum-safe
+    type: cipher_component
+    value: SPHINCS+
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "SPHINCS+ is NIST-selected stateless hash-based signature scheme"
+      nist_selected: true
+      conservative: true
+      
+  - signatureId: psk-auth-quantum-safe
+    type: cipher_component
+    value: PSK
+    match: equals
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "Pre-Shared Key authentication is quantum-safe if keys are securely distributed"
+      caveat: "Requires secure out-of-band key distribution"

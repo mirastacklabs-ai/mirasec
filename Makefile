@@ -1,0 +1,39 @@
+# All tooling runs in containers; nothing is installed on the host.
+GO_IMAGE       ?= golang:1.25
+LINT_IMAGE     ?= golangci/golangci-lint:v2.15.0
+GITLEAKS_IMAGE ?= zricethezav/gitleaks:latest
+TEST_IMAGE     ?= mirasec-test:local
+PKG            ?= ./...
+RUN            ?=
+
+CACHES = -v mirasec-gomod:/go/pkg/mod -v mirasec-gocache:/root/.cache/go-build
+DOCKER = docker run --rm -v "$(CURDIR)":/src $(CACHES) -w /src
+
+PLATFORMS = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
+
+.PHONY: deps test integration lint fmt secrets cross
+
+deps: ## fetch the modules the build needs into the cache volume (needs network)
+	$(DOCKER) $(GO_IMAGE) sh -c "go build ./... && go vet ./..."
+
+test: ## unit tests, no network
+	$(DOCKER) --network none $(GO_IMAGE) go test -race -count=1 $(PKG) $(if $(RUN),-run $(RUN))
+
+integration: ## tests tagged `integration` (need nmap and network)
+	docker build -q -t $(TEST_IMAGE) -f Dockerfile.test .
+	$(DOCKER) $(TEST_IMAGE) go test -tags integration -count=1 $(PKG) $(if $(RUN),-run $(RUN))
+
+lint:
+	$(DOCKER) $(LINT_IMAGE) golangci-lint run $(PKG)
+
+fmt:
+	$(DOCKER) $(GO_IMAGE) gofmt -w cmd internal pkg tools
+
+secrets:
+	docker run --rm -v "$(CURDIR)":/src -w /src $(GITLEAKS_IMAGE) dir /src
+
+cross: ## build for all release platforms
+	@for p in $(PLATFORMS); do \
+	  os=$${p%/*}; arch=$${p#*/}; echo "== $$os/$$arch"; \
+	  $(DOCKER) -e CGO_ENABLED=0 -e GOOS=$$os -e GOARCH=$$arch $(GO_IMAGE) go build -o /dev/null ./... || exit 1; \
+	done

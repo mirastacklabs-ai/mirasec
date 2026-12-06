@@ -1,0 +1,123 @@
+signatureId: quantum-safe-encryption
+language: endpointscan
+version: "1.0"
+description: "NIST-approved quantum-safe symmetric encryption algorithms"
+tags:
+  - quantum
+  - encryption
+  - pqc
+metadata:
+  category: quantum-safety
+  algorithm_type: encryption
+  threat_model: "Grover's algorithm (quadratic speedup)"
+  nist_reference: "NIST SP 800-57 Part 1"
+patterns:
+  - signatureId: aes-256-quantum-safe
+    type: cipher_component
+    value: AES-256
+    match: equals
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "AES-256 provides 128-bit post-quantum security against Grover's algorithm"
+      post_quantum_bits: 128
+      
+  - signatureId: aes-192-quantum-safe
+    type: cipher_component
+    value: AES-192
+    match: equals
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "AES-192 provides 96-bit post-quantum security against Grover's algorithm"
+      post_quantum_bits: 96
+      
+  - signatureId: aes-128-quantum-safe
+    type: cipher_component
+    value: AES-128
+    match: equals
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "AES-128 provides 64-bit post-quantum security against Grover's algorithm, acceptable for most use cases"
+      post_quantum_bits: 64
+      
+  - signatureId: aes-256-gcm-quantum-safe
+    type: cipher_component
+    value: AES-256-GCM
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "AES-256-GCM provides 128-bit post-quantum security with authenticated encryption"
+      post_quantum_bits: 128
+      
+  - signatureId: aes-192-gcm-quantum-safe
+    type: cipher_component
+    value: AES-192-GCM
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "AES-192-GCM provides 96-bit post-quantum security with authenticated encryption"
+      post_quantum_bits: 96
+      
+  - signatureId: aes-128-gcm-quantum-safe
+    type: cipher_component
+    value: AES-128-GCM
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "AES-128-GCM provides 64-bit post-quantum security with authenticated encryption"
+      post_quantum_bits: 64
+      
+  - signatureId: aes-256-ccm-quantum-safe
+    type: cipher_component
+    value: AES-256-CCM
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "AES-256-CCM provides 128-bit post-quantum security with authenticated encryption"
+      post_quantum_bits: 128
+      
+  - signatureId: aes-128-ccm-quantum-safe
+    type: cipher_component
+    value: AES-128-CCM
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "AES-128-CCM provides 64-bit post-quantum security with authenticated encryption"
+      post_quantum_bits: 64
+      
+  - signatureId: aes-256-cbc-quantum-safe
+    type: cipher_component
+    value: AES-256-CBC
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "AES-256-CBC provides 128-bit post-quantum security (requires separate MAC)"
+      post_quantum_bits: 128
+      
+  - signatureId: aes-128-cbc-quantum-safe
+    type: cipher_component
+    value: AES-128-CBC
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "AES-128-CBC provides 64-bit post-quantum security (requires separate MAC)"
+      post_quantum_bits: 64
+      
+  - signatureId: chacha20-quantum-safe
+    type: cipher_component
+    value: ChaCha20
+    match: contains
+    severity: low
+    metadata:
+      quantum_safe: true
+      reason: "ChaCha20-Poly1305 provides 128-bit post-quantum security with authenticated encryption"
+      post_quantum_bits: 128
