@@ -15,6 +15,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
+	"runtime/debug"
 	"sync"
 )
 
@@ -33,7 +35,11 @@ const (
 	codeInvalidRequest = -32600
 	codeMethodNotFound = -32601
 	codeInvalidParams  = -32602
+	codeInternal       = -32603
 )
+
+// maxLine caps one incoming JSON-RPC line (16 MiB).
+const maxLine = 16 << 20
 
 // Server serves MCP requests for a Backend.
 type Server struct {
@@ -85,9 +91,11 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 
 	br := bufio.NewReaderSize(r, 1<<16)
 	for {
-		line, err := br.ReadBytes('\n')
-		if len(bytes.TrimSpace(line)) > 0 {
-			s.dispatch(ctx, &wg, bytes.TrimSpace(line))
+		line, tooLong, err := readLine(br)
+		if tooLong {
+			s.reply(json.RawMessage("null"), nil, &rpcError{codeInvalidRequest, "request line exceeds 16 MiB"})
+		} else if t := bytes.TrimSpace(line); len(t) > 0 {
+			s.dispatch(ctx, &wg, t)
 		}
 		if err != nil {
 			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) || ctx.Err() != nil {
@@ -98,19 +106,62 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	}
 }
 
+// readLine reads one line, discarding (and flagging) lines over maxLine.
+func readLine(br *bufio.Reader) (line []byte, tooLong bool, err error) {
+	for {
+		chunk, prefix, e := br.ReadLine()
+		if !tooLong {
+			if len(line)+len(chunk) > maxLine {
+				tooLong, line = true, nil
+			} else {
+				line = append(line, chunk...)
+			}
+		}
+		if e != nil {
+			return line, tooLong, e
+		}
+		if !prefix {
+			return line, tooLong, nil
+		}
+	}
+}
+
+// validID reports whether raw is a JSON string or number.
+func validID(raw json.RawMessage) bool {
+	return len(raw) > 0 && (raw[0] == '"' || raw[0] == '-' || (raw[0] >= '0' && raw[0] <= '9'))
+}
+
 func (s *Server) dispatch(ctx context.Context, wg *sync.WaitGroup, line []byte) {
+	null := json.RawMessage("null")
+	if !json.Valid(line) {
+		s.reply(null, nil, &rpcError{codeParse, "parse error: invalid JSON"})
+		return
+	}
 	var req rpcRequest
-	if err := json.Unmarshal(line, &req); err != nil {
-		s.reply(json.RawMessage("null"), nil, &rpcError{codeParse, "parse error: " + err.Error()})
+	if line[0] != '{' || json.Unmarshal(line, &req) != nil {
+		s.reply(null, nil, &rpcError{codeInvalidRequest, "invalid request: expected a JSON object"})
 		return
 	}
 	isNote := len(req.ID) == 0
-	if req.Method == "" {
-		if !isNote { // a response to a request we never sent; ignore
-			return
+	if req.JSONRPC != "2.0" || (!isNote && !validID(req.ID)) {
+		id := req.ID
+		if !validID(id) {
+			id = null
 		}
+		s.reply(id, nil, &rpcError{codeInvalidRequest, `invalid request: need "jsonrpc":"2.0" and a string or number id`})
 		return
 	}
+	if req.Method == "" {
+		return // a response to a request we never sent; ignore
+	}
+	defer func() { // a panic in an inline handler must not kill the server
+		if r := recover(); r != nil {
+			log.Printf("mirasec mcp: panic in %s: %v\n%s", req.Method, r, debug.Stack())
+			if !isNote {
+				s.reply(req.ID, nil, &rpcError{codeInternal, "internal error"})
+			}
+		}
+	}()
 	if isNote {
 		if req.Method == "notifications/cancelled" {
 			var p struct {
@@ -133,6 +184,12 @@ func (s *Server) dispatch(ctx context.Context, wg *sync.WaitGroup, line []byte) 
 		key := string(req.ID)
 		cctx, cancel := context.WithCancel(ctx)
 		s.mu.Lock()
+		if _, dup := s.inflight[key]; dup {
+			s.mu.Unlock()
+			cancel()
+			s.reply(req.ID, nil, &rpcError{codeInvalidRequest, "duplicate in-flight request id"})
+			return
+		}
 		s.inflight[key] = cancel
 		s.mu.Unlock()
 		wg.Add(1)
@@ -144,7 +201,17 @@ func (s *Server) dispatch(ctx context.Context, wg *sync.WaitGroup, line []byte) 
 				s.mu.Unlock()
 				cancel()
 			}()
-			result, rerr := s.callTool(cctx, req.Params)
+			var result any
+			var rerr *rpcError
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						log.Printf("mirasec mcp: panic in tool call: %v\n%s", r, debug.Stack())
+						result, rerr = toolError("internal error"), nil
+					}
+				}()
+				result, rerr = s.callTool(cctx, req.Params)
+			}()
 			if cctx.Err() != nil {
 				return // cancelled by the client or shutting down: no response
 			}

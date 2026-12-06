@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"bufio"
 	"bytes"
 	"encoding/json"
@@ -11,6 +13,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	uuid "github.com/gofrs/uuid/v5"
+	"github.com/mirastacklabs-ai/mirasec/internal/app"
 )
 
 var (
@@ -207,5 +212,31 @@ func TestMCPBinary_E2EPerProtocolVersion(t *testing.T) {
 				t.Errorf("quantum: %.200s", q)
 			}
 		})
+	}
+}
+
+func TestLazyBackend_StartupTimeoutAndCancel(t *testing.T) {
+	old := initTimeout
+	initTimeout = 200 * time.Millisecond
+	defer func() { initTimeout = old }()
+	block := make(chan struct{})
+	defer close(block)
+	lb := newLazyBackend(func() (*app.App, error) { <-block; return nil, errors.New("never") })
+	_, err := lb.Status(context.Background(), uuid.Nil)
+	if err == nil || !strings.Contains(err.Error(), "timeout") {
+		t.Errorf("want startup timeout, got %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := lb.Status(ctx, uuid.Nil); err == nil {
+		t.Error("cancelled ctx must return an error")
+	}
+}
+
+func TestLazyBackend_OpenPanicBecomesError(t *testing.T) {
+	lb := newLazyBackend(func() (*app.App, error) { panic("kaboom") })
+	_, err := lb.Status(context.Background(), uuid.Nil)
+	if err == nil || !strings.Contains(err.Error(), "failed to start") {
+		t.Errorf("got %v", err)
 	}
 }

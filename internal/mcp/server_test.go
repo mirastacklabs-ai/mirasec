@@ -35,6 +35,7 @@ type fakeBackend struct {
 	waitErr   error
 	listType  string
 	listLimit int
+	panicOn   bool
 }
 
 var fakeID = uuid.Must(uuid.NewV4())
@@ -42,6 +43,9 @@ var fakeID = uuid.Must(uuid.NewV4())
 func (f *fakeBackend) ScanSource(_ context.Context, r app.SourceScanRequest) (uuid.UUID, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.panicOn {
+		panic("boom")
+	}
 	f.srcReq = r
 	return fakeID, f.srcErr
 }
@@ -690,5 +694,166 @@ func TestScanSource_RealAppFixture(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(text(t, res)), &v); err != nil || v.Vulnerable < 1 || !strings.EqualFold(v.Status, models.ScanStatusCompleted) {
 		t.Fatalf("summary %+v err %v: %s", v, err, text(t, res))
+	}
+}
+
+func TestPanicInTool_ServerKeepsServing(t *testing.T) {
+	f := &fakeBackend{panicOn: true}
+	c := newClient(t, f)
+	res := c.call("scan_source", map[string]any{})
+	if res["isError"] != true || !strings.Contains(text(t, res), "internal error") {
+		t.Fatalf("panic must become an isError result: %v", res)
+	}
+	if m := c.request("ping", nil); m["error"] != nil {
+		t.Errorf("server dead after panic: %v", m)
+	}
+}
+
+func TestGetCBOM_ScanAndCBOMBothGiven(t *testing.T) {
+	c := newClient(t, &fakeBackend{cbom: sampleCBOM()})
+	res := c.call("get_cbom", map[string]any{"scanId": fakeID.String(), "cbomId": fakeID.String()})
+	if res["isError"] != true || !strings.Contains(text(t, res), "either scanId or cbomId") {
+		t.Errorf("%v", res)
+	}
+	res = c.call("get_cbom", map[string]any{"scanId": "", "cbomId": fakeID.String()})
+	if res["isError"] == true {
+		t.Errorf("empty scanId must be ignored: %v", text(t, res))
+	}
+}
+
+func TestWriteCBOMFile_SymlinkSuffixAtomic(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real.json")
+	_ = os.WriteFile(target, []byte("keep"), 0o644)
+	link := filepath.Join(dir, "link.json")
+	if err := os.Symlink(target, link); err == nil {
+		if _, err := WriteCBOMFile(link, true, []byte("x")); err == nil || !strings.Contains(err.Error(), "regular file") {
+			t.Errorf("symlink overwrite must be refused: %v", err)
+		}
+		if b, _ := os.ReadFile(target); string(b) != "keep" {
+			t.Error("symlink target changed")
+		}
+	}
+	if _, err := WriteCBOMFile(filepath.Join(dir, "x.txt"), false, nil); err == nil || !strings.Contains(err.Error(), ".json") {
+		t.Errorf("suffix: %v", err)
+	}
+	if _, err := WriteCBOMFile(filepath.Join(dir, "x.cdx.json"), false, []byte("{}")); err != nil {
+		t.Errorf("cdx.json: %v", err)
+	}
+	// atomic: a successful overwrite leaves no temp files behind
+	if _, err := WriteCBOMFile(target, true, []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		if strings.HasSuffix(e.Name(), ".tmp") {
+			t.Errorf("temp file left: %s", e.Name())
+		}
+	}
+	// failed overwrite (read-only dir) keeps the old file
+	if os.Getuid() != 0 && os.PathSeparator == '/' {
+		ro := t.TempDir()
+		p := filepath.Join(ro, "a.json")
+		_ = os.WriteFile(p, []byte("old"), 0o644)
+		_ = os.Chmod(ro, 0o555)
+		defer func() { _ = os.Chmod(ro, 0o755) }()
+		if _, err := WriteCBOMFile(p, true, []byte("new")); err == nil {
+			t.Error("expected failure in read-only dir")
+		}
+		if b, _ := os.ReadFile(p); string(b) != "old" {
+			t.Errorf("old file lost: %s", b)
+		}
+	}
+}
+
+func TestRequestValidation(t *testing.T) {
+	c := newClient(t, &fakeBackend{})
+	code := func(m map[string]any) float64 { return m["error"].(map[string]any)["code"].(float64) }
+	for name, line := range map[string]string{
+		"array":      `[1,2]`,
+		"number":     `42`,
+		"badversion": `{"jsonrpc":"1.0","id":1,"method":"ping"}`,
+		"nullid":     `{"jsonrpc":"2.0","id":null,"method":"ping"}`,
+		"objid":      `{"jsonrpc":"2.0","id":{"a":1},"method":"ping"}`,
+		"arrid":      `{"jsonrpc":"2.0","id":[1],"method":"ping"}`,
+	} {
+		_, _ = c.in.Write([]byte(line + "\n"))
+		if m := <-c.resp; code(m) != -32600 {
+			t.Errorf("%s: %v", name, m)
+		}
+	}
+	if m := c.request("ping", nil); m["error"] != nil {
+		t.Error("server must keep serving")
+	}
+}
+
+func TestOversizedLine(t *testing.T) {
+	c := newClient(t, &fakeBackend{})
+	big := make([]byte, 17<<20)
+	for i := range big {
+		big[i] = 'a'
+	}
+	go func() { _, _ = c.in.Write(append(big, '\n')) }()
+	m := <-c.resp
+	if m["error"].(map[string]any)["code"].(float64) != -32600 {
+		t.Errorf("%v", m)
+	}
+	if m := c.request("ping", nil); m["error"] != nil {
+		t.Error("server must keep serving after an oversized line")
+	}
+}
+
+func TestDuplicateInFlightID(t *testing.T) {
+	f := &fakeBackend{blockWait: true}
+	c := newClient(t, f)
+	call := `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"scan_source","arguments":{}}}` + "\n"
+	_, _ = c.in.Write([]byte(call))
+	time.Sleep(200 * time.Millisecond)
+	_, _ = c.in.Write([]byte(call))
+	m := <-c.resp
+	if m["error"].(map[string]any)["code"].(float64) != -32600 {
+		t.Errorf("%v", m)
+	}
+}
+
+func TestInputValidation(t *testing.T) {
+	f := &fakeBackend{}
+	c := newClient(t, f)
+	bad := []struct {
+		tool string
+		args map[string]any
+	}{
+		{"scan_source", map[string]any{"gitUrl": "file:///etc"}},
+		{"scan_source", map[string]any{"gitUrl": "-oProxyCommand=x"}},
+		{"scan_source", map[string]any{"gitUrl": "https://example.com/a.git", "branch": "--upload-pack=x"}},
+		{"scan_source", map[string]any{"gitUrl": "https://example.com/a.git", "branch": "a b"}},
+		{"scan_endpoint", map[string]any{"target": "exa mple.com:443"}},
+		{"scan_endpoint", map[string]any{"target": "example.com:99999"}},
+		{"scan_endpoint", map[string]any{"target": "example.com:443", "sni": "a\nb"}},
+		{"scan_endpoint", map[string]any{"target": strings.Repeat("a", 260) + ":443"}},
+	}
+	for _, b := range bad {
+		if res := c.call(b.tool, b.args); res["isError"] != true {
+			t.Errorf("%v must be rejected", b)
+		}
+	}
+	for _, u := range []string{"https://example.com/a.git", "ssh://git@example.com/a.git", "git@example.com:a/b.git"} {
+		if res := c.call("scan_source", map[string]any{"gitUrl": u}); res["isError"] == true {
+			t.Errorf("%s rejected: %s", u, text(t, res))
+		}
+	}
+	c.call("scan_endpoint", map[string]any{"target": "example.com"})
+	if f.srcReq.Path != "endpoint:example.com:443" {
+		t.Errorf("default port: %q", f.srcReq.Path)
+	}
+}
+
+func TestWaitSeconds_HugeFloat(t *testing.T) {
+	f := &fakeBackend{}
+	c := newClient(t, f)
+	c.send(map[string]any{"jsonrpc": "2.0", "id": 99, "method": "tools/call", "params": map[string]any{"name": "scan_source", "arguments": map[string]any{"wait_seconds": 1e300}}})
+	<-c.resp
+	if f.timeout != 50*time.Second {
+		t.Errorf("timeout %v", f.timeout)
 	}
 }

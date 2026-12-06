@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	uuid "github.com/gofrs/uuid/v5"
 	"github.com/mirastacklabs-ai/mirasec/internal/app"
@@ -67,7 +69,7 @@ type toolDef struct {
 
 func toolDefs() []toolDef {
 	return []toolDef{
-		{"scan_source", "Scan a local folder or git repository for cryptography that quantum computers can break. Use it to inventory crypto in source code; it returns a summary with the scanId, the vulnerable-finding count, and the top findings. " +
+		{"scan_source", "Scan a local folder or git repository for cryptography that quantum computers can break. Use it to inventory crypto in source code; it returns a summary with the scanId, the vulnerable-finding count, and the top findings (a scan still running stops if the client disconnects). " +
 			"Relative paths resolve against the server's working directory, ~ is expanded, and the default is the current project.",
 			schema(nil, map[string]prop{
 				"path":         str("Absolute or relative folder to scan. Defaults to the server's working directory (the current project). Do not combine with gitUrl."),
@@ -76,7 +78,7 @@ func toolDefs() []toolDef {
 				"projectName":  str("Label for this project in scan listings. Optional."),
 				"wait_seconds": waitProp,
 			})},
-		{"scan_endpoint", "Scan a TLS endpoint (host:port) for weak or quantum-vulnerable cryptography. It returns the same summary as scan_source. Only scan hosts you own or are authorized to test.",
+		{"scan_endpoint", "Scan a TLS endpoint (host:port) for weak or quantum-vulnerable cryptography. It returns the same summary as scan_source (a scan still running stops if the client disconnects). Only scan hosts you own or are authorized to test.",
 			schema([]string{"target"}, map[string]prop{
 				"target":       str("Endpoint as host:port, for example example.com:443."),
 				"sni":          str("Server name to send in the TLS handshake when it differs from the host. Optional."),
@@ -142,6 +144,11 @@ func (a args) integer(keys ...string) (int, bool, error) {
 			if f, err = strconv.ParseFloat(strings.TrimSpace(s), 64); err != nil {
 				return 0, false, fmt.Errorf("%s must be an integer", k)
 			}
+		}
+		if f > 1e9 {
+			f = 1e9
+		} else if f < -1e9 {
+			f = -1e9
 		}
 		return int(f), true, nil
 	}
@@ -302,6 +309,14 @@ func (s *Server) scanSource(ctx context.Context, a args, progress func(models.Pr
 	if path != "" && gitURL != "" {
 		return toolError("give either path or gitUrl, not both")
 	}
+	if gitURL != "" {
+		if err := validateGitURL(gitURL); err != nil {
+			return toolError("%v", err)
+		}
+	}
+	if err := validateBranch(branch); err != nil {
+		return toolError("%v", err)
+	}
 	req := app.SourceScanRequest{GitURL: gitURL, Branch: branch, ProjectName: project}
 	if gitURL == "" {
 		if path == "" {
@@ -342,6 +357,14 @@ func (s *Server) scanEndpoint(ctx context.Context, a args, progress func(models.
 	if err != nil {
 		return toolError("%v", err)
 	}
+	if target, err = normalizeTarget(target); err != nil {
+		return toolError("%v", err)
+	}
+	if sni != "" {
+		if err := validateHost("sni", sni); err != nil {
+			return toolError("%v", err)
+		}
+	}
 	id, err := s.b.ScanEndpoint(ctx, target, sni)
 	if err != nil {
 		return toolError("start scan: %v", err)
@@ -367,6 +390,64 @@ func (s *Server) awaitScan(ctx context.Context, id uuid.UUID, wait time.Duration
 		})
 	}
 	return s.summaryResult(ctx, id)
+}
+
+// badChars reports whitespace or control characters.
+func badChars(s string) bool {
+	for _, r := range s {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// validateGitURL allows https://, ssh:// and scp-style git@host:path. Local
+// repositories go through `path`.
+func validateGitURL(u string) error {
+	if badChars(u) {
+		return fmt.Errorf("gitUrl must not contain whitespace or control characters")
+	}
+	if strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "ssh://") ||
+		(strings.HasPrefix(u, "git@") && strings.Contains(u, ":")) {
+		return nil
+	}
+	return fmt.Errorf("gitUrl must start with https://, ssh:// or git@host:path (use path for local folders)")
+}
+
+func validateBranch(b string) error {
+	if b == "" {
+		return nil
+	}
+	if strings.HasPrefix(b, "-") || badChars(b) {
+		return fmt.Errorf("invalid branch %q", b)
+	}
+	return nil
+}
+
+func validateHost(what, h string) error {
+	if h == "" || len(h) > 253 || badChars(h) {
+		return fmt.Errorf("invalid %s: must be 1-253 characters without whitespace or control characters", what)
+	}
+	return nil
+}
+
+// normalizeTarget returns host:port, defaulting the port to 443.
+func normalizeTarget(t string) (string, error) {
+	if badChars(t) || len(t) > 300 {
+		return "", fmt.Errorf("invalid target: must be host:port without whitespace or control characters")
+	}
+	host, port, err := net.SplitHostPort(t)
+	if err != nil {
+		host, port = strings.Trim(t, "[]"), "443"
+	}
+	if err := validateHost("target host", host); err != nil {
+		return "", err
+	}
+	if n, perr := strconv.Atoi(port); perr != nil || n < 1 || n > 65535 {
+		return "", fmt.Errorf("invalid target port %q", port)
+	}
+	return net.JoinHostPort(host, port), nil
 }
 
 func terminal(st string) bool {
@@ -434,13 +515,27 @@ func (s *Server) getScanStatus(ctx context.Context, a args) *result {
 
 func (s *Server) getCBOM(ctx context.Context, a args) *result {
 	scanID, cbomID := uuid.Nil, uuid.Nil
-	var err error
-	if _, ok := a["cbomId"]; ok {
+	sRaw, err := a.str("scanId")
+	if err != nil {
+		return toolError("%v", err)
+	}
+	cRaw, err := a.str("cbomId")
+	if err != nil {
+		return toolError("%v", err)
+	}
+	switch {
+	case sRaw != "" && cRaw != "":
+		return toolError("give either scanId or cbomId, not both")
+	case cRaw != "":
 		if cbomID, err = a.uuid("cbomId"); err != nil {
 			return toolError("%v", err)
 		}
-	} else if scanID, err = a.uuid("scanId"); err != nil {
-		return toolError("give scanId or cbomId: %v", err)
+	case sRaw != "":
+		if scanID, err = a.uuid("scanId"); err != nil {
+			return toolError("%v", err)
+		}
+	default:
+		return toolError("give scanId or cbomId")
 	}
 	out, err := a.str("outputPath")
 	if err != nil {

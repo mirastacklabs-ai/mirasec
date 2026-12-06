@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -55,20 +56,43 @@ type lazyBackend struct {
 	once  sync.Once
 	ready chan struct{}
 	a     *app.App
+	start time.Time
 	err   error
 }
 
 func newLazyBackend(open func() (*app.App, error)) *lazyBackend {
 	l := &lazyBackend{ready: make(chan struct{})}
+	l.start = time.Now()
 	go func() {
+		defer close(l.ready)
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("mirasec mcp: panic during startup: %v\n%s", r, debug.Stack())
+				l.err = fmt.Errorf("panic: %v", r)
+			}
+		}()
 		l.a, l.err = open()
-		close(l.ready)
 	}()
 	return l
 }
 
-func (l *lazyBackend) app() (*app.App, error) {
-	<-l.ready
+// initTimeout bounds how long a tool call waits for the App to open.
+var initTimeout = 20 * time.Second
+
+func (l *lazyBackend) app(ctx context.Context) (*app.App, error) {
+	left := initTimeout - time.Since(l.start)
+	if left < 0 {
+		left = 0
+	}
+	t := time.NewTimer(left)
+	defer t.Stop()
+	select {
+	case <-l.ready:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-t.C:
+		return nil, fmt.Errorf("mirasec failed to start: timeout")
+	}
 	if l.err != nil {
 		return nil, fmt.Errorf("mirasec failed to start: %w", l.err)
 	}
@@ -86,7 +110,7 @@ func (l *lazyBackend) Close() {
 }
 
 func (l *lazyBackend) ScanSource(ctx context.Context, r app.SourceScanRequest) (uuid.UUID, error) {
-	a, err := l.app()
+	a, err := l.app(ctx)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -94,7 +118,7 @@ func (l *lazyBackend) ScanSource(ctx context.Context, r app.SourceScanRequest) (
 }
 
 func (l *lazyBackend) ScanEndpoint(ctx context.Context, target, sni string) (uuid.UUID, error) {
-	a, err := l.app()
+	a, err := l.app(ctx)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -102,7 +126,7 @@ func (l *lazyBackend) ScanEndpoint(ctx context.Context, target, sni string) (uui
 }
 
 func (l *lazyBackend) Wait(ctx context.Context, id uuid.UUID, d time.Duration, on func(models.ProgressEvent)) (*models.ScanJob, error) {
-	a, err := l.app()
+	a, err := l.app(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -110,12 +134,12 @@ func (l *lazyBackend) Wait(ctx context.Context, id uuid.UUID, d time.Duration, o
 }
 
 func (l *lazyBackend) Cancel(id uuid.UUID) bool {
-	a, err := l.app()
+	a, err := l.app(context.Background())
 	return err == nil && a.Cancel(id)
 }
 
 func (l *lazyBackend) Status(ctx context.Context, id uuid.UUID) (*models.ScanJob, error) {
-	a, err := l.app()
+	a, err := l.app(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +147,7 @@ func (l *lazyBackend) Status(ctx context.Context, id uuid.UUID) (*models.ScanJob
 }
 
 func (l *lazyBackend) Summary(ctx context.Context, id uuid.UUID) (*app.ScanSummary, error) {
-	a, err := l.app()
+	a, err := l.app(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +155,7 @@ func (l *lazyBackend) Summary(ctx context.Context, id uuid.UUID) (*app.ScanSumma
 }
 
 func (l *lazyBackend) CBOMForScan(ctx context.Context, id uuid.UUID) (*models.CBOMEnvelope, error) {
-	a, err := l.app()
+	a, err := l.app(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +163,7 @@ func (l *lazyBackend) CBOMForScan(ctx context.Context, id uuid.UUID) (*models.CB
 }
 
 func (l *lazyBackend) CBOMByID(ctx context.Context, id uuid.UUID) (*models.CBOMEnvelope, error) {
-	a, err := l.app()
+	a, err := l.app(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +171,7 @@ func (l *lazyBackend) CBOMByID(ctx context.Context, id uuid.UUID) (*models.CBOME
 }
 
 func (l *lazyBackend) QuantumFindings(ctx context.Context, id uuid.UUID) ([]models.QuantumFinding, error) {
-	a, err := l.app()
+	a, err := l.app(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +179,7 @@ func (l *lazyBackend) QuantumFindings(ctx context.Context, id uuid.UUID) ([]mode
 }
 
 func (l *lazyBackend) ListScans(ctx context.Context, limit int, t string) ([]models.ScanJob, error) {
-	a, err := l.app()
+	a, err := l.app(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +187,7 @@ func (l *lazyBackend) ListScans(ctx context.Context, limit int, t string) ([]mod
 }
 
 func (l *lazyBackend) ListSignatures(ctx context.Context, lang string) ([]store.Signature, error) {
-	a, err := l.app()
+	a, err := l.app(ctx)
 	if err != nil {
 		return nil, err
 	}
