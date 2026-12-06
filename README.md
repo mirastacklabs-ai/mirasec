@@ -210,7 +210,7 @@ The server exposes 7 tools:
 | `scan_source` | `path` or `gitUrl` (+ `branch`), `projectName` (optional), `wait_seconds` (optional) | Scan a local folder or a git repository. Returns counts by quantum priority, top findings with file and line, and a CBOM ID. |
 | `scan_endpoint` | `target` (`host:port`), `sni` (optional), `wait_seconds` (optional) | Scan a TLS endpoint. Returns TLS version, cipher suites, certificate summary, CVE checks and quantum findings. |
 | `get_scan_status` | `scanId` | Status, timestamps and the error if the scan failed. |
-| `get_cbom` | `scanId` or `cbomId`, `outputPath` (optional), `overwrite` (optional) | Write the CycloneDX JSON to `outputPath`, or return a summary with the document attached. An existing `outputPath` is not replaced unless `overwrite` is `true`. |
+| `get_cbom` | `scanId` or `cbomId`, `outputPath` (optional), `overwrite` (optional) | Write the CycloneDX JSON to `outputPath`, or return a summary with the document attached. The document is CycloneDX 1.6; mirasec extras live in `metadata.properties` as `mirasec:*` entries with JSON-string values. An existing `outputPath` is not replaced unless `overwrite` is `true`. |
 | `get_quantum_readiness` | `scanId` | Findings with reason, priority, recommended target algorithm and transition mode. |
 | `list_scans` | `limit` (optional, default 20, max 100), `type` (optional: `sourcecode` or `endpoint`) | Recent scans, newest first. |
 | `list_signatures` | `language` (optional) | Detection signature IDs and descriptions. |
@@ -288,7 +288,8 @@ An excerpt of the CBOM JSON on stdout (23 KB in total; the IDs differ on every r
       "bom-ref": "61db1c3e-3652-5352-be4e-598668ef3039",
       "cryptoProperties": {
         "algorithmProperties": {
-          "primitive": "block-cipher"
+          "cryptoFunctions": ["encrypt", "decrypt"],
+          "primitive": "ae"
         },
         "assetType": "algorithm"
       },

@@ -356,208 +356,6 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		}
 	}
 
-	// Helper to canonicalize algorithm names into richer cryptoProperties
-	canonicalizeAlgorithm := func(name string, keyLength any) map[string]any {
-		cp := map[string]any{"assetType": "algorithm"}
-		algProps := map[string]any{}
-		lname := strings.ToLower(name)
-		// normalize common variants
-		lname = strings.ReplaceAll(lname, "_", "")
-		lname = strings.ReplaceAll(lname, "-", "")
-
-		// helper to get parameterSetIdentifier from keyLength
-		getParam := func() string {
-			if keyLength == nil {
-				return ""
-			}
-			switch v := keyLength.(type) {
-			case int:
-				return fmt.Sprintf("%d", v)
-			case int32:
-				return fmt.Sprintf("%d", v)
-			case int64:
-				return fmt.Sprintf("%d", v)
-			case float64:
-				return fmt.Sprintf("%d", int(v))
-			case string:
-				return v
-			default:
-				return ""
-			}
-		}
-
-		// mapping table (small) - keys are normalized lower-case names without separators
-		var oid string
-		switch {
-		case strings.HasPrefix(lname, "sha256") || lname == "sha256":
-			algProps["primitive"] = "hash"
-			algProps["parameterSetIdentifier"] = "256"
-			algProps["cryptoFunctions"] = []string{"digest"}
-			oid = "2.16.840.1.101.3.4.2.1"
-		case strings.HasPrefix(lname, "sha384") || lname == "sha384":
-			algProps["primitive"] = "hash"
-			algProps["parameterSetIdentifier"] = "384"
-			algProps["cryptoFunctions"] = []string{"digest"}
-			oid = "2.16.840.1.101.3.4.2.2"
-		case strings.HasPrefix(lname, "sha224") || lname == "sha224":
-			algProps["primitive"] = "hash"
-			algProps["parameterSetIdentifier"] = "224"
-			algProps["cryptoFunctions"] = []string{"digest"}
-			oid = "2.16.840.1.101.3.4.2.4"
-		case strings.HasPrefix(lname, "sha512") || lname == "sha512":
-			algProps["primitive"] = "hash"
-			algProps["parameterSetIdentifier"] = "512"
-			algProps["cryptoFunctions"] = []string{"digest"}
-			oid = "2.16.840.1.101.3.4.2.3"
-		case strings.HasPrefix(lname, "sha1") || lname == "sha1":
-			algProps["primitive"] = "hash"
-			algProps["parameterSetIdentifier"] = "160"
-			algProps["cryptoFunctions"] = []string{"digest"}
-			// common SHA1 OID
-			oid = "1.3.14.3.2.26"
-		case strings.HasPrefix(lname, "sha3") || strings.HasPrefix(lname, "sha-3"):
-			algProps["primitive"] = "hash"
-			algProps["cryptoFunctions"] = []string{"digest"}
-			// map SHA3 variants
-			if strings.Contains(lname, "224") {
-				algProps["parameterSetIdentifier"] = "224"
-				oid = "2.16.840.1.101.3.4.2.7"
-			} else if strings.Contains(lname, "256") {
-				algProps["parameterSetIdentifier"] = "256"
-				oid = "2.16.840.1.101.3.4.2.8"
-			} else if strings.Contains(lname, "384") {
-				algProps["parameterSetIdentifier"] = "384"
-				oid = "2.16.840.1.101.3.4.2.9"
-			} else if strings.Contains(lname, "512") {
-				algProps["parameterSetIdentifier"] = "512"
-				oid = "2.16.840.1.101.3.4.2.10"
-			}
-		case strings.HasPrefix(lname, "shake"):
-			algProps["primitive"] = "hash"
-			algProps["cryptoFunctions"] = []string{"digest"}
-			// SHAKE (extendable-output) OIDs (shake128/shake256)
-			if strings.Contains(lname, "128") {
-				oid = "2.16.840.1.101.3.4.2.11"
-			} else if strings.Contains(lname, "256") {
-				oid = "2.16.840.1.101.3.4.2.12"
-			}
-		case strings.HasPrefix(lname, "hmacsha512") || strings.HasPrefix(lname, "hmacha512"):
-			algProps["primitive"] = "mac"
-			algProps["cryptoFunctions"] = []string{"tag"}
-			oid = "1.2.840.113549.2.11"
-		case strings.HasPrefix(lname, "hmacsha384") || strings.HasPrefix(lname, "hmacha384"):
-			algProps["primitive"] = "mac"
-			algProps["cryptoFunctions"] = []string{"tag"}
-			oid = "1.2.840.113549.2.10"
-		case strings.HasPrefix(lname, "hmacsha256") || strings.HasPrefix(lname, "hmacha256"):
-			algProps["primitive"] = "mac"
-			algProps["cryptoFunctions"] = []string{"tag"}
-			oid = "1.2.840.113549.2.9"
-		case strings.HasPrefix(lname, "hmacsha224") || strings.HasPrefix(lname, "hmacha224"):
-			algProps["primitive"] = "mac"
-			algProps["cryptoFunctions"] = []string{"tag"}
-			oid = "1.2.840.113549.2.8"
-		case strings.HasPrefix(lname, "hmacsha1") || strings.HasPrefix(lname, "hmacha1"):
-			algProps["primitive"] = "mac"
-			algProps["cryptoFunctions"] = []string{"tag"}
-			oid = "1.2.840.113549.2.7"
-		case strings.HasPrefix(lname, "rsa"):
-			algProps["primitive"] = "pke"
-			algProps["cryptoFunctions"] = []string{"keygen"}
-			if p := getParam(); p != "" {
-				algProps["parameterSetIdentifier"] = p
-			}
-			oid = "1.2.840.113549.1.1.1"
-			// special cases: RSA-PSS and OAEP variants
-			if strings.Contains(lname, "pss") {
-				oid = "1.2.840.113549.1.1.10"
-			}
-			if strings.Contains(lname, "oaep") {
-				// OAEP is an encryption padding mode; hint at encryption functionality
-				algProps["cryptoFunctions"] = append(algProps["cryptoFunctions"].([]string), "encryption")
-			}
-		case strings.HasPrefix(lname, "dsa"):
-			algProps["primitive"] = "signature"
-			algProps["cryptoFunctions"] = []string{"keygen"}
-			if p := getParam(); p != "" {
-				algProps["parameterSetIdentifier"] = p
-			}
-			oid = "1.2.840.10040.4.1"
-		case strings.HasPrefix(lname, "ecdsa") || strings.HasPrefix(lname, "ec"):
-			algProps["primitive"] = "pke"
-			algProps["cryptoFunctions"] = []string{"keygen"}
-			if p := getParam(); p != "" {
-				algProps["parameterSetIdentifier"] = p
-			}
-			// map common curve names to OIDs when present in the name
-			if strings.Contains(lname, "p-256") || strings.Contains(lname, "secp256r1") || strings.Contains(lname, "prime256v1") {
-				oid = "1.2.840.10045.3.1.7"
-			} else if strings.Contains(lname, "p-384") || strings.Contains(lname, "secp384r1") {
-				oid = "1.3.132.0.34"
-			} else if strings.Contains(lname, "p-521") || strings.Contains(lname, "secp521r1") {
-				oid = "1.3.132.0.35"
-			}
-		case strings.HasPrefix(lname, "ed25519"):
-			algProps["primitive"] = "signature"
-			algProps["cryptoFunctions"] = []string{"sig"}
-		case strings.HasPrefix(lname, "ed448"):
-			algProps["primitive"] = "signature"
-			algProps["cryptoFunctions"] = []string{"sig"}
-			// EdDSA OIDs
-			if strings.Contains(lname, "ed25519") {
-				oid = "1.3.101.112"
-			} else if strings.Contains(lname, "ed448") {
-				oid = "1.3.101.113"
-			}
-		case strings.HasPrefix(lname, "aes"):
-			algProps["primitive"] = "block-cipher"
-			if p := getParam(); p != "" {
-				algProps["parameterSetIdentifier"] = p
-			}
-			// map common AES mode OIDs when mode appears in name
-			if strings.Contains(lname, "cbc") {
-				switch algProps["parameterSetIdentifier"] {
-				case "128":
-					oid = "2.16.840.1.101.3.4.1.2"
-				case "192":
-					oid = "2.16.840.1.101.3.4.1.22"
-				case "256":
-					oid = "2.16.840.1.101.3.4.1.42"
-				}
-			} else if strings.Contains(lname, "gcm") {
-				switch algProps["parameterSetIdentifier"] {
-				case "128":
-					oid = "2.16.840.1.101.3.4.1.6"
-				case "192":
-					oid = "2.16.840.1.101.3.4.1.26"
-				case "256":
-					oid = "2.16.840.1.101.3.4.1.46"
-				}
-			} else if strings.Contains(lname, "ecb") {
-				// AES-ECB OIDs per key size
-				switch algProps["parameterSetIdentifier"] {
-				case "128":
-					oid = "2.16.840.1.101.3.4.1.1"
-				case "192":
-					oid = "2.16.840.1.101.3.4.1.21"
-				case "256":
-					oid = "2.16.840.1.101.3.4.1.41"
-				}
-			}
-		default:
-			// fallback: mark as other
-			algProps["primitive"] = "other"
-		}
-
-		if len(algProps) > 0 {
-			cp["algorithmProperties"] = algProps
-		}
-		if oid != "" {
-			cp["oid"] = oid
-		}
-		return cp
-	}
-
 	// Helper to create deterministic bom-ref using scanID + repoURL + name
 	makeBomRef := func(name string) string {
 		base := name
@@ -975,17 +773,19 @@ func (c *CBOMEngine) persistTLSVulnerabilities(ctx context.Context, scanID uuid.
 	}
 }
 
-// mergeOccurrences adds src's evidence occurrences to dst (deduplicated).
 // appendJSONProp adds a CycloneDX property whose value is v encoded as JSON
-// (property values must be strings). A value that cannot be encoded is skipped.
+// (property values must be strings). A value that cannot be encoded is
+// logged and skipped.
 func appendJSONProp(props []map[string]any, name string, v any) []map[string]any {
 	b, err := json.Marshal(v)
 	if err != nil {
+		logging.Logger.Errorw("failed to encode cbom property", "property", name, "error", err)
 		return props
 	}
 	return append(props, map[string]any{"name": name, "value": string(b)})
 }
 
+// mergeOccurrences adds src's evidence occurrences to dst (deduplicated).
 func mergeOccurrences(dst, src map[string]any) {
 	occ := func(m map[string]any) []any {
 		ev, _ := m["evidence"].(map[string]any)
@@ -1124,9 +924,7 @@ func endpointComponents(scanID uuid.UUID, input map[string]any) ([]map[string]an
 		}
 		certProps := map[string]any{}
 		if sig, ok := cert["signatureAlgorithm"].(string); ok && sig != "" {
-			sigProps := endpointAlgorithmProps(sig, nil)
-			sigProps["algorithmProperties"].(map[string]any)["primitive"] = "signature"
-			certProps["signatureAlgorithmRef"] = addComp("algorithm", sig, sigProps)
+			certProps["signatureAlgorithmRef"] = addComp("algorithm", sig, signatureAlgorithmProps(sig))
 		}
 		if subj, ok := cert["subject"].(string); ok && subj != "" {
 			certProps["subjectName"] = subj
@@ -1147,32 +945,6 @@ func endpointComponents(scanID uuid.UUID, input map[string]any) ([]map[string]an
 		addComp("certificate", certName, map[string]any{"assetType": "certificate", "certificateProperties": certProps})
 	}
 	return comps, assets
-}
-
-// endpointAlgorithmProps builds cryptoProperties for an algorithm component
-// seen on a TLS endpoint (key exchange or certificate public key).
-func endpointAlgorithmProps(name string, keySize any) map[string]any {
-	l := strings.ToLower(name)
-	props := map[string]any{}
-	switch {
-	case strings.HasPrefix(l, "rsa"):
-		props["primitive"] = "pke"
-		props["cryptoFunctions"] = []string{"keygen", "encrypt", "sign"}
-	case strings.HasPrefix(l, "ecdhe"), strings.HasPrefix(l, "ecdh"), strings.HasPrefix(l, "dhe"), l == "dh":
-		props["primitive"] = "key-agree"
-		props["cryptoFunctions"] = []string{"keygen"}
-	case strings.HasPrefix(l, "ecdsa"), strings.HasPrefix(l, "ec"):
-		props["primitive"] = "signature"
-		props["cryptoFunctions"] = []string{"sign"}
-	case l == "psk":
-		props["primitive"] = "other"
-	default:
-		props["primitive"] = "other"
-	}
-	if keySize != nil && fmt.Sprint(keySize) != "0" {
-		props["parameterSetIdentifier"] = fmt.Sprint(keySize)
-	}
-	return map[string]any{"assetType": "algorithm", "algorithmProperties": props}
 }
 
 // shouldClassifyAsCrypto returns true when the given component name looks like
