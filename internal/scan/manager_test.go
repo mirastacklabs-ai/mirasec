@@ -2,6 +2,8 @@ package scan
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -164,5 +166,83 @@ func TestProcessManager_LaunchAfterStopErrors(t *testing.T) {
 	}
 	if _, _, err := pm.RequestEndpointScan(context.Background(), "example.com:443", "", false, ""); err == nil {
 		t.Fatal("RequestEndpointScan after Stop must error")
+	}
+}
+
+func TestRequestScan_DefaultsProjectIdentifierFromRepoName(t *testing.T) {
+	st := newSQLite(t)
+	pm := NewProcessManager(&fakeEngine{}, st, nil, DispatchQueue)
+	id, _, err := pm.RequestScan(context.Background(), ScanRequest{GitURL: "https://example.com/org/repo.git"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	job, _ := st.GetScanJob(context.Background(), id)
+	if job.ProjectIdentifier != "repo" {
+		t.Fatalf("projectIdentifier = %q, want repo", job.ProjectIdentifier)
+	}
+}
+
+func TestRequestScan_RequiresExactlyOneSource(t *testing.T) {
+	pm := NewProcessManager(&fakeEngine{}, newSQLite(t), nil, DispatchQueue)
+	ctx := context.Background()
+	if _, _, err := pm.RequestScan(ctx, ScanRequest{ProjectIdentifier: "p", GitURL: "https://x/y.git", Path: "/tmp/y"}); err == nil || err.Error() != "exactly one of gitUrl or path is required" {
+		t.Fatalf("both set: err = %v", err)
+	}
+	if _, _, err := pm.RequestScan(ctx, ScanRequest{ProjectIdentifier: "p"}); err == nil || err.Error() != "exactly one of gitUrl or path is required" {
+		t.Fatalf("neither set: err = %v", err)
+	}
+}
+
+func TestRequestScan_RejectsFileAndMissingPaths(t *testing.T) {
+	pm := NewProcessManager(&fakeEngine{}, newSQLite(t), nil, DispatchQueue)
+	ctx := context.Background()
+	file := filepath.Join(t.TempDir(), "f.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := pm.RequestScan(ctx, ScanRequest{ProjectIdentifier: "p", Path: file}); err == nil {
+		t.Fatal("a regular file must be rejected")
+	}
+	if _, _, err := pm.RequestScan(ctx, ScanRequest{ProjectIdentifier: "p", Path: filepath.Join(t.TempDir(), "nope")}); err == nil {
+		t.Fatal("a missing path must be rejected")
+	}
+}
+
+func TestRequestScan_CallerMetadataCannotSetLocalPath(t *testing.T) {
+	st := newSQLite(t)
+	pm := NewProcessManager(&fakeEngine{}, st, nil, DispatchQueue)
+	meta := map[string]any{"path": "/etc", localPathKey: "/etc"}
+	id, _, err := pm.RequestScan(context.Background(), ScanRequest{GitURL: "https://example.com/org/repo.git", Metadata: meta})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lastJob, _ := st.GetScanJob(context.Background(), id)
+	if _, ok := lastJob.Metadata[localPathKey]; ok {
+		t.Fatalf("caller-supplied local path survived: %v", lastJob.Metadata)
+	}
+	if in := pm.engineInput(*lastJob); in["path"] != nil || in["repo"] != "https://example.com/org/repo.git" {
+		t.Fatalf("engine input = %v", in)
+	}
+	dir := t.TempDir()
+	id, _, err = pm.RequestScan(context.Background(), ScanRequest{Path: dir, Metadata: map[string]any{localPathKey: "/etc"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lastJob, _ = st.GetScanJob(context.Background(), id)
+	if lastJob.Metadata[localPathKey] != dir {
+		t.Fatalf("metadata local path = %v, want %s", lastJob.Metadata[localPathKey], dir)
+	}
+	if got := pm.engineInput(*lastJob)["path"]; got != dir {
+		t.Fatalf("engine path = %v, want %s", got, dir)
+	}
+}
+
+func TestScanRequest_PathIsNotDecodedFromJSON(t *testing.T) {
+	var req ScanRequest
+	if err := json.Unmarshal([]byte(`{"gitUrl":"https://x/y.git","path":"/etc"}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	if req.Path != "" {
+		t.Fatalf("Path decoded from JSON: %q", req.Path)
 	}
 }

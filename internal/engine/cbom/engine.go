@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
+	gogit "github.com/go-git/go-git/v5"
 	uuid "github.com/gofrs/uuid/v5"
 	"github.com/mirastacklabs-ai/mirasec/internal/cache"
 	"github.com/mirastacklabs-ai/mirasec/internal/engine"
@@ -93,6 +95,9 @@ func (c *CBOMEngine) ProcessScan(ctx context.Context, input any) (string, error)
 				return c.processRepo(ctx, m)
 			}
 		}
+		if p, ok := m["path"].(string); ok && p != "" {
+			return c.processRepo(ctx, m)
+		}
 	}
 	id := fmt.Sprintf("cbom-scan:%v", input)
 	return id, nil
@@ -136,10 +141,20 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 			repoURL = s
 		}
 	}
+	// A local path is scanned in place: no clone, no temp copy, no writes.
+	localPath := ""
+	if pv, ok := input["path"].(string); ok && pv != "" {
+		abs, err := filepath.Abs(pv)
+		if err != nil {
+			return "", err
+		}
+		localPath = abs
+		repoURL = ""
+	}
 	// create a temp workdir that embeds the repository name for easier tracing
 	// derive a simple repo name from the repo URL and sanitize it
 	repoName := "repo"
-	if repoURL != "" {
+	if repoURL != "" && localPath == "" {
 		repoName = strings.TrimSuffix(filepath.Base(repoURL), ".git")
 		// sanitize to avoid path characters
 		reSan := regexp.MustCompile(`[^a-zA-Z0-9._-]`)
@@ -148,16 +163,36 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 			repoName = "repo"
 		}
 	}
-	tmp, err := os.MkdirTemp("", fmt.Sprintf("cbom-clone-%s-", repoName))
+	var tmp string
+	if localPath != "" {
+		fi, err := os.Stat(localPath)
+		if err != nil {
+			return "", err
+		}
+		if !fi.IsDir() {
+			return "", fmt.Errorf("path %q is not a directory", localPath)
+		}
+		tmp = localPath
+		logging.Logger.Infow("processing local path", "path", localPath)
+	} else {
+		var err error
+		tmp, err = os.MkdirTemp("", fmt.Sprintf("cbom-clone-%s-", repoName))
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = os.RemoveAll(tmp) }()
+		gs := gitpkg.New()
+		if err := gs.Clone(ctx, repoURL, nil, tmp); err != nil {
+			return "", err
+		}
+		logging.Logger.Infow("processing repo", "repo", repoURL, "workdir", tmp)
+	}
+	// Artifacts (the file->language map) never go into the scanned root.
+	artifactDir, err := os.MkdirTemp("", "mirasec-artifacts-")
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	gs := gitpkg.New()
-	if err := gs.Clone(ctx, repoURL, nil, tmp); err != nil {
-		return "", err
-	}
-	logging.Logger.Infow("processing repo", "repo", repoURL, "workdir", tmp)
+	defer func() { _ = os.RemoveAll(artifactDir) }()
 	components, err := c.scanner.Detect(ctx, tmp)
 	if err != nil {
 		return "", err
@@ -171,8 +206,19 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		}
 	}
 
+	// Run codescan detector to produce detections. Persist detections only when
+	// a store is configured; but always run the detector so we can derive
+	// cryptographic evidence even when persistence is disabled.
+	var dets []models.Detection
+	// scanID was parsed earlier (if provided) for deterministic bom-ref generation
+	cd := scanner.NewCodescanDetector(c.store)
+	cd.ArtifactDir = artifactDir
+	dets, derr := cd.Detect(ctx, tmp)
+	if derr != nil {
+		return "", derr
+	}
 	// Attempt to load the file->language mapping produced by the codescan detector
-	fileLangPath := filepath.Join(tmp, "mirasec_file_languages.json")
+	fileLangPath := filepath.Join(artifactDir, "mirasec_file_languages.json")
 	fileLang := map[string]string{}
 	if b, err := os.ReadFile(fileLangPath); err == nil {
 		_ = json.Unmarshal(b, &fileLang)
@@ -185,13 +231,6 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		}
 	}
 
-	// Run codescan detector to produce detections. Persist detections only when
-	// a store is configured; but always run the detector so we can derive
-	// cryptographic evidence even when persistence is disabled.
-	var dets []models.Detection
-	// scanID was parsed earlier (if provided) for deterministic bom-ref generation
-	cd := scanner.NewCodescanDetector(c.store)
-	dets, derr := cd.Detect(ctx, tmp)
 	if derr != nil {
 		logging.Logger.Errorw("codescan detector error", "error", derr)
 	} else {
@@ -661,10 +700,37 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		"specVersion": "1.6",
 		"components":  componentMaps,
 	}
-	// attach file->language mapping into the BOM under a vendor extension
+	// attach file->language mapping into the BOM under a vendor extension,
+	// keyed by path relative to the scan root (never absolute)
 	if len(fileLang) > 0 {
-		bom["x-mirasec-file-languages"] = fileLang
+		rel := make(map[string]string, len(fileLang))
+		for p, l := range fileLang {
+			if r, err := filepath.Rel(tmp, p); err == nil && !strings.HasPrefix(r, "..") {
+				p = filepath.ToSlash(r)
+			} else {
+				p = filepath.Base(p)
+			}
+			rel[p] = l
+		}
+		bom["x-mirasec-file-languages"] = rel
 	}
+	ws := cd.WalkStats
+	props := []map[string]any{
+		{"name": "mirasec:walk.files", "value": strconv.Itoa(ws.Files)},
+		{"name": "mirasec:walk.skippedDirs", "value": strconv.Itoa(ws.SkippedDirs)},
+		{"name": "mirasec:walk.skippedLarge", "value": strconv.Itoa(ws.SkippedLarge)},
+		{"name": "mirasec:walk.skippedUnreadable", "value": strconv.Itoa(ws.SkippedUnreadable)},
+		{"name": "mirasec:walk.skippedSymlinks", "value": strconv.Itoa(ws.SkippedSymlinks)},
+	}
+	if localPath != "" {
+		props = append(props, map[string]any{"name": "mirasec:source.name", "value": filepath.Base(localPath)})
+		if r, err := gogit.PlainOpen(localPath); err == nil {
+			if head, err := r.Head(); err == nil {
+				props = append(props, map[string]any{"name": "mirasec:source.commit", "value": head.Hash().String()})
+			}
+		}
+	}
+	bom["metadata"] = map[string]any{"properties": props}
 	if len(cryptAssets) > 0 {
 		bom["x-mirasec-cryptographic-assets"] = cryptAssets
 	}
@@ -711,24 +777,16 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 			// persist both CBOM envelope and a summary quantum readiness property for fast queries
 			if err := c.store.StoreCBOM(ctx, env); err != nil {
 				logging.Logger.Errorw("failed to store cbom", "error", err)
+				return "", fmt.Errorf("store cbom: %w", err)
 			}
-			// If storing the CBOM succeeded, attempt to remove the temporary
-			// clone directory used for the scan to avoid leaving artifacts.
-			if err == nil {
-				if tmp != "" {
-					if remErr := os.RemoveAll(tmp); remErr != nil {
-						logging.Logger.Errorw("failed to remove tmp clone dir", "dir", tmp, "error", remErr)
-					} else {
-						logging.Logger.Infow("removed tmp clone dir after successful cbom persist", "dir", tmp)
-					}
-				}
-			}
+			// The temporary clone directory is removed by the deferred cleanup
+			// above; a local path is the user's own folder and is never removed.
 			// store quantum readiness summary separately in scan metadata for quick UI access
 			if scanID != uuid.Nil {
 				// Only update scan metadata if the ScanJob exists; avoid creating orphan scan records.
 				if sj, err := c.store.GetScanJob(ctx, scanID); err == nil && sj != nil {
 					// include gitUrl (when available) in scan metadata and CBOM metadata for traceability
-					meta := map[string]any{"quantumReadiness": qr}
+					meta := map[string]any{"quantumReadiness": qr, "walkStats": cd.WalkStats}
 					if repoURL != "" {
 						meta["gitUrl"] = repoURL
 					}
@@ -746,146 +804,92 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 // provided protocols, cipher suites, and certificates. The input map should
 // contain keys: "scanId" (string uuid), "endpoint" (string), "protocols"
 // ([]string), "cipherSuites" ([]string), "certificates" ([]map[string]any).
+// It is ProcessEndpoints over a single endpoint.
 func (c *CBOMEngine) ProcessEndpointScan(ctx context.Context, input map[string]any) (string, error) {
-	// parse scan ID if provided
 	var scanID uuid.UUID
 	if sid, ok := input["scanId"].(string); ok && sid != "" {
 		if parsed, err := uuid.FromString(sid); err == nil {
 			scanID = parsed
 		}
 	}
-	endpoint := ""
-	if e, ok := input["endpoint"].(string); ok {
-		endpoint = e
-	}
+	proj, _ := input["projectIdentifier"].(string)
+	return c.ProcessEndpoints(ctx, scanID, proj, []map[string]any{input})
+}
 
-	cryptAssets := make([]map[string]any, 0)
-
-	// protocols
-	if ps, ok := input["protocols"].([]string); ok {
-		for _, p := range ps {
-			id := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|protocol|%s", scanID.String(), p))
-			m := map[string]any{"id": id.String(), "name": p, "assetType": "protocol"}
+// ProcessEndpoints builds one CBOM over N endpoint inputs. Each input has the
+// keys ProcessEndpointScan documents. Components with the same type and name
+// are merged across endpoints and list every endpoint as an occurrence. The
+// returned ID is the stored envelope ID (or "cbom:<hash>" without a store).
+func (c *CBOMEngine) ProcessEndpoints(ctx context.Context, scanID uuid.UUID, project string, inputs []map[string]any) (string, error) {
+	var (
+		components  []map[string]any
+		byRef       = map[string]int{}
+		cryptAssets = make([]map[string]any, 0)
+		assetIdx    = map[uuid.UUID]int{}
+		handshakes  []any
+		chains      []any
+		vulns       []any
+	)
+	for _, input := range inputs {
+		endpoint, _ := input["endpoint"].(string)
+		comps, assets := endpointComponents(scanID, input)
+		for _, comp := range comps {
+			ref, _ := comp["bom-ref"].(string)
+			if idx, dup := byRef[ref]; dup {
+				mergeOccurrences(components[idx], comp)
+				continue
+			}
+			byRef[ref] = len(components)
+			components = append(components, comp)
+		}
+		for _, a := range assets {
+			if idx, dup := assetIdx[a.ID]; dup {
+				// same asset on another endpoint: record that endpoint too
+				if endpoint != "" {
+					ev, _ := cryptAssets[idx]["evidence"].([]map[string]any)
+					cryptAssets[idx]["evidence"] = append(ev, map[string]any{"endpoint": endpoint})
+				}
+				continue
+			}
+			assetIdx[a.ID] = len(cryptAssets)
+			m := map[string]any{"id": a.ID.String(), "name": a.Name, "assetType": a.AssetType}
 			if endpoint != "" {
 				m["evidence"] = []map[string]any{{"endpoint": endpoint}}
 			}
-			cryptAssets = append(cryptAssets, m)
-		}
-	} else if psi, ok := input["protocols"].([]any); ok {
-		for _, pi := range psi {
-			if p, ok := pi.(string); ok {
-				id := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|protocol|%s", scanID.String(), p))
-				m := map[string]any{"id": id.String(), "name": p, "assetType": "protocol"}
-				if endpoint != "" {
-					m["evidence"] = []map[string]any{{"endpoint": endpoint}}
-				}
-				cryptAssets = append(cryptAssets, m)
-			}
-		}
-	}
-
-	// cipher suites
-	keyExchangesSeen := map[string]bool{}
-	if cs, ok := input["cipherSuites"].([]string); ok {
-		for _, cstr := range cs {
-			id := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|cipher|%s", scanID.String(), cstr))
-			m := map[string]any{"id": id.String(), "name": cstr, "assetType": "cipher-suite"}
-			if endpoint != "" {
-				m["evidence"] = []map[string]any{{"endpoint": endpoint}}
-			}
-			cryptAssets = append(cryptAssets, m)
-
-			// Extract key-exchange algorithm from cipher suite name and add as separate asset
-			if kx := extractKeyExchangeFromCipher(cstr); kx != "" {
-				if !keyExchangesSeen[kx] {
-					keyExchangesSeen[kx] = true
-					kxid := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|kx|%s", scanID.String(), kx))
-					km := map[string]any{"id": kxid.String(), "name": kx, "assetType": "key-exchange"}
-					if endpoint != "" {
-						km["evidence"] = []map[string]any{{"endpoint": endpoint}}
-					}
-					cryptAssets = append(cryptAssets, km)
-				}
-			}
-		}
-	} else if csi, ok := input["cipherSuites"].([]any); ok {
-		for _, ci := range csi {
-			if cstr, ok := ci.(string); ok {
-				id := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|cipher|%s", scanID.String(), cstr))
-				m := map[string]any{"id": id.String(), "name": cstr, "assetType": "cipher-suite"}
-				if endpoint != "" {
-					m["evidence"] = []map[string]any{{"endpoint": endpoint}}
-				}
-				cryptAssets = append(cryptAssets, m)
-
-				// Extract key-exchange algorithm
-				if kx := extractKeyExchangeFromCipher(cstr); kx != "" {
-					if !keyExchangesSeen[kx] {
-						keyExchangesSeen[kx] = true
-						kxid := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|kx|%s", scanID.String(), kx))
-						km := map[string]any{"id": kxid.String(), "name": kx, "assetType": "key-exchange"}
-						if endpoint != "" {
-							km["evidence"] = []map[string]any{{"endpoint": endpoint}}
-						}
-						cryptAssets = append(cryptAssets, km)
-					}
-				}
-			}
-		}
-	}
-
-	// certificates
-	if certs, ok := input["certificates"].([]map[string]any); ok {
-		for _, cert := range certs {
-			name := "certificate"
-			if alg, ok := cert["algorithm"].(string); ok && alg != "" {
-				name = alg
-				if ks, ok := cert["keySize"]; ok {
-					name = fmt.Sprintf("%s-%v", alg, ks)
-				}
-			}
-			id := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|cert|%s", scanID.String(), name))
-			m := map[string]any{"id": id.String(), "name": name, "assetType": "certificate-signature"}
-			if endpoint != "" {
-				m["evidence"] = []map[string]any{{"endpoint": endpoint}}
-			}
-			if len(cert) > 0 {
-				m["metadata"] = cert
+			if len(a.Metadata) > 0 {
+				m["metadata"] = a.Metadata
 			}
 			cryptAssets = append(cryptAssets, m)
 		}
-	} else if certsAny, ok := input["certificates"].([]any); ok {
-		for _, ci := range certsAny {
-			if cert, ok := ci.(map[string]any); ok {
-				name := "certificate"
-				if alg, ok := cert["algorithm"].(string); ok && alg != "" {
-					name = alg
-					if ks, ok := cert["keySize"]; ok {
-						name = fmt.Sprintf("%s-%v", alg, ks)
-					}
-				}
-				id := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|cert|%s", scanID.String(), name))
-				m := map[string]any{"id": id.String(), "name": name, "assetType": "certificate-signature"}
-				if endpoint != "" {
-					m["evidence"] = []map[string]any{{"endpoint": endpoint}}
-				}
-				if len(cert) > 0 {
-					m["metadata"] = cert
-				}
-				cryptAssets = append(cryptAssets, m)
-			}
+		if h, ok := input["handshake"]; ok {
+			handshakes = append(handshakes, h)
+		}
+		if ch, ok := input["certificateChain"]; ok {
+			chains = append(chains, ch)
+		}
+		if v, ok := input["vulnerabilities"]; ok {
+			vulns = append(vulns, v)
 		}
 	}
+	if components == nil {
+		components = []map[string]any{}
+	}
 
-	// build a simple CBOM payload with cryptAssets attached
-	bom := map[string]any{"specVersion": "1.6", "components": []any{}}
+	bom := map[string]any{"specVersion": "1.6", "components": components}
 	if len(cryptAssets) > 0 {
 		bom["x-mirasec-cryptographic-assets"] = cryptAssets
 	}
-
-	// NOTE: The following fields are optional, non-breaking extensions.
-	// They are only added if present in the scan input, and do not alter the
-	// required or existing JSON structure. This preserves UI and downstream compatibility.
+	// Optional, non-breaking extensions; a single endpoint keeps the flat shape.
+	if len(handshakes) == 1 {
+		bom["x-mirasec-tls-handshake"] = handshakes[0]
+	} else if len(handshakes) > 1 {
+		bom["x-mirasec-tls-handshake"] = handshakes
+	}
+	if len(chains) == 1 {
+		bom["x-mirasec-certificate-chain"] = chains[0]
+	} else if len(chains) > 1 {
+		bom["x-mirasec-certificate-chain"] = chains
+	}
 
 	b, err := json.Marshal(bom)
 	if err != nil {
@@ -896,129 +900,265 @@ func (c *CBOMEngine) ProcessEndpointScan(ctx context.Context, input map[string]a
 		return "", err
 	}
 	cbomID := fmt.Sprintf("cbom:%s", h)
-	// enrich metadata with additional evidence when present
-	if handshake, ok := input["handshake"]; ok {
-		if envMetaHandshake, ok2 := handshake.(map[string]any); ok2 {
-			// Optional: attach structured handshake metadata into the BOM
-			bom["x-mirasec-tls-handshake"] = envMetaHandshake
-		} else {
-			// Optional: attach raw value
-			bom["x-mirasec-tls-handshake"] = handshake
-		}
-	}
-	if chain, ok := input["certificateChain"]; ok {
-		// Optional: attach certificate chain as a BOM extension
-		bom["x-mirasec-certificate-chain"] = chain
+	if c.store == nil {
+		return cbomID, nil
 	}
 
-	// persist cbom via store if available
-	if c.store != nil {
-		var sid uuid.UUID
-		if scanID != uuid.Nil {
-			sid = scanID
+	env, err := models.NewCBOMEnvelope(scanID, project, b, time.Now().UTC(), "")
+	if err != nil {
+		return "", err
+	}
+	if env.Metadata == nil {
+		env.Metadata = map[string]any{}
+	}
+	if len(cryptAssets) > 0 {
+		env.Metadata["cryptographicAssets"] = cryptAssets
+	}
+	if v, ok := bom["x-mirasec-tls-handshake"]; ok {
+		env.Metadata["tlsHandshake"] = v
+	}
+	if v, ok := bom["x-mirasec-certificate-chain"]; ok {
+		env.Metadata["certificateChain"] = v
+	}
+	if err := c.store.StoreCBOM(ctx, env); err != nil {
+		logging.Logger.Errorw("failed to store cbom", "error", err)
+		return "", err
+	}
+	for _, v := range vulns {
+		c.persistTLSVulnerabilities(ctx, scanID, v)
+	}
+	if scanID != uuid.Nil {
+		if err := c.store.UpdateScanMetadata(ctx, scanID, map[string]any{"cbomObjectId": env.ID.String(), "cbomId": env.ID.String()}); err != nil {
+			logging.Logger.Errorw("failed to record cbom id in scan metadata", "scanId", scanID.String(), "error", err)
 		}
-		env, err := models.NewCBOMEnvelope(sid, "", b, time.Now().UTC(), "")
-		if err == nil {
-			if env.Metadata == nil {
-				env.Metadata = map[string]any{}
-			}
-			if len(cryptAssets) > 0 {
-				env.Metadata["cryptographicAssets"] = cryptAssets
-			}
-			// copy handshake and certificate chain into envelope metadata for easy querying
-			if v, ok := bom["x-mirasec-tls-handshake"]; ok {
-				env.Metadata["tlsHandshake"] = v
-			}
-			if v, ok := bom["x-mirasec-certificate-chain"]; ok {
-				env.Metadata["certificateChain"] = v
-			}
+	}
+	return env.ID.String(), nil
+}
 
-			// if vulnerabilities provided, persist each as TLSVulnerability
-			if vs, ok := input["vulnerabilities"]; ok {
-				// Accept both []map[string]any and []any
-				if vsMapArr, ok2 := vs.([]map[string]any); ok2 {
-					for _, vm := range vsMapArr {
-						v := models.TLSVulnerability{}
-						v.ScanID = sid
-						if ep, ok := vm["endpoint"].(string); ok {
-							v.Endpoint = ep
-						}
-						if p, ok := vm["port"].(int); ok {
-							v.Port = p
-						} else if pf, ok := vm["port"].(float64); ok {
-							v.Port = int(pf)
-						}
-						if cve, ok := vm["cveId"].(string); ok {
-							v.CVE = cve
-						}
-						if name, ok := vm["name"].(string); ok {
-							v.Name = name
-						}
-						if sev, ok := vm["severity"].(string); ok {
-							v.Severity = sev
-						}
-						if desc, ok := vm["description"].(string); ok {
-							v.Description = desc
-						}
-						if rem, ok := vm["remediation"].(string); ok {
-							v.Remediation = rem
-						}
-						if ev, ok := vm["evidence"].(map[string]any); ok {
-							v.Evidence = ev
-						}
-						v.Detected = true
-						v.DiscoveredAt = time.Now().UTC()
-						_ = c.store.CreateTLSVulnerability(ctx, v)
-					}
-				} else if vsArr, ok3 := vs.([]any); ok3 {
-					for _, vi := range vsArr {
-						if vm, ok4 := vi.(map[string]any); ok4 {
-							v := models.TLSVulnerability{}
-							v.ScanID = sid
-							if ep, ok := vm["endpoint"].(string); ok {
-								v.Endpoint = ep
-							}
-							if p, ok := vm["port"].(int); ok {
-								v.Port = p
-							} else if pf, ok := vm["port"].(float64); ok {
-								v.Port = int(pf)
-							}
-							if cve, ok := vm["cveId"].(string); ok {
-								v.CVE = cve
-							}
-							if name, ok := vm["name"].(string); ok {
-								v.Name = name
-							}
-							if sev, ok := vm["severity"].(string); ok {
-								v.Severity = sev
-							}
-							if desc, ok := vm["description"].(string); ok {
-								v.Description = desc
-							}
-							if rem, ok := vm["remediation"].(string); ok {
-								v.Remediation = rem
-							}
-							if ev, ok := vm["evidence"].(map[string]any); ok {
-								v.Evidence = ev
-							}
-							v.Detected = true
-							v.DiscoveredAt = time.Now().UTC()
-							_ = c.store.CreateTLSVulnerability(ctx, v)
-						}
-					}
-				}
-			}
-
-			if err := c.store.StoreCBOM(ctx, env); err != nil {
-				logging.Logger.Errorw("failed to store cbom", "error", err)
-			}
-			// update scan metadata with cbom object id
-			if sid != uuid.Nil {
-				_ = c.store.UpdateScanMetadata(ctx, sid, map[string]any{"cbomObjectId": env.ID.String()})
+// persistTLSVulnerabilities stores vulnerabilities given as []map[string]any
+// or []any.
+func (c *CBOMEngine) persistTLSVulnerabilities(ctx context.Context, scanID uuid.UUID, vs any) {
+	var list []map[string]any
+	switch t := vs.(type) {
+	case []map[string]any:
+		list = t
+	case []any:
+		for _, vi := range t {
+			if vm, ok := vi.(map[string]any); ok {
+				list = append(list, vm)
 			}
 		}
 	}
-	return cbomID, nil
+	for _, vm := range list {
+		v := models.TLSVulnerability{ScanID: scanID, Detected: true, DiscoveredAt: time.Now().UTC()}
+		v.Endpoint, _ = vm["endpoint"].(string)
+		if p, ok := vm["port"].(int); ok {
+			v.Port = p
+		} else if pf, ok := vm["port"].(float64); ok {
+			v.Port = int(pf)
+		}
+		v.CVE, _ = vm["cveId"].(string)
+		v.Name, _ = vm["name"].(string)
+		v.Severity, _ = vm["severity"].(string)
+		v.Description, _ = vm["description"].(string)
+		v.Remediation, _ = vm["remediation"].(string)
+		if ev, ok := vm["evidence"].(map[string]any); ok {
+			v.Evidence = ev
+		}
+		if err := c.store.CreateTLSVulnerability(ctx, v); err != nil {
+			logging.Logger.Errorw("failed to persist tls vulnerability", "scanId", scanID.String(), "name", v.Name, "error", err)
+		}
+	}
+}
+
+// mergeOccurrences adds src's evidence occurrences to dst (deduplicated).
+func mergeOccurrences(dst, src map[string]any) {
+	occ := func(m map[string]any) []any {
+		ev, _ := m["evidence"].(map[string]any)
+		o, _ := ev["occurrences"].([]any)
+		return o
+	}
+	have := map[string]bool{}
+	merged := occ(dst)
+	for _, o := range merged {
+		if om, ok := o.(map[string]any); ok {
+			have[fmt.Sprint(om["location"])] = true
+		}
+	}
+	for _, o := range occ(src) {
+		if om, ok := o.(map[string]any); ok && !have[fmt.Sprint(om["location"])] {
+			have[fmt.Sprint(om["location"])] = true
+			merged = append(merged, o)
+		}
+	}
+	dst["evidence"] = map[string]any{"occurrences": merged}
+}
+
+// toStrings accepts []string or []any holding strings.
+func toStrings(v any) []string {
+	switch t := v.(type) {
+	case []string:
+		return t
+	case []any:
+		out := make([]string, 0, len(t))
+		for _, e := range t {
+			if s, ok := e.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+// toMaps accepts []map[string]any or []any holding maps.
+func toMaps(v any) []map[string]any {
+	switch t := v.(type) {
+	case []map[string]any:
+		return t
+	case []any:
+		out := make([]map[string]any, 0, len(t))
+		for _, e := range t {
+			if m, ok := e.(map[string]any); ok {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+// endpointComponents maps one endpoint scan input (see ProcessEndpointScan)
+// into CycloneDX 1.6 cryptographic-asset components and the legacy crypto
+// assets (protocol, cipher-suite, key-exchange, certificate-signature) that
+// are embedded in the CBOM extension and envelope metadata. bom-refs are
+// deterministic per scan and component, so equal components of different
+// endpoints share a bom-ref and can be merged.
+func endpointComponents(scanID uuid.UUID, input map[string]any) ([]map[string]any, []models.CryptoAsset) {
+	endpoint, _ := input["endpoint"].(string)
+
+	var comps []map[string]any
+	var assets []models.CryptoAsset
+	seen := map[string]bool{}
+
+	addComp := func(kind, name string, cp map[string]any) string {
+		key := kind + "|" + name
+		ref := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|component|%s", scanID.String(), key)).String()
+		if seen[key] {
+			return ref
+		}
+		seen[key] = true
+		comp := map[string]any{
+			"type":             "cryptographic-asset",
+			"name":             name,
+			"bom-ref":          ref,
+			"cryptoProperties": cp,
+		}
+		if endpoint != "" {
+			comp["evidence"] = map[string]any{"occurrences": []any{map[string]any{"location": endpoint}}}
+		}
+		comps = append(comps, comp)
+		return ref
+	}
+	addAsset := func(kind, name, assetType string, md map[string]any) {
+		a := models.CryptoAsset{
+			ID:         uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|%s|%s", scanID.String(), kind, name)),
+			ScanID:     scanID,
+			AssetType:  assetType,
+			Name:       name,
+			Confidence: 1.0,
+			Metadata:   md,
+		}
+		if endpoint != "" {
+			a.Evidence = []models.Evidence{{File: endpoint}}
+		}
+		assets = append(assets, a)
+	}
+
+	for _, p := range toStrings(input["protocols"]) {
+		addAsset("protocol", p, "protocol", nil)
+		addComp("protocol", p, map[string]any{
+			"assetType":          "protocol",
+			"protocolProperties": map[string]any{"type": "tls", "version": strings.TrimPrefix(strings.ToUpper(p), "TLS")},
+		})
+	}
+	kxSeen := map[string]bool{}
+	for _, cs := range toStrings(input["cipherSuites"]) {
+		addAsset("cipher", cs, "cipher-suite", nil)
+		addComp("cipher", cs, map[string]any{
+			"assetType":          "protocol",
+			"protocolProperties": map[string]any{"type": "tls", "cipherSuites": []any{map[string]any{"name": cs}}},
+		})
+		if kx := extractKeyExchangeFromCipher(cs); kx != "" && !kxSeen[kx] {
+			kxSeen[kx] = true
+			addAsset("kx", kx, "key-exchange", nil)
+			addComp("algorithm", kx, endpointAlgorithmProps(kx, nil))
+		}
+	}
+	for _, cert := range toMaps(input["certificates"]) {
+		alg, _ := cert["algorithm"].(string)
+		name := "certificate"
+		if alg != "" {
+			name = alg
+			if ks, ok := cert["keySize"]; ok && ks != nil && fmt.Sprint(ks) != "0" {
+				name = fmt.Sprintf("%s-%v", alg, ks)
+			}
+		}
+		addAsset("cert", name, "certificate-signature", cert)
+		if alg != "" {
+			addComp("algorithm", name, endpointAlgorithmProps(alg, cert["keySize"]))
+		}
+		certProps := map[string]any{}
+		if sig, ok := cert["signatureAlgorithm"].(string); ok && sig != "" {
+			sigProps := endpointAlgorithmProps(sig, nil)
+			sigProps["algorithmProperties"].(map[string]any)["primitive"] = "signature"
+			certProps["signatureAlgorithmRef"] = addComp("algorithm", sig, sigProps)
+		}
+		if subj, ok := cert["subject"].(string); ok && subj != "" {
+			certProps["subjectName"] = subj
+		}
+		if iss, ok := cert["issuer"].(string); ok && iss != "" {
+			certProps["issuerName"] = iss
+		}
+		// distinguish certificates with the same subject by fingerprint (or issuer)
+		certName := "certificate"
+		if s, ok := certProps["subjectName"].(string); ok {
+			certName = "certificate:" + s
+		}
+		if fp, _ := cert["fingerprint"].(string); fp != "" {
+			certName += ":" + fp
+		} else if iss, ok := certProps["issuerName"].(string); ok {
+			certName += ":" + iss
+		}
+		addComp("certificate", certName, map[string]any{"assetType": "certificate", "certificateProperties": certProps})
+	}
+	return comps, assets
+}
+
+// endpointAlgorithmProps builds cryptoProperties for an algorithm component
+// seen on a TLS endpoint (key exchange or certificate public key).
+func endpointAlgorithmProps(name string, keySize any) map[string]any {
+	l := strings.ToLower(name)
+	props := map[string]any{}
+	switch {
+	case strings.HasPrefix(l, "rsa"):
+		props["primitive"] = "pke"
+		props["cryptoFunctions"] = []string{"keygen", "encrypt", "sign"}
+	case strings.HasPrefix(l, "ecdhe"), strings.HasPrefix(l, "ecdh"), strings.HasPrefix(l, "dhe"), l == "dh":
+		props["primitive"] = "key-agree"
+		props["cryptoFunctions"] = []string{"keygen"}
+	case strings.HasPrefix(l, "ecdsa"), strings.HasPrefix(l, "ec"):
+		props["primitive"] = "signature"
+		props["cryptoFunctions"] = []string{"sign"}
+	case l == "psk":
+		props["primitive"] = "other"
+	default:
+		props["primitive"] = "other"
+	}
+	if keySize != nil && fmt.Sprint(keySize) != "0" {
+		props["parameterSetIdentifier"] = fmt.Sprint(keySize)
+	}
+	return map[string]any{"assetType": "algorithm", "algorithmProperties": props}
 }
 
 // shouldClassifyAsCrypto returns true when the given component name looks like

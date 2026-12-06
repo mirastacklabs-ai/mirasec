@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +25,7 @@ import (
 type ScanRequest struct {
 	ProjectIdentifier string         `json:"projectIdentifier"`
 	GitURL            string         `json:"gitUrl"`
+	Path              string         `json:"-"` // set by trusted callers only (CLI, MCP), never decoded from JSON
 	Branch            string         `json:"branch,omitempty"`
 	Revision          string         `json:"revision,omitempty"`
 	RequestedBy       string         `json:"requestedBy,omitempty"`
@@ -128,18 +131,39 @@ func (pm *ProcessManager) Start(ctx context.Context) {
 	}
 }
 
+// localPathKey is the job metadata key that holds the folder of a local-path
+// scan. RequestScan sets it and strips it from caller-supplied metadata.
+const localPathKey = "sourcePath"
+
 // RequestScan persists the job metadata and enqueues or executes the work.
 func (pm *ProcessManager) RequestScan(ctx context.Context, req ScanRequest) (uuid.UUID, uuid.UUID, error) {
 	if pm.isClosed() {
 		return uuid.Nil, uuid.Nil, errManagerStopped
 	}
-	if strings.TrimSpace(req.GitURL) == "" {
-		return uuid.Nil, uuid.Nil, fmt.Errorf("gitUrl is required")
+	hasURL := strings.TrimSpace(req.GitURL) != ""
+	hasPath := strings.TrimSpace(req.Path) != ""
+	if hasURL == hasPath {
+		return uuid.Nil, uuid.Nil, fmt.Errorf("exactly one of gitUrl or path is required")
+	}
+	source := req.GitURL
+	if hasPath {
+		abs, err := filepath.Abs(req.Path)
+		if err != nil {
+			return uuid.Nil, uuid.Nil, fmt.Errorf("invalid path: %w", err)
+		}
+		if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
+			return uuid.Nil, uuid.Nil, fmt.Errorf("path %q is not a readable directory", req.Path)
+		}
+		req.Path = abs
+		source = abs
+	}
+	if strings.TrimSpace(req.ProjectIdentifier) == "" {
+		req.ProjectIdentifier = strings.TrimSuffix(filepath.Base(strings.TrimRight(source, "/")), ".git")
 	}
 	if strings.TrimSpace(req.ProjectIdentifier) == "" {
 		return uuid.Nil, uuid.Nil, fmt.Errorf("projectIdentifier is required")
 	}
-	if req.Branch == "" {
+	if hasURL && req.Branch == "" {
 		req.Branch = "main"
 	}
 	// Include the API request timestamp and project identifier as part of
@@ -147,19 +171,29 @@ func (pm *ProcessManager) RequestScan(ctx context.Context, req ScanRequest) (uui
 	// are uniquely identified by gitUrl + projectIdentifier + submission time.
 	ts := time.Now().UTC()
 	logging.Logger.Debugw("requesting source scan", "gitUrl", req.GitURL, "projectIdentifier", req.ProjectIdentifier, "requestedBy", req.RequestedBy, "branch", req.Branch, "revision", req.Revision)
-	scanID := models.NewScanIDFromSubmission(req.GitURL, req.ProjectIdentifier, ts)
+	scanID := models.NewScanIDFromSubmission(source, req.ProjectIdentifier, ts)
 	// Provisional CBOM ID (will be replaced by real CBOM id after generation)
 	cbomName := fmt.Sprintf("cbom:provisional:%s:%s", scanID.String(), ts)
 	cbomID := uuid.NewV5(models.NamespaceUUID, cbomName)
 	// ensure metadata contains provisional cbom id so it is persisted with the job
-	if req.Metadata == nil {
-		req.Metadata = make(map[string]any)
+	// copy caller metadata without the internal local-path keys, so only
+	// RequestScan can ever point a job at a folder
+	meta := make(map[string]any, len(req.Metadata)+3)
+	for k, v := range req.Metadata {
+		if k == "path" || k == localPathKey {
+			continue
+		}
+		meta[k] = v
 	}
+	req.Metadata = meta
 	req.Metadata["cbomId"] = cbomID.String()
 	// mark as a source code (CBOM) scan so downstream workers and status
 	// routing can distinguish scan types.
 	req.Metadata["scanType"] = ScanTypeSourceCode
 	pm.markExecutor(req.Metadata)
+	if hasPath {
+		req.Metadata[localPathKey] = req.Path
+	}
 
 	job := models.ScanJob{
 		ID:                scanID,
@@ -474,8 +508,14 @@ func (pm *ProcessManager) runEndpointJob(ctx context.Context, job models.ScanJob
 					if cerr := pm.store.CreateEndpointScanReport(ctx, rep); cerr != nil {
 						logging.Logger.Errorw("failed to persist endpoint scan report", "scanId", job.ID.String(), "error", cerr)
 					}
+					if err == nil {
+						err = pm.buildEndpointCBOM(ctx, job, rep)
+					}
 				} else {
 					logging.Logger.Warnw("failed to marshal endpoint scan report", "scanId", job.ID.String(), "error", merr)
+					if err == nil {
+						err = fmt.Errorf("endpoint cbom: marshal report: %w", merr)
+					}
 				}
 			}
 		}
@@ -582,7 +622,12 @@ func (pm *ProcessManager) publishStatus(ctx context.Context, scanID uuid.UUID, s
 }
 
 func (pm *ProcessManager) engineInput(job models.ScanJob) map[string]any {
-	input := map[string]any{"repo": job.GitURL, "scanId": job.ID.String()}
+	input := map[string]any{"scanId": job.ID.String()}
+	if p, ok := job.Metadata[localPathKey].(string); ok && p != "" && job.GitURL == "" {
+		input["path"] = p
+	} else {
+		input["repo"] = job.GitURL
+	}
 	if job.Branch != "" {
 		input["branch"] = job.Branch
 	}

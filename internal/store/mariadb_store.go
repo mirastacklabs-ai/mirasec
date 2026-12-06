@@ -1182,7 +1182,7 @@ func scanCBOMEnvelopeMariaDB(row Scannable) (*models.CBOMEnvelope, error) {
 		env.Metadata["quantumReadiness"] = qr
 	}
 	if cryptoAssetsJSON.Valid && cryptoAssetsJSON.String != "" {
-		var ca map[string]any
+		var ca any
 		if err := json.Unmarshal([]byte(cryptoAssetsJSON.String), &ca); err != nil {
 			return nil, fmt.Errorf("unmarshal crypto_assets_json: %w", err)
 		}

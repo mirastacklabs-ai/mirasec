@@ -109,13 +109,13 @@ func matchAsset(m Mapping, a models.CryptoAsset) bool {
 		}
 	}
 
-	// AnyNamePrefix: perform case-insensitive prefix and contains checks
+	// AnyNamePrefix: case-insensitive token-boundary match
 	if len(m.Match.AnyNamePrefix) > 0 {
 		ok := false
 		an := strings.ToUpper(a.Name)
 		for _, p := range m.Match.AnyNamePrefix {
 			pu := strings.ToUpper(p)
-			if strings.HasPrefix(an, pu) || strings.Contains(an, pu) {
+			if containsToken(an, pu) {
 				ok = true
 				break
 			}
@@ -126,6 +126,33 @@ func matchAsset(m Mapping, a models.CryptoAsset) bool {
 	}
 	return true
 }
+
+// containsToken reports whether key occurs in name at the start or after a
+// non-alphanumeric separator, and is followed by the end or a non-letter. This
+// keeps "EC" matching "EC-P256" but not "SECRET" or "SECURERANDOM".
+func containsToken(name, key string) bool {
+	if key == "" {
+		return false
+	}
+	for from := 0; from <= len(name)-len(key); {
+		i := strings.Index(name[from:], key)
+		if i < 0 {
+			return false
+		}
+		i += from
+		end := i + len(key)
+		startOK := i == 0 || !isAlnum(name[i-1])
+		endOK := end == len(name) || !isLetter(name[end])
+		if startOK && endOK {
+			return true
+		}
+		from = i + 1
+	}
+	return false
+}
+
+func isLetter(b byte) bool { return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') }
+func isAlnum(b byte) bool  { return isLetter(b) || (b >= '0' && b <= '9') }
 
 func firstNonEmpty(a, b string) string {
 	if a != "" {
@@ -142,7 +169,7 @@ func LoadDefaultPolicy() Policy {
 	// Example mapping for RSA/ECDSA families
 	var m1 Mapping
 	m1.Match.AssetType = "algorithm"
-	m1.Match.AnyNamePrefix = []string{"RSA", "ECDSA", "DSA", "Ed", "DH", "ECDH"}
+	m1.Match.AnyNamePrefix = []string{"RSA", "EC", "ECC", "ECDSA", "DSA", "Ed", "DH", "ECDH", "SHA1withRSA", "SHA256withRSA", "SHA384withRSA", "SHA512withRSA"}
 	m1.Classify.Vulnerable = true
 	m1.Classify.Reason = "public_key_shor"
 	m1.Classify.Priority = "P0"
