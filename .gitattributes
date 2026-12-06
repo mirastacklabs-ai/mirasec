@@ -1,0 +1,15 @@
+# Keep every text file LF in the working tree, including on Windows, so
+# embedded assets, goldens and checksums stay byte-identical across OSes.
+* text=auto eol=lf
+
+# Never touch binaries.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.gz binary
+*.zip binary
+*.tgz binary
+*.db binary
+*.wasm binary

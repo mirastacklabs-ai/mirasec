@@ -1,6 +1,7 @@
 package signatures_test
 
 import (
+	"io"
 	"context"
 	"os"
 	"path/filepath"
@@ -21,6 +22,7 @@ func newTestStore(t *testing.T) store.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = st.(io.Closer).Close() }) // Windows cannot delete an open db file
 	if err := st.EnsureSchema(context.Background()); err != nil {
 		t.Fatal(err)
 	}

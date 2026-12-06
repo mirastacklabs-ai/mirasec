@@ -13,6 +13,9 @@ import (
 	"testing/fstest"
 )
 
+// wantCmd is the expected MCP launcher on the running OS (cmd /c npx on Windows).
+func wantCmd() (string, []string) { return Options{}.command(runtime.GOOS) }
+
 // testEnv builds an Env rooted in temp dirs and points every home-related
 // variable at it so nothing can reach the real home directory.
 func testEnv(t *testing.T) Env {
@@ -183,7 +186,7 @@ func TestApply_AutoHarnessesWriteExpectedPaths(t *testing.T) {
 				t.Fatal(err)
 			}
 			e := v[w.root]["mirasec"]
-			if e == nil || e["command"] != "npx" {
+			if wc, _ := wantCmd(); e == nil || e["command"] != wc {
 				t.Fatalf("entry: %v", e)
 			}
 			switch id {
@@ -205,7 +208,9 @@ func TestApply_CursorGoldenFresh(t *testing.T) {
 	if _, err := apply(t, env, "cursor", Options{NoSkills: true}); err != nil {
 		t.Fatal(err)
 	}
-	want := "{\n  \"mcpServers\": {\n    \"mirasec\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"mirasec\",\n        \"mcp\"\n      ]\n    }\n  }\n}\n"
+	wc, wa := wantCmd()
+	args, _ := json.MarshalIndent(wa, "      ", "  ")
+	want := "{\n  \"mcpServers\": {\n    \"mirasec\": {\n      \"command\": \"" + wc + "\",\n      \"args\": " + string(args) + "\n    }\n  }\n}\n"
 	if got := read(t, filepath.Join(env.Home, ".cursor", "mcp.json")); got != want {
 		t.Fatalf("got:\n%s", got)
 	}
@@ -423,7 +428,8 @@ func TestCodex_FreshAppend(t *testing.T) {
 	if _, err := apply(t, env, "codex", Options{NoSkills: true}); err != nil {
 		t.Fatal(err)
 	}
-	want := "[mcp_servers.mirasec]\ncommand = \"npx\"\nargs = [\"-y\", \"mirasec\", \"mcp\"]\nstartup_timeout_sec = 60\ntool_timeout_sec = 120\n"
+	wc, wa := wantCmd()
+	want := "[mcp_servers.mirasec]\ncommand = \"" + wc + "\"\nargs = [\"" + strings.Join(wa, "\", \"") + "\"]\nstartup_timeout_sec = 60\ntool_timeout_sec = 120\n"
 	if got := read(t, codexPath(env)); got != want {
 		t.Fatalf("got:\n%s", got)
 	}
@@ -601,7 +607,7 @@ func TestAll_OnlyTouchesExistingHarnessDirsAndDedupesSkills(t *testing.T) {
 	if !exists(codexPath(env)) || !exists(filepath.Join(env.Home, ".gemini", "settings.json")) {
 		t.Fatal("existing harnesses not configured")
 	}
-	if n := strings.Count(out, "quantum-scan/SKILL.md"); n != 1 {
+	if n := strings.Count(filepath.ToSlash(out), "quantum-scan/SKILL.md"); n != 1 {
 		t.Fatalf("skills installed %d times (want once):\n%s", n, out)
 	}
 }

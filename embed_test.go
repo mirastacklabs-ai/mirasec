@@ -27,7 +27,8 @@ func TestAgentSkills_NameMatchesDirectory(t *testing.T) {
 			t.Errorf("%s: %v", d.Name(), err)
 			continue
 		}
-		if !strings.Contains(string(b), "\nname: "+d.Name()+"\n") {
+		// Normalise CRLF so a Windows checkout with autocrlf still parses.
+		if !strings.Contains(strings.ReplaceAll(string(b), "\r\n", "\n"), "\nname: "+d.Name()+"\n") {
 			t.Errorf("%s/SKILL.md frontmatter name does not equal the directory name", d.Name())
 		}
 	}

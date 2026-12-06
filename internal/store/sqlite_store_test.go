@@ -173,6 +173,7 @@ func TestSQLiteEnsureSchema_Idempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSQLiteStore: %v", err)
 	}
+	t.Cleanup(func() { _ = store.Close() }) // Windows cannot delete an open db file
 	if err := store.EnsureSchema(context.Background()); err != nil {
 		t.Fatalf("EnsureSchema first: %v", err)
 	}
