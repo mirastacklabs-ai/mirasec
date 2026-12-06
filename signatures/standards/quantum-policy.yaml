@@ -92,6 +92,7 @@ mappings:
         - "P-384"
         - "P-521"
         - "curve25519"
+        - "brainpool"
     classify:
       vulnerable: true
       reason: "public_key_shor"
@@ -112,6 +113,7 @@ mappings:
         - "DSA"
         - "DSS"
         - "ElGamal"
+        - "FFDHE"
     classify:
       vulnerable: true
       reason: "public_key_shor"
@@ -124,6 +126,52 @@ mappings:
   # -------------------------
   # 2) Protocol-level assets
   # -------------------------
+
+  # TLS key-exchange kinds emitted by the engine's TLS post-pass (plan D.3/D.4.3).
+  # nameEquals mappings must stay ahead of the generic TLS/SSL prefix mapping below.
+  - match:
+      assetType: "protocol"
+      nameEquals: "TLS-KEX-CLASSICAL"
+    classify:
+      vulnerable: true
+      reason: "public_key_shor"
+      priority: "P0"
+      recommendedTarget: "Configure hybrid key exchange (X25519MLKEM768) first in the group list"
+      transitionMode: "hybrid"
+      notes: "The TLS group list names only classical groups (no ML-KEM hybrid); key exchange is quantum-vulnerable."
+
+  - match:
+      assetType: "protocol"
+      nameEquals: "TLS-KEX-CONFIGURABLE"
+    classify:
+      vulnerable: true
+      reason: "public_key_shor"
+      priority: "P1"
+      recommendedTarget: "Configure hybrid key exchange (X25519MLKEM768) first in the group list"
+      transitionMode: "hybrid"
+      notes: "The group list comes from configuration; make sure the deployed value starts with X25519MLKEM768."
+
+  - match:
+      assetType: "protocol"
+      nameEquals: "TLS-KEX-LIBRARY-DEFAULT"
+    classify:
+      vulnerable: true
+      reason: "public_key_shor"
+      priority: "P1"
+      recommendedTarget: "Configure hybrid key exchange (X25519MLKEM768) explicitly, or upgrade to a library whose defaults include it"
+      transitionMode: "hybrid"
+      notes: "TLS context created without a group list; key exchange depends on library defaults."
+
+  - match:
+      assetType: "protocol"
+      nameEquals: "TLS-KEX-HYBRID-MLKEM"
+    classify:
+      vulnerable: false
+      reason: "post_quantum"
+      priority: "P3"
+      recommendedTarget: ""
+      transitionMode: "not-applicable"
+      notes: "PQC-ready: the TLS group list contains an ML-KEM hybrid group."
 
   - match:
       assetType: "protocol"
