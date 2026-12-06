@@ -410,6 +410,8 @@ The workflow never pushes to `main`.
 | `serve` binds to localhost by default; signatures embedded; go-sdk v1.9.0 | Claude (code facts) |
 | Network scan IDs unique per submission; local scans never write into the folder | Claude (builder check) |
 | Replace Valkey with a built-in event bus, the SQL job queue and an in-memory cache | Maintainer |
+| Launch v0.1.0 on 2026-12-06. Network scanning (`scan_network`, the network pipeline, nmap in the image) moves to v0.2. The Valkey replacement stays in v0.1. | Maintainer |
+| SQLite is the default storage in every mode, including `serve`; MariaDB is opt-in | Maintainer |
 | Cross-platform binary and project (Linux/macOS/Windows; CI on all three) | Maintainer |
 | npm: launcher `mirasec`; platform packages `@mirasec/<os>-<arch>` under the maintainer's `mirasec` npm org | Maintainer |
 
