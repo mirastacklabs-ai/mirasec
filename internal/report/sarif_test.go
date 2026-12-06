@@ -14,9 +14,19 @@ import (
 
 const schemaSHA256 = "c3b4bb2d6093897483348925aaa73af03b3e3f4bd4ca38cef26dcb4212a2682e"
 
+// schemaEnv names the env var holding the path of the OASIS SARIF 2.1.0 schema.
+// The schema is fetched (see `make sarif-schema` and ci.yml), not vendored.
+const schemaEnv = "MIRASEC_SARIF_SCHEMA"
+
+// validate checks doc against the fetched schema; without it, it is a no-op
+// (TestSARIFValidatesAgainstSchema reports the skip).
 func validate(t *testing.T, doc []byte) {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/sarif-schema-2.1.0.json")
+	p := os.Getenv(schemaEnv)
+	if p == "" {
+		return
+	}
+	raw, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,6 +65,9 @@ func sample() []Finding {
 }
 
 func TestSARIFValidatesAgainstSchema(t *testing.T) {
+	if os.Getenv(schemaEnv) == "" {
+		t.Skipf("%s not set: run `make sarif-schema` and `make test`, or see ci.yml", schemaEnv)
+	}
 	doc, err := SARIF(sample(), "1.2.3")
 	if err != nil {
 		t.Fatal(err)
@@ -180,17 +193,18 @@ func TestSARIFStableAndDeduplicated(t *testing.T) {
 
 func TestSARIFProfileProperties(t *testing.T) {
 	in := []Finding{
-		{Asset: "RSA", Reason: "r", Priority: "P0", File: "a.go", Line: 1, Profile: "eu", Deadline: "2030-12-31", DeadlineInstrument: "EU roadmap"},
+		{Asset: "RSA", Reason: "r", Priority: "P0", File: "a.go", Line: 1, Profile: "eu", Deadline: "2030-12-31", DeadlineInstrument: "EU roadmap", DeadlineScope: "scope text", DeadlineSource: "https://example.org/src"},
 		{Asset: "AES", Reason: "s", Priority: "P2", File: "b.go", Line: 1, Profile: "eu"},
 	}
-	doc, err := SARIF(in, "t")
+	doc, err := SARIFWithOptions(in, "t", Options{Profile: "eu", ProfileScope: "scope text"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	validate(t, doc)
 	var log struct {
 		Runs []struct {
-			Results []struct {
+			Properties map[string]any `json:"properties"`
+			Results    []struct {
 				Properties map[string]any `json:"properties"`
 			} `json:"results"`
 		} `json:"runs"`
@@ -198,7 +212,14 @@ func TestSARIFProfileProperties(t *testing.T) {
 	if err := json.Unmarshal(doc, &log); err != nil {
 		t.Fatal(err)
 	}
+	rp := log.Runs[0].Properties
+	if rp["profile"] != "eu" || rp["profileScope"] != "scope text" {
+		t.Errorf("run properties = %v", rp)
+	}
 	r := log.Runs[0].Results
+	if r[0].Properties["deadlineScope"] != "scope text" || r[0].Properties["deadlineSource"] != "https://example.org/src" {
+		t.Errorf("scope/source missing: %v", r[0].Properties)
+	}
 	if r[0].Properties["profile"] != "eu" || r[0].Properties["deadline"] != "2030-12-31" || r[0].Properties["deadlineInstrument"] != "EU roadmap" {
 		t.Errorf("props0 = %v", r[0].Properties)
 	}
@@ -214,5 +235,12 @@ func TestSARIFNoProfileUnchanged(t *testing.T) {
 	doc, _ := SARIF(sample(), "t")
 	if strings.Contains(string(doc), "deadline") || strings.Contains(string(doc), `"profile"`) {
 		t.Fatal("no profile: output must not mention deadlines")
+	}
+}
+
+func TestSARIFNoOptionsHasNoRunProperties(t *testing.T) {
+	doc, _ := SARIF(sample(), "t")
+	if strings.Contains(string(doc), "profileScope") {
+		t.Fatal("run properties must be absent without a profile")
 	}
 }

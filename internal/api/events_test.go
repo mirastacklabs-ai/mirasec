@@ -23,6 +23,9 @@ func newEventsStore(t *testing.T) store.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Registered after t.TempDir, so it runs first (LIFO): Windows cannot
+	// delete an open db file.
+	t.Cleanup(func() { _ = st.(io.Closer).Close() })
 	if err := st.EnsureSchema(context.Background()); err != nil {
 		t.Fatal(err)
 	}

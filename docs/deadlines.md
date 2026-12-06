@@ -13,11 +13,11 @@ Where an instrument sets separate dates for key establishment and signatures (NI
 
 | Profile id | Instrument | Per-finding date | Scope |
 |---|---|---|---|
-| `nist-ir8547` | NIST IR 8547 | 2035 (disallowed; deprecated after 2030) | Deprecate/disallow within NIST standards and guidelines. |
+| `nist-ir8547` | NIST IR 8547 | after 2035 (disallowed; deprecated after 2030) | Deprecate/disallow within NIST standards and guidelines. |
 | `us-eo14412` | Executive Order 14412 | key establishment 2030-12-31; signatures 2031-12-31 | Applies to US federal HVAs and high impact systems (excl. NSS). |
-| `uk-ncsc` | UK NCSC PQC migration timelines | 2035 | UK NCSC guidance timeline. |
-| `eu` | EU NIS Cooperation Group coordinated roadmap | 2030-12-31 | Critical infrastructure date; the press release sets no general completion date. |
-| `ca-cccs` | CCCS ITSM.40.001 | 2035-12-31 | Applies to non-classified Government of Canada IT systems. |
+| `uk-ncsc` | UK NCSC PQC migration timelines | 2035 | UK NCSC guidance, not law. The per-finding date is the complete-migration date; earlier milestones are discovery by 2028 and highest-priority migrations by 2031. See docs/deadlines.md. |
+| `eu` | EU NIS Cooperation Group coordinated roadmap | 2030-12-31 | The per-finding date is the critical-infrastructure date (end of 2030); the press release sets no general completion date. An earlier milestone is to start transitioning by end of 2026. See docs/deadlines.md. |
+| `ca-cccs` | CCCS ITSM.40.001 | 2035-12-31 | Applies to non-classified Government of Canada IT systems. The per-finding date is the completion date for remaining systems; earlier milestones are the departmental plan (April 2026) and high-priority systems (end of 2031). See docs/deadlines.md. |
 
 ## Sources and quotes
 

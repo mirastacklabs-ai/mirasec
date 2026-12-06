@@ -2,7 +2,11 @@
 # Download, verify and unpack the mirasec release binary for this runner.
 # Env: MIRASEC_VERSION (tag, "latest" or empty), RUNNER_OS, RUNNER_ARCH, DEST,
 #      MIRASEC_REPO (default mirastacklabs-ai/mirasec),
-#      MIRASEC_BASE_URL (override of the release download base, for tests).
+#      MIRASEC_BASE_URL (override of the release download base, for tests),
+#      MIRASEC_LATEST_TAG (tests: skip the network lookup of the latest release).
+# Trust model: checksums.txt is fetched from the same release as the archive,
+# so the check catches corruption and partial uploads, not a compromised
+# release. For provenance use cosign/attestation verification (docs/verify.md).
 # Prints the binary path on stdout; diagnostics go to stderr.
 set -euo pipefail
 
@@ -24,8 +28,13 @@ esac
 tag="${MIRASEC_VERSION:-}"
 if [[ ! "$tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
   # No usable version (empty, "latest", a branch or a commit SHA): newest release.
-  tag="$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/${repo}/releases/latest")"
-  tag="${tag##*/}"
+  if [[ -n "${MIRASEC_LATEST_TAG:-}" ]]; then
+    tag="$MIRASEC_LATEST_TAG"
+  else
+    tag="$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/${repo}/releases/latest")"
+    tag="${tag##*/}"
+  fi
+  echo "::notice::mirasec version '${MIRASEC_VERSION:-}' is not a release tag; using the latest release (${tag}). Set the 'version' input to pin it." >&2
 fi
 [[ "$tag" == v* ]] || tag="v${tag}"
 ver="${tag#v}"
@@ -40,7 +49,7 @@ echo "mirasec ${tag}: downloading ${archive}" >&2
 curl -fsSL --retry 3 -o "${dest}/${archive}" "${base}/${archive}"
 curl -fsSL --retry 3 -o "${dest}/checksums.txt" "${base}/checksums.txt"
 
-want="$(awk -v f="$archive" '$2 == f || $2 == "*" f { print $1 }' "${dest}/checksums.txt")"
+want="$(awk -v f="$archive" '$2 == f || $2 == "*" f { print $1 }' "${dest}/checksums.txt" | head -n1)"
 if [[ -z "$want" ]]; then
   echo "checksums.txt has no entry for ${archive}" >&2
   exit 1

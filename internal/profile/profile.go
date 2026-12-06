@@ -95,22 +95,50 @@ const (
 // shorReason is the classifier reason for quantum-vulnerable public-key crypto.
 const shorReason = "public_key_shor"
 
+var (
+	sigMarkers = []string{"ECDSA", "EDDSA", "ED25519", "ED448", "DSA", "DSS", "RSASSA", "PSS", "WITHRSA"}
+	// agreeMarkers are key-agreement algorithms; a suite naming one together
+	// with RSA (ECDHE-RSA) also uses RSA for the signature.
+	agreeMarkers = []string{"ECDH", "XDH", "X25519", "X448", "DIFFIE", "MQV", "DHE"}
+	// transportMarkers are encryption-based key establishment.
+	transportMarkers = []string{"ECIES", "ELGAMAL", "OAEP", "RSAES", "PKCS1PADDING"}
+	// pqcMarkers name post-quantum and hybrid algorithms: never a deadline.
+	pqcMarkers = []string{"MLKEM", "MLDSA", "SLHDSA", "KYBER", "DILITHIUM", "SPHINCS", "FALCON", "FNDSA", "HQC"}
+)
+
+func hasAny(name string, markers []string) bool {
+	for _, m := range markers {
+		if strings.Contains(name, m) {
+			return true
+		}
+	}
+	return false
+}
+
+func normName(s string) string {
+	return strings.ToUpper(strings.NewReplacer("-", "", "_", "", " ", "", "/", "", "+", "").Replace(s))
+}
+
 // Category reports which use of public-key cryptography a finding is. The
-// algorithm name decides when it names one use (ECDSA, ECDH); otherwise the
-// asset's usage does; otherwise the use is unknown.
+// algorithm name decides when it names exactly one use (ECDSA, ECDH); a name
+// that names both (TLS_ECDHE_ECDSA_..., ECDHE-RSA) is Unknown, so the earlier
+// date applies. Otherwise the asset's usage decides, else Unknown.
 func Category(s Subject) string {
-	name := strings.ToUpper(strings.NewReplacer("-", "", "_", "", " ", "", "/", "").Replace(s.Asset))
-	for _, m := range []string{"ECDSA", "EDDSA", "ED25519", "ED448", "DSA", "DSS", "RSASSA", "PSS", "WITHRSA"} {
-		if strings.Contains(name, m) {
-			return Signatures
-		}
-	}
-	for _, m := range []string{"ECDH", "XDH", "X25519", "X448", "DIFFIE", "MQV", "ECIES", "ELGAMAL", "OAEP", "RSAES", "PKCS1PADDING", "DHE"} {
-		if strings.Contains(name, m) {
-			return KeyEstablishment
-		}
-	}
+	name := normName(s.Asset)
+	sig := hasAny(name, sigMarkers)
+	ke := hasAny(name, agreeMarkers) || hasAny(name, transportMarkers)
 	if name == "DH" || strings.HasPrefix(name, "DH") && !strings.HasPrefix(name, "DHCP") {
+		ke = true
+	}
+	if hasAny(name, agreeMarkers) && strings.Contains(name, "RSA") {
+		sig = true
+	}
+	switch {
+	case sig && ke:
+		return Unknown
+	case sig:
+		return Signatures
+	case ke:
 		return KeyEstablishment
 	}
 	switch strings.ToLower(s.Usage) {
@@ -122,13 +150,13 @@ func Category(s Subject) string {
 	return Unknown
 }
 
-// DeadlineFor returns the deadline this profile sets for a finding and the
-// instrument it comes from. Only quantum-vulnerable public-key findings (the
-// classifier's Shor class) get one; symmetric, hash and post-quantum findings
-// return ok=false.
-func (p Profile) DeadlineFor(s Subject) (deadline, instrument string, ok bool) {
-	if s.Reason != shorReason {
-		return "", "", false
+// DeadlineMilestone returns the milestone whose date applies to a finding.
+// Only quantum-vulnerable public-key findings (the classifier's Shor class)
+// get one; symmetric, hash and post-quantum findings (including any
+// post-quantum or hybrid name) return ok=false.
+func (p Profile) DeadlineMilestone(s Subject) (Milestone, bool) {
+	if s.Reason != shorReason || hasAny(normName(s.Asset), pqcMarkers) {
+		return Milestone{}, false
 	}
 	ref := p.Deadline.Unknown
 	switch Category(s) {
@@ -139,8 +167,18 @@ func (p Profile) DeadlineFor(s Subject) (deadline, instrument string, ok bool) {
 	}
 	for _, m := range p.Milestones {
 		if m.ID == ref {
-			return m.Date, p.Instrument, true
+			return m, true
 		}
 	}
-	return "", "", false
+	return Milestone{}, false
+}
+
+// DeadlineFor returns the deadline this profile sets for a finding and the
+// instrument it comes from (see DeadlineMilestone for which findings get one).
+func (p Profile) DeadlineFor(s Subject) (deadline, instrument string, ok bool) {
+	m, ok := p.DeadlineMilestone(s)
+	if !ok {
+		return "", "", false
+	}
+	return m.Date, p.Instrument, true
 }

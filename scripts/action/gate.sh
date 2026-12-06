@@ -2,6 +2,7 @@
 # Decide the action's exit status from mirasec's exit code and the SARIF file.
 # usage: gate.sh <scan-exit-code> <fail-on: P0|P1|P2|none> <sarif-file>
 # mirasec exits 0 clean, 1 vulnerable findings (any priority), 2 usage/failure.
+# Needs jq (preinstalled on GitHub-hosted runners).
 set -euo pipefail
 code="${1:?scan exit code}"
 fail_on="$(echo "${2:?fail-on}" | tr '[:lower:]' '[:upper:]')"
@@ -20,11 +21,14 @@ esac
 [[ "$fail_on" == NONE ]] && exit 0
 
 case "$fail_on" in
-  P0) re='"priority": "P0"' ;;
-  P1) re='"priority": "P[01]"' ;;
-  P2) re='"priority": "P[012]"' ;;
+  P0) re='^p0$' ;;
+  P1) re='^p[01]$' ;;
+  P2) re='^p[012]$' ;;
 esac
-n="$(grep -cE "$re" "$sarif" || true)"
+if ! n="$(jq --arg re "$re" '[.runs[]?.results[]? | select((.properties.priority // "" | ascii_downcase) | test($re))] | length' "$sarif")"; then
+  echo "cannot read ${sarif}; failing closed" >&2
+  exit 1
+fi
 if [[ "$n" -gt 0 ]]; then
   echo "mirasec found ${n} finding(s) at ${fail_on} or higher" >&2
   exit 1

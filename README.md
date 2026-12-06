@@ -1,10 +1,24 @@
 # mirasec
 
-Find the cryptography in your code and TLS endpoints that a quantum computer breaks, and get a CycloneDX 1.6 CBOM, from inside any MCP-capable AI tool or your CI.
+Find the quantum-vulnerable cryptography in your code and TLS endpoints, and get a CycloneDX 1.6 CBOM, from inside any MCP-capable AI tool or your CI.
 
 ## Why mirasec
 
-mirasec is an open-source scanner that inventories cryptography and reports which parts a quantum computer would break.
+Governments now set dates for moving off quantum-vulnerable public-key cryptography. You can't plan that move without an inventory of what you use.
+
+- **US Executive Order 14412** (signed 2026-06-22) requires federal high value assets and high impact systems to use post-quantum cryptography (PQC) for key establishment by 2030-12-31 and for digital signatures by 2031-12-31. It also tells CISA to publish minimum elements for a cryptographic bill of materials (CBOM) within 270 days. mirasec's output is a CBOM. That guidance isn't published yet, and mirasec makes no claim to meet it.
+- **NIST IR 8547**: NIST will deprecate quantum-vulnerable public-key cryptography after 2030 and disallow its use under NIST standards after 2035.
+- Other governments, including the UK NCSC, the EU and Canada, set similar timelines. See [docs/deadlines.md](docs/deadlines.md).
+- See also the [NSA's December 2026 advisory](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/).
+
+Industry says the same. In its [joint statement on transition to post-quantum cryptography](https://www.anthropic.com/news/joint-statement-post-quantum-cryptography) (December 2, 2026), Amazon, Anthropic, Apple, Cloudflare, Google, Meta, Microsoft, OpenAI, and Oracle wrote: "We strongly support the guidance issued by the U.S. government urging organizations to move to the algorithms in the National Institute of Standards and Technology (NIST) Post-Quantum Cryptography (PQC) standards and to accelerate the migration as soon as possible." No endorsement or affiliation implied.
+
+mirasec is an open-source scanner for that first step. It inventories cryptography and reports which parts are at risk from a future cryptographically relevant quantum computer.
+
+- Works with any MCP client and any model.
+- One binary, local SQLite. Nothing leaves your machine.
+- Output is a CycloneDX 1.6 CBOM, schema-validated. SARIF and a GitHub Action are for CI. Deadline profiles are selected with `--profile`.
+- Signed releases.
 
 ## What it finds
 
@@ -210,7 +224,7 @@ The server exposes 7 tools:
 | `scan_source` | `path` or `gitUrl` (+ `branch`), `projectName` (optional), `wait_seconds` (optional) | Scan a local folder or a git repository. Returns counts by quantum priority, top findings with file and line, and a CBOM ID. |
 | `scan_endpoint` | `target` (`host:port`), `sni` (optional), `wait_seconds` (optional) | Scan a TLS endpoint. Returns TLS version, cipher suites, certificate summary, CVE checks and quantum findings. |
 | `get_scan_status` | `scanId` | Status, timestamps and the error if the scan failed. |
-| `get_cbom` | `scanId` or `cbomId`, `outputPath` (optional), `overwrite` (optional) | Write the CycloneDX JSON to `outputPath`, or return a summary with the document attached. An existing `outputPath` is not replaced unless `overwrite` is `true`. |
+| `get_cbom` | `scanId` or `cbomId`, `outputPath` (optional), `overwrite` (optional) | Write the CycloneDX JSON to `outputPath`, or return a summary with the document attached. The document is CycloneDX 1.6; mirasec extras live in `metadata.properties` as `mirasec:*` entries with JSON-string values. An existing `outputPath` is not replaced unless `overwrite` is `true`. |
 | `get_quantum_readiness` | `scanId`, `profile` (optional: a jurisdiction deadline profile, default none) | Findings with reason, priority, recommended target algorithm and transition mode. |
 | `list_scans` | `limit` (optional, default 20, max 100), `type` (optional: `sourcecode` or `endpoint`) | Recent scans, newest first. |
 | `list_signatures` | `language` (optional) | Detection signature IDs and descriptions. |
@@ -281,8 +295,8 @@ An excerpt of the CBOM JSON on stdout (23 KB in total; the IDs differ on every r
   "components": [
     {
       "bom-ref": "a9de4efe-627b-558e-a3aa-c05a39b9e279",
-      "language": "go",
       "name": "example.com/cryptoapp",
+      "properties": [{ "name": "mirasec:language", "value": "go" }],
       "purl": "pkg:golang/example.com/cryptoapp",
       "type": "library"
     },
@@ -290,19 +304,22 @@ An excerpt of the CBOM JSON on stdout (23 KB in total; the IDs differ on every r
       "bom-ref": "61db1c3e-3652-5352-be4e-598668ef3039",
       "cryptoProperties": {
         "algorithmProperties": {
-          "primitive": "symmetric"
+          "cryptoFunctions": ["encrypt", "decrypt"],
+          "primitive": "ae"
         },
         "assetType": "algorithm"
       },
       "description": "codescan",
-      "language": "java",
       "name": "AES/GCM/NoPadding",
+      "properties": [{ "name": "mirasec:language", "value": "java" }],
       "type": "cryptographic-asset"
     },
     ...
 ```
 
 Counts, priorities and the findings themselves depend on your code and the scanner version.
+
+The full CBOM for this fixture is in [docs/examples/cbom-cryptoapp.json](docs/examples/cbom-cryptoapp.json); mirasec's tests validate it against the official CycloneDX 1.6 JSON schema.
 
 ## Limitations
 
@@ -324,6 +341,7 @@ Scan only code, hosts and networks that you own or are authorized to test.
 - [Architecture](docs/architecture.md)
 - [Signatures](docs/signatures.md)
 - [Dependency licenses](docs/licenses.md)
+- [Verify a release](docs/verify.md) (signatures, provenance, SBOMs)
 - [Roadmap](docs/roadmap.md)
 - [Contributing](CONTRIBUTING.md), [Security](SECURITY.md), [Code of Conduct](CODE_OF_CONDUCT.md)
 

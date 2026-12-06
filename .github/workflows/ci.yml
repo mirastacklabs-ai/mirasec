@@ -26,6 +26,12 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.25'
+      - name: Fetch the SARIF schema for the schema test
+        shell: bash
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/sarif-schema-2.1.0.json" \
+            https://raw.githubusercontent.com/oasis-tcs/sarif-spec/1742a253eb654bf8a4ed7c60eaef7412b2c23553/sarif-2.1/schema/sarif-schema-2.1.0.json
+          echo "MIRASEC_SARIF_SCHEMA=$RUNNER_TEMP/sarif-schema-2.1.0.json" >> "$GITHUB_ENV"
       - name: go test (race on ubuntu)
         shell: bash
         run: |
@@ -42,6 +48,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.25'
+      - name: gofmt gate
+        run: make fmt-check
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0

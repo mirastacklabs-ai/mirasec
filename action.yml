@@ -7,7 +7,7 @@ branding:
 
 inputs:
   path:
-    description: "Directory to scan. SARIF locations are relative to it, so keep the default (the repository root) for code scanning."
+    description: "Directory to scan. SARIF locations are made relative to the working directory (the repository root), so a subdirectory works for code scanning."
     default: "."
   version:
     description: "mirasec release to run (for example v0.1.0). Defaults to the ref this action is used at when that is a release tag, else the latest release."
@@ -16,8 +16,8 @@ inputs:
     description: "Fail the step when a finding at this priority or higher exists: P0, P1, P2 or none. A scan error always fails."
     default: "P1"
   sarif-file:
-    description: "Where to write the SARIF file."
-    default: "mirasec.sarif"
+    description: "Where to write the SARIF file. Default: mirasec.sarif under the runner temp directory, so the file never lands inside the scanned tree."
+    default: ""
   upload-sarif:
     description: "Upload the SARIF file to GitHub code scanning (needs security-events: write)."
     default: "true"
@@ -52,7 +52,7 @@ runs:
       env:
         MIRASEC_BIN: ${{ steps.install.outputs.bin }}
         SCAN_PATH: ${{ inputs.path }}
-        SARIF_FILE: ${{ inputs.sarif-file }}
+        SARIF_FILE: ${{ inputs.sarif-file != '' && inputs.sarif-file || format('{0}/mirasec.sarif', runner.temp) }}
         DATA_DIR: ${{ runner.temp }}/mirasec-data
       run: |
         set +e
@@ -67,13 +67,14 @@ runs:
       if: ${{ !cancelled() && inputs.upload-sarif == 'true' && steps.scan.outputs.exit-code != '' && steps.scan.outputs.exit-code != '2' }}
       uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
       with:
-        sarif_file: ${{ inputs.sarif-file }}
+        sarif_file: ${{ steps.scan.outputs.sarif-file }}
         category: ${{ inputs.category }}
 
     - name: Apply fail-on
+      if: ${{ !cancelled() && steps.scan.outputs.exit-code != '' }}
       shell: bash
       env:
         EXIT_CODE: ${{ steps.scan.outputs.exit-code }}
         FAIL_ON: ${{ inputs.fail-on }}
-        SARIF_FILE: ${{ inputs.sarif-file }}
+        SARIF_FILE: ${{ steps.scan.outputs.sarif-file }}
       run: '"${GITHUB_ACTION_PATH}/scripts/action/gate.sh" "$EXIT_CODE" "$FAIL_ON" "$SARIF_FILE"'

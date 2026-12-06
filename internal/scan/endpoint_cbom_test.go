@@ -2,6 +2,7 @@ package scan
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -259,7 +260,14 @@ func TestProcessEndpoints_AppendsEvidenceForRepeatedAsset(t *testing.T) {
 		t.Fatal(err)
 	}
 	env, _ := st.GetCBOM(ctx, scanID)
-	assets, _ := env.CycloneDX["x-mirasec-cryptographic-assets"].([]any)
+	var assets []any
+	md, _ := env.CycloneDX["metadata"].(map[string]any)
+	props, _ := md["properties"].([]any)
+	for _, p := range props {
+		if m, _ := p.(map[string]any); m["name"] == "mirasec:cryptographic-assets" {
+			_ = json.Unmarshal([]byte(m["value"].(string)), &assets)
+		}
+	}
 	if len(assets) != 1 {
 		t.Fatalf("assets = %v", assets)
 	}

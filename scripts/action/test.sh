@@ -32,16 +32,34 @@ grep -q "checksum mismatch" "$tmp/err" || fail "no mismatch message: $(cat "$tmp
 grep -v linux_amd64 "$rel/checksums.txt" > "$tmp/c" && mv "$tmp/c" "$rel/checksums.txt"
 run_install Linux X64 v0.1.0 >/dev/null 2>&1 && fail "unlisted archive must fail"
 
-# --- gate
-printf '        "priority": "P1"\n        "priority": "P3"\n' > "$tmp/s.sarif"
+# duplicate checksum lines for one archive (head -n1): still installs
+rel2="$tmp/rel2"; mkdir -p "$rel2"; cp "$rel/mirasec_0.1.0_darwin_arm64.tar.gz" "$rel2/"
+(cd "$rel2" && h="$(sha256sum mirasec_0.1.0_darwin_arm64.tar.gz | cut -d' ' -f1)" && printf '%s  mirasec_0.1.0_darwin_arm64.tar.gz\n%s  mirasec_0.1.0_darwin_arm64.tar.gz\n' "$h" "$h" > checksums.txt)
+RUNNER_OS=macOS RUNNER_ARCH=ARM64 MIRASEC_VERSION=v0.1.0 MIRASEC_BASE_URL="file://$rel2" DEST="$tmp/dup" "$here/install.sh" >/dev/null 2>"$tmp/err" || fail "duplicate checksum lines: $(cat "$tmp/err")"
+
+# fallback to latest emits a notice; a pinned version does not
+RUNNER_OS=macOS RUNNER_ARCH=ARM64 MIRASEC_VERSION=abc1234 MIRASEC_LATEST_TAG=v0.1.0 MIRASEC_BASE_URL="file://$rel2" DEST="$tmp/lat" "$here/install.sh" >/dev/null 2>"$tmp/err" || fail "latest fallback: $(cat "$tmp/err")"
+grep -q '^::notice::' "$tmp/err" || fail "no ::notice:: on fallback to latest: $(cat "$tmp/err")"
+RUNNER_OS=macOS RUNNER_ARCH=ARM64 MIRASEC_VERSION=v0.1.0 MIRASEC_BASE_URL="file://$rel2" DEST="$tmp/pin" "$here/install.sh" >/dev/null 2>"$tmp/err" || fail "pinned: $(cat "$tmp/err")"
+grep -q '^::notice::' "$tmp/err" && fail "pinned version must not emit a notice"
+
+# --- gate (reads result.properties.priority with jq, case-insensitive)
+mk() { # priority... -> sarif file
+  local f="$tmp/g$RANDOM.sarif" r="" p
+  for p in "$@"; do r="${r:+$r,}{\"ruleId\":\"x\",\"properties\":{\"priority\":\"$p\"}}"; done
+  printf '{"version":"2.1.0","runs":[{"results":[%s]}]}' "$r" > "$f"; echo "$f"
+}
 gate() { "$here/gate.sh" "$@" 2>/dev/null; }
-gate 0 P0 "$tmp/s.sarif" || fail "exit 0 must pass"
-gate 2 none "$tmp/s.sarif" && fail "exit 2 must fail even with none"
-gate 1 none "$tmp/s.sarif" || fail "none must pass on exit 1"
-gate 1 P0 "$tmp/s.sarif" || fail "P1 finding must not trip P0"
-gate 1 P1 "$tmp/s.sarif" && fail "P1 finding must trip P1"
-gate 1 p2 "$tmp/s.sarif" && fail "P1 finding must trip P2 (case-insensitive)"
-printf '        "priority": "P3"\n' > "$tmp/s3.sarif"
-gate 1 P2 "$tmp/s3.sarif" || fail "P3 only must not trip P2"
-gate 1 bogus "$tmp/s.sarif" && fail "bad fail-on must fail"
+s13="$(mk P1 P3)"; s3="$(mk P3)"; slow="$(mk p1)"
+gate 0 P0 "$s13" || fail "exit 0 must pass"
+gate 2 none "$s13" && fail "exit 2 must fail even with none"
+gate 1 none "$s13" || fail "none must pass on exit 1"
+gate 1 P0 "$s13" || fail "P1 finding must not trip P0"
+gate 1 P1 "$s13" && fail "P1 finding must trip P1"
+gate 1 p2 "$s13" && fail "P1 finding must trip P2 (case-insensitive fail-on)"
+gate 1 P1 "$slow" && fail "lower-case priority in SARIF must count"
+gate 1 P2 "$s3" || fail "P3 only must not trip P2"
+gate 1 bogus "$s13" && fail "bad fail-on must fail"
+printf '{ "note": "priority": "P0" }' > "$tmp/odd.sarif"
+gate 1 P0 "$tmp/odd.sarif" && fail "unparseable SARIF with exit 1 must fail closed"
 echo "OK: action scripts"

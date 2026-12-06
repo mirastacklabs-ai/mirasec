@@ -13,7 +13,7 @@ profiles:
     milestones:
       - id: ke-disallow
         label: Key establishment disallowed
-        date: 2035 (disallowed; deprecated after 2030)
+        date: after 2035 (disallowed; deprecated after 2030)
         category: key-establishment
         quote: Disallowed after 2035
         source: https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf
@@ -27,7 +27,7 @@ profiles:
         retrieved: "2026-12-06"
       - id: sig-disallow
         label: Digital signatures disallowed
-        date: 2035 (disallowed; deprecated after 2030)
+        date: after 2035 (disallowed; deprecated after 2030)
         category: signatures
         quote: Disallowed after 2035
         source: https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf
@@ -83,7 +83,7 @@ profiles:
     name: UK NCSC PQC migration timelines
     jurisdiction: United Kingdom
     instrument: UK NCSC PQC migration timelines
-    scope: UK NCSC guidance timeline.
+    scope: UK NCSC guidance, not law. The per-finding date is the complete-migration date; earlier milestones are discovery by 2028 and highest-priority migrations by 2031. See docs/deadlines.md.
     deadline:
       key-establishment: complete
       signatures: complete
@@ -115,7 +115,7 @@ profiles:
     name: EU NIS Cooperation Group coordinated roadmap
     jurisdiction: European Union
     instrument: EU NIS Cooperation Group coordinated roadmap
-    scope: Critical infrastructure date; the press release sets no general completion date.
+    scope: The per-finding date is the critical-infrastructure date (end of 2030); the press release sets no general completion date. An earlier milestone is to start transitioning by end of 2026. See docs/deadlines.md.
     deadline:
       key-establishment: critical
       signatures: critical
@@ -140,7 +140,7 @@ profiles:
     name: CCCS ITSM.40.001 (Government of Canada)
     jurisdiction: Canada (Government of Canada)
     instrument: CCCS ITSM.40.001
-    scope: Applies to non-classified Government of Canada IT systems.
+    scope: Applies to non-classified Government of Canada IT systems. The per-finding date is the completion date for remaining systems; earlier milestones are the departmental plan (April 2026) and high-priority systems (end of 2031). See docs/deadlines.md.
     deadline:
       key-establishment: remaining
       signatures: remaining

@@ -71,7 +71,7 @@ type toolDef struct {
 
 func toolDefs() []toolDef {
 	return []toolDef{
-		{"scan_source", "Scan a local folder or git repository for cryptography that quantum computers can break. Use it to inventory crypto in source code; it returns a summary with the scanId, the vulnerable-finding count, and the top findings (a scan still running stops if the client disconnects). " +
+		{"scan_source", "Scan a local folder or git repository for quantum-vulnerable cryptography. Use it to inventory crypto in source code; it returns a summary with the scanId, the vulnerable-finding count, and the top findings (a scan still running stops if the client disconnects). " +
 			"Relative paths resolve against the server's working directory, ~ is expanded, and the default is the current project.",
 			schema(nil, map[string]prop{
 				"path":         str("Absolute or relative folder to scan. Defaults to the server's working directory (the current project). Do not combine with gitUrl."),
@@ -96,7 +96,7 @@ func toolDefs() []toolDef {
 				"outputPath": str("File path to write the full CBOM JSON to (absolute, or relative to the server's working directory). The parent folder must exist and the path must not be a directory."),
 				"overwrite":  flag("Replace outputPath if it already exists. Default false."),
 			})},
-		{"get_quantum_readiness", "Get the quantum-readiness findings of a scan: which cryptographic assets are vulnerable to quantum attacks, with priority, reason, and the recommended post-quantum target. Findings are sorted most urgent first. Pass profile to add each finding's migration deadline under a jurisdiction.",
+		{"get_quantum_readiness", "Get the quantum-readiness findings of a scan: which cryptographic assets are quantum-vulnerable, with priority, reason, and the recommended post-quantum target. Findings are sorted most urgent first. Pass profile to add each finding's migration deadline under a jurisdiction.",
 			schema([]string{"scanId"}, map[string]prop{
 				"scanId":  str("Scan ID (UUID) returned by a scan tool."),
 				"profile": prop{"type": "string", "description": "Jurisdiction deadline profile; adds the migration deadline each finding has under that instrument. Default: none (no deadlines).", "enum": profile.IDs()},

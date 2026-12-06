@@ -60,7 +60,8 @@ func TestCLI_Profile_SARIFProperties(t *testing.T) {
 	validateSARIF(t, out)
 	var log struct {
 		Runs []struct {
-			Results []struct {
+			Properties map[string]any `json:"properties"`
+			Results    []struct {
 				Properties map[string]any `json:"properties"`
 			} `json:"results"`
 		} `json:"runs"`
@@ -68,8 +69,14 @@ func TestCLI_Profile_SARIFProperties(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &log); err != nil {
 		t.Fatal(err)
 	}
+	if rp := log.Runs[0].Properties; rp["profile"] != "uk-ncsc" || !strings.Contains(rp["profileScope"].(string), "UK NCSC guidance") {
+		t.Fatalf("run properties = %v", rp)
+	}
 	for _, r := range log.Runs[0].Results {
 		p := r.Properties
+		if !strings.Contains(p["deadlineScope"].(string), "not law") || p["deadlineSource"] != "https://www.ncsc.gov.uk/guidance/pqc-migration-timelines" {
+			t.Fatalf("scope/source = %v", p)
+		}
 		if p["profile"] != "uk-ncsc" || p["deadline"] != "2035" || p["deadlineInstrument"] != "UK NCSC PQC migration timelines" {
 			t.Fatalf("properties = %v", p)
 		}
@@ -86,7 +93,7 @@ func TestWriteSummary_ProfileLines(t *testing.T) {
 	s := sb.String()
 	for _, want := range []string{
 		"Deprecate/disallow within NIST standards and guidelines.",
-		"deadline: 2035 (disallowed; deprecated after 2030) (NIST IR 8547)",
+		"deadline: after 2035 (disallowed; deprecated after 2030) (NIST IR 8547)",
 		"no deadline in nist-ir8547",
 	} {
 		if !strings.Contains(s, want) {

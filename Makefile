@@ -11,6 +11,9 @@ DOCKER = docker run --rm -v "$(CURDIR)":/src $(CACHES) -w /src
 
 PLATFORMS = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
 
+# fmt and fmt-check share this list (only existing dirs)
+GOFMT_DIRS = $(wildcard cmd internal pkg tools)
+
 .PHONY: deps tidy test integration lint fmt secrets cross
 
 deps: ## fetch the modules the build needs into the cache volume (needs network)
@@ -19,8 +22,17 @@ deps: ## fetch the modules the build needs into the cache volume (needs network)
 tidy: ## go mod tidy (needs network)
 	$(DOCKER) $(GO_IMAGE) go mod tidy
 
-test: ## unit tests, no network
-	$(DOCKER) --network none $(GO_IMAGE) go test -race -count=1 $(PKG) $(if $(RUN),-run '$(RUN)')
+SARIF_SCHEMA     = .cache/sarif-schema-2.1.0.json
+SARIF_SCHEMA_REF = 1742a253eb654bf8a4ed7c60eaef7412b2c23553
+SARIF_SCHEMA_SHA = c3b4bb2d6093897483348925aaa73af03b3e3f4bd4ca38cef26dcb4212a2682e
+
+.PHONY: sarif-schema
+sarif-schema: ## download the OASIS SARIF schema (not vendored) for the schema test; needs network
+	mkdir -p .cache
+	$(DOCKER) $(GO_IMAGE) sh -c 'curl -fsSL --retry 3 -o $(SARIF_SCHEMA) https://raw.githubusercontent.com/oasis-tcs/sarif-spec/$(SARIF_SCHEMA_REF)/sarif-2.1/schema/sarif-schema-2.1.0.json && echo "$(SARIF_SCHEMA_SHA)  $(SARIF_SCHEMA)" | sha256sum -c -'
+
+test: ## unit tests, no network (uses .cache/sarif-schema when `make sarif-schema` was run)
+	$(DOCKER) --network none $(if $(wildcard $(SARIF_SCHEMA)),-e MIRASEC_SARIF_SCHEMA=/src/$(SARIF_SCHEMA))  $(GO_IMAGE) go test -race -count=1 $(PKG) $(if $(RUN),-run '$(RUN)')
 
 integration: ## tests tagged `integration` (need nmap and network)
 	docker build -q -t $(TEST_IMAGE) -f Dockerfile.test .
@@ -30,7 +42,12 @@ lint:
 	$(DOCKER) $(LINT_IMAGE) golangci-lint run $(PKG)
 
 fmt:
-	$(DOCKER) $(GO_IMAGE) gofmt -w cmd internal pkg tools
+	$(DOCKER) $(GO_IMAGE) gofmt -w $(GOFMT_DIRS)
+
+.PHONY: fmt-check
+fmt-check: ## fail if any Go file is not gofmt-clean
+	@out=$$($(DOCKER) $(GO_IMAGE) gofmt -l $(GOFMT_DIRS)); \
+	  if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi; echo "gofmt: clean"
 
 secrets:
 	docker run --rm -v "$(CURDIR)":/src -w /src $(GITLEAKS_IMAGE) git --no-banner /src
@@ -55,7 +72,7 @@ GORELEASER_IMAGE ?= goreleaser/goreleaser:v2.20.4
 NODE_IMAGE       ?= node:22
 
 snapshot: ## GoReleaser snapshot build into dist/
-	docker run --rm -v "$(CURDIR)":/src $(CACHES) -w /src --entrypoint goreleaser $(GORELEASER_IMAGE) release --snapshot --clean
+	docker run --rm -v "$(CURDIR)":/src $(CACHES) -w /src --entrypoint goreleaser $(GORELEASER_IMAGE) release --snapshot --clean --skip=sign,publish
 
 npm-test: ## npm packaging tests (build script and launcher shim)
 	docker run --rm -v "$(CURDIR)":/src -w /src $(NODE_IMAGE) node --test "npm/test/*.test.mjs"
@@ -80,7 +97,8 @@ mcp-interop: ## tools/list + tools/call through the MCP Inspector CLI
 ACTIONLINT_IMAGE ?= rhysd/actionlint:1.7.12
 
 action-test: ## offline tests of the GitHub Action helper scripts
-	$(DOCKER) --network none $(GO_IMAGE) bash scripts/action/test.sh
+	docker build -q -t mirasec-action-test:local -f scripts/action/Dockerfile.test scripts/action
+	$(DOCKER) --network none mirasec-action-test:local bash scripts/action/test.sh
 
 action-lint: ## shellcheck the action scripts, actionlint a workflow that uses ./ (checks action.yml inputs)
 	docker run --rm -v "$(CURDIR)":/repo -w /repo --entrypoint shellcheck $(ACTIONLINT_IMAGE) scripts/action/*.sh
