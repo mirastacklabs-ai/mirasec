@@ -1,0 +1,5 @@
+{"bomFormat":"CycloneDX","metadata":{"properties":[
+{"name":"mirasec:coverage","value":"{\"overall\":\"complete\"}"},
+{"name":"mirasec:cryptographic-assets","value":"[{\"id\":\"a1\",\"name\":\"RSA\",\"metadata\":{\"detectedName\":\"RSA\",\"scope\":\"main\",\"heuristic\":true},\"evidence\":[{\"file\":\"/work/syn/src/a.c\",\"lineStart\":10},{\"file\":\"/work/syn/src/a.c\",\"lineStart\":11}]},{\"id\":\"a2\",\"name\":\"TLS-KEX-HYBRID-MLKEM\",\"metadata\":{\"scope\":\"main\"},\"evidence\":[{\"file\":\"/work/syn/src/a.c\",\"lineStart\":30}]},{\"id\":\"a3\",\"name\":\"SHA-256\",\"metadata\":{\"scope\":\"main\"},\"evidence\":[{\"file\":\"/work/syn/src/a.c\",\"lineStart\":10}]}]"},
+{"name":"mirasec:quantum-readiness","value":"{\"score\":\"vulnerable\",\"findings\":[{\"assetId\":\"a1\",\"vulnerable\":true,\"reason\":\"shor\",\"priority\":\"P1\"},{\"assetId\":\"a2\",\"vulnerable\":false,\"reason\":\"post_quantum\",\"priority\":\"\"},{\"assetId\":\"a3\",\"vulnerable\":false,\"reason\":\"hash\",\"priority\":\"\"}]}"}
+]}}
