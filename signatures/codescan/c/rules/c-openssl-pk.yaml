@@ -211,7 +211,7 @@ patterns:
 
   - signatureId: openssl-pk-evp-keygen
     type: regex
-    value: '\bEVP_PKEY_(?:keygen_init|keygen|paramgen_init|paramgen)\s*\('
+    value: '\bEVP_PKEY_(?:keygen_init|keygen|paramgen_init|paramgen|generate)\s*\('
     name: PRIVATE-KEY
     assetType: key
     scope: file
@@ -221,7 +221,7 @@ patterns:
 
   - signatureId: openssl-pk-evp-derive-init
     type: regex
-    value: '\bEVP_PKEY_derive_init\s*\('
+    value: '\bEVP_PKEY_derive_init(?:_ex)?\s*\('
     name: PRIVATE-KEY
     assetType: key
     usage: key_exchange
@@ -271,6 +271,24 @@ patterns:
     evidence:
       snippetLines: 2
     confidence: 0.85
+
+  - signatureId: openssl-pk-evp-rsa-gen
+    type: regex
+    value: '\bEVP_RSA_gen\s*\('
+    name: RSA
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-ec-gen
+    type: regex
+    value: '\bEVP_EC_gen\s*\('
+    name: EC
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
 
   - signatureId: openssl-pk-ec-key-ops
     type: regex
@@ -447,7 +465,7 @@ patterns:
 
   - signatureId: openssl-pk-pem-private-key
     type: regex
-    value: '\bPEM_(?:read|write)_(?:bio_)?PrivateKey\s*\(|\b(?:d2i|i2d)_(?:Auto)?PrivateKey(?:_bio|_fp)?\s*\('
+    value: '\bPEM_(?:read|write)_(?:bio_)?PrivateKey(?:_ex)?\s*\(|\b(?:d2i|i2d)_(?:Auto)?PrivateKey(?:_ex)?(?:_bio|_fp)?\s*\('
     name: PRIVATE-KEY
     assetType: key
     scope: file
@@ -457,7 +475,7 @@ patterns:
 
   - signatureId: openssl-pk-pem-public-key
     type: regex
-    value: '\bPEM_(?:read|write)_(?:bio_)?PUBKEY\s*\(|\b(?:d2i|i2d)_PUBKEY(?:_bio|_fp)?\s*\('
+    value: '\bPEM_(?:read|write)_(?:bio_)?PUBKEY(?:_ex)?\s*\(|\b(?:d2i|i2d)_PUBKEY(?:_ex)?(?:_bio|_fp)?\s*\('
     name: PUBLIC-KEY
     assetType: key
     scope: file
