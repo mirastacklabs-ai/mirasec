@@ -224,7 +224,7 @@ The server exposes 7 tools:
 | `scan_source` | `path` or `gitUrl` (+ `branch`), `projectName` (optional), `wait_seconds` (optional) | Scan a local folder or a git repository. Returns counts by quantum priority, top findings with file and line, and a CBOM ID. |
 | `scan_endpoint` | `target` (`host:port`), `sni` (optional), `wait_seconds` (optional) | Scan a TLS endpoint. Returns TLS version, cipher suites, certificate summary, CVE checks and quantum findings. |
 | `get_scan_status` | `scanId` | Status, timestamps and the error if the scan failed. |
-| `get_cbom` | `scanId` or `cbomId`, `outputPath` (optional), `overwrite` (optional) | Write the CycloneDX JSON to `outputPath`, or return a summary with the document attached. An existing `outputPath` is not replaced unless `overwrite` is `true`. |
+| `get_cbom` | `scanId` or `cbomId`, `outputPath` (optional), `overwrite` (optional) | Write the CycloneDX JSON to `outputPath`, or return a summary with the document attached. The document is CycloneDX 1.6; mirasec extras live in `metadata.properties` as `mirasec:*` entries with JSON-string values. An existing `outputPath` is not replaced unless `overwrite` is `true`. |
 | `get_quantum_readiness` | `scanId` | Findings with reason, priority, recommended target algorithm and transition mode. |
 | `list_scans` | `limit` (optional, default 20, max 100), `type` (optional: `sourcecode` or `endpoint`) | Recent scans, newest first. |
 | `list_signatures` | `language` (optional) | Detection signature IDs and descriptions. |
@@ -293,8 +293,8 @@ An excerpt of the CBOM JSON on stdout (23 KB in total; the IDs differ on every r
   "components": [
     {
       "bom-ref": "a9de4efe-627b-558e-a3aa-c05a39b9e279",
-      "language": "go",
       "name": "example.com/cryptoapp",
+      "properties": [{ "name": "mirasec:language", "value": "go" }],
       "purl": "pkg:golang/example.com/cryptoapp",
       "type": "library"
     },
@@ -302,19 +302,22 @@ An excerpt of the CBOM JSON on stdout (23 KB in total; the IDs differ on every r
       "bom-ref": "61db1c3e-3652-5352-be4e-598668ef3039",
       "cryptoProperties": {
         "algorithmProperties": {
-          "primitive": "symmetric"
+          "cryptoFunctions": ["encrypt", "decrypt"],
+          "primitive": "ae"
         },
         "assetType": "algorithm"
       },
       "description": "codescan",
-      "language": "java",
       "name": "AES/GCM/NoPadding",
+      "properties": [{ "name": "mirasec:language", "value": "java" }],
       "type": "cryptographic-asset"
     },
     ...
 ```
 
 Counts, priorities and the findings themselves depend on your code and the scanner version.
+
+The full CBOM for this fixture is in [docs/examples/cbom-cryptoapp.json](docs/examples/cbom-cryptoapp.json); mirasec's tests validate it against the official CycloneDX 1.6 JSON schema.
 
 ## Limitations
 
