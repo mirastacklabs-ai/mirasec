@@ -337,8 +337,8 @@ func fallbackPolicy() Policy {
 	jose.Classify.Priority = "P1"
 	jose.Classify.RecommendedTargetByUsage = map[string]string{"signature": "ML-DSA-65"}
 	rsa := vuln("RSA", "RSASSA", "RSAES", "PKCS1", "OAEP", "PSS", "SHA1withRSA", "SHA256withRSA", "SHA384withRSA", "SHA512withRSA")
-	ecc := vuln("EC", "ECC", "ECDSA", "ECDH", "ECDHE", "ECIES", "EdDSA", "Ed25519", "Ed448", "XDH", "X25519", "X448", "SM2", "GOST3410", "GOST R 34.10", "GOST 34.10", "Elliptic", "secp", "prime256v1", "P-256", "P-384", "P-521", "curve25519")
-	dh := vuln("DH", "DHE", "Diffie", "DiffieHellman", "DSA", "DSS", "ElGamal")
+	ecc := vuln("EC", "ECC", "ECDSA", "ECDH", "ECDHE", "ECIES", "EdDSA", "Ed25519", "Ed448", "XDH", "X25519", "X448", "SM2", "GOST3410", "GOST R 34.10", "GOST 34.10", "Elliptic", "secp", "prime256v1", "P-256", "P-384", "P-521", "curve25519", "brainpool")
+	dh := vuln("DH", "DHE", "Diffie", "DiffieHellman", "DSA", "DSS", "ElGamal", "FFDHE")
 
 	other := func(assetType string, keys ...string) Mapping {
 		m := vuln(keys...)
@@ -348,6 +348,24 @@ func fallbackPolicy() Policy {
 		return m
 	}
 	proto := other("protocol", "TLS", "SSL")
+	kex := func(name, prio, notes string) Mapping {
+		m := other("protocol")
+		m.Match.AnyNamePrefix = nil
+		m.Match.NameEquals = name
+		m.Classify.Priority = prio
+		m.Classify.RecommendedTarget = "Configure hybrid key exchange (X25519MLKEM768) first in the group list"
+		m.Classify.TransitionMode = "hybrid"
+		m.Classify.Notes = notes
+		return m
+	}
+	kexClassical := kex("TLS-KEX-CLASSICAL", "P0", "The TLS group list names only classical groups (no ML-KEM hybrid); key exchange is quantum-vulnerable.")
+	kexConfigurable := kex("TLS-KEX-CONFIGURABLE", "P1", "The group list comes from configuration; make sure the deployed value starts with X25519MLKEM768.")
+	kexDefault := kex("TLS-KEX-LIBRARY-DEFAULT", "P1", "TLS context created without a group list; key exchange depends on library defaults.")
+	kexHybrid := kex("TLS-KEX-HYBRID-MLKEM", "P3", "PQC-ready: the TLS group list contains an ML-KEM hybrid group.")
+	kexHybrid.Classify.Vulnerable = false
+	kexHybrid.Classify.Reason = "post_quantum"
+	kexHybrid.Classify.RecommendedTarget = ""
+	kexHybrid.Classify.TransitionMode = "not-applicable"
 	cert := other("certificate", "X.509", "X509", "CERT", "CERTIFICATE")
 	key := other("key", "RSA", "EC", "ECDSA", "ED25519", "ED448", "PRIVATE KEY", "PUBLIC KEY")
 
@@ -361,7 +379,7 @@ func fallbackPolicy() Policy {
 
 	pqc := builtinPQCMapping()
 
-	p.Mappings = []Mapping{jose, rsa, ecc, dh, proto, cert, key, sym, pqc}
+	p.Mappings = []Mapping{jose, rsa, ecc, dh, kexClassical, kexConfigurable, kexDefault, kexHybrid, proto, cert, key, sym, pqc}
 	return p
 }
 

@@ -127,6 +127,17 @@ func mergeDuplicateAsset(a *models.CryptoAsset, d models.Detection) {
 	if d.Confidence > a.Confidence {
 		a.Confidence = d.Confidence
 	}
+	// heuristic only while every merged detection is heuristic
+	if h, _ := a.Metadata["heuristic"].(bool); h {
+		if dh, _ := d.Metadata["heuristic"].(bool); !dh {
+			delete(a.Metadata, "heuristic")
+		}
+	}
+	if u, _ := a.Metadata["usage"].(string); u == "" && a.Usage == "" {
+		if du, _ := d.Metadata["usage"].(string); du != "" {
+			a.Usage = strings.ToLower(du)
+		}
+	}
 	sid, _ := d.Metadata["signatureId"].(string)
 	if sid == "" {
 		return
