@@ -1,7 +1,7 @@
 # All tooling runs in containers; nothing is installed on the host.
 GO_IMAGE       ?= golang:1.25
 LINT_IMAGE     ?= golangci/golangci-lint:v2.15.0
-GITLEAKS_IMAGE ?= zricethezav/gitleaks:latest
+GITLEAKS_IMAGE ?= ghcr.io/gitleaks/gitleaks:v8.30.1
 TEST_IMAGE     ?= mirasec-test:local
 PKG            ?= ./...
 RUN            ?=
@@ -30,10 +30,35 @@ fmt:
 	$(DOCKER) $(GO_IMAGE) gofmt -w cmd internal pkg tools
 
 secrets:
-	docker run --rm -v "$(CURDIR)":/src -w /src $(GITLEAKS_IMAGE) dir /src
+	docker run --rm -v "$(CURDIR)":/src -w /src $(GITLEAKS_IMAGE) git --no-banner /src
 
 cross: ## build for all release platforms
 	@for p in $(PLATFORMS); do \
 	  os=$${p%/*}; arch=$${p#*/}; echo "== $$os/$$arch"; \
 	  $(DOCKER) -e CGO_ENABLED=0 -e GOOS=$$os -e GOARCH=$$arch $(GO_IMAGE) go build -o /dev/null ./... || exit 1; \
 	done
+
+.PHONY: plugin-validate skills-check
+
+plugin-validate:
+	./scripts/validate-plugin.sh
+
+skills-check:
+	./scripts/check-skills-mirror.sh
+
+.PHONY: snapshot npm-test docker-build version-test
+
+GORELEASER_IMAGE ?= goreleaser/goreleaser:v2.20.4
+NODE_IMAGE       ?= node:22
+
+snapshot: ## GoReleaser snapshot build into dist/
+	docker run --rm -v "$(CURDIR)":/src $(CACHES) -w /src --entrypoint goreleaser $(GORELEASER_IMAGE) release --snapshot --clean
+
+npm-test: ## npm packaging tests (build script and launcher shim)
+	docker run --rm -v "$(CURDIR)":/src -w /src $(NODE_IMAGE) node --test "npm/test/*.test.mjs"
+
+docker-build: ## build the runtime image as mirasec:dev
+	docker build -t mirasec:dev .
+
+version-test: ## bump/verify scripts agree
+	docker run --rm -v "$(CURDIR)":/src -w /src $(NODE_IMAGE) ./scripts/test-versioning.sh

@@ -1,0 +1,8 @@
+.git
+dist/
+npm-dist/
+node_modules/
+.superpowers/
+.env*
+data/
+*.db

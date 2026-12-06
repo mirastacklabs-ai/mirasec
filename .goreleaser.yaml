@@ -1,0 +1,44 @@
+version: 2
+project_name: mirasec
+
+before:
+  hooks:
+    - go mod download
+
+builds:
+  - id: mirasec
+    main: ./cmd/mirasec
+    binary: mirasec
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X main.version={{.Version}} -X main.commit={{.Commit}} -X main.date={{.Date}}
+
+archives:
+  - id: mirasec
+    ids: [mirasec]
+    formats: [tar.gz]
+    name_template: "mirasec_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE*
+      - README*
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+changelog:
+  use: github
+  sort: asc
+
+release:
+  prerelease: auto
+  github:
+    owner: mirastacklabs-ai
+    name: mirasec
