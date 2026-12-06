@@ -164,6 +164,8 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		}
 	}
 	var tmp string
+	// clonedBranch is the branch actually scanned (the remote default when none was requested).
+	clonedBranch := ""
 	if localPath != "" {
 		fi, err := os.Stat(localPath)
 		if err != nil {
@@ -182,9 +184,12 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		}
 		defer func() { _ = os.RemoveAll(tmp) }()
 		gs := gitpkg.New()
-		if err := gs.Clone(ctx, repoURL, nil, tmp); err != nil {
+		wantBranch, _ := input["branch"].(string)
+		res, err := gs.Clone(ctx, repoURL, nil, tmp, gitpkg.CloneOptions{Branch: wantBranch})
+		if err != nil {
 			return "", err
 		}
+		clonedBranch = res.Branch
 		logging.Logger.Infow("processing repo", "repo", repoURL, "workdir", tmp)
 	}
 	// Artifacts (the file->language map) never go into the scanned root.
@@ -554,6 +559,9 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 			if env.Metadata == nil {
 				env.Metadata = map[string]any{}
 			}
+			if clonedBranch != "" {
+				env.Metadata["branch"] = clonedBranch
+			}
 			if len(qr) > 0 {
 				env.Metadata["quantumReadiness"] = qr
 			}
@@ -576,6 +584,9 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 					meta := map[string]any{"quantumReadiness": qr, "walkStats": cd.WalkStats}
 					if repoURL != "" {
 						meta["gitUrl"] = repoURL
+					}
+					if clonedBranch != "" {
+						meta["branch"] = clonedBranch
 					}
 					_ = c.store.UpdateScanMetadata(ctx, scanID, meta)
 					// CBOM envelope metadata already includes gitUrl when repoURL was available

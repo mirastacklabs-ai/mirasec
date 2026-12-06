@@ -195,9 +195,7 @@ func (pm *ProcessManager) RequestScan(ctx context.Context, req ScanRequest) (uui
 	if strings.TrimSpace(req.ProjectIdentifier) == "" {
 		return uuid.Nil, uuid.Nil, fmt.Errorf("projectIdentifier is required")
 	}
-	if hasURL && req.Branch == "" {
-		req.Branch = "main"
-	}
+	// An empty branch means the remote default branch; the engine records the real name.
 	// Each submission gets a fresh time-ordered UUIDv7 scan ID.
 	ts := time.Now().UTC()
 	logging.Logger.Debugw("requesting source scan", "gitUrl", req.GitURL, "projectIdentifier", req.ProjectIdentifier, "requestedBy", req.RequestedBy, "branch", req.Branch, "revision", req.Revision)

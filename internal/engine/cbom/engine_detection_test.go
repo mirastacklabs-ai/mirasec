@@ -8,6 +8,7 @@ import (
 	"time"
 
 	gg "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	uuid "github.com/gofrs/uuid/v5"
 	"github.com/mirastacklabs-ai/mirasec/internal/scanner"
@@ -259,3 +260,61 @@ func TestProcessRepo_PersistsDetectionsAndHandlesErrors(t *testing.T) {
 type simpleErr struct{ s string }
 
 func (e *simpleErr) Error() string { return e.s }
+
+// A09: the requested branch is the one scanned, and the CBOM records the branch
+// that was actually cloned (the real default when none was requested).
+func TestProcessRepo_ScansRequestedBranchAndRecordsIt(t *testing.T) {
+	repoPath := filepath.Join(t.TempDir(), "repo")
+	r, err := gg.PlainInit(repoPath, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _ := r.Worktree()
+	sig := &object.Signature{Name: "t", Email: "t@example.com", When: time.Now()}
+	commit := func(name, content string) {
+		if err := os.WriteFile(filepath.Join(repoPath, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Add(name); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Commit("add "+name, &gg.CommitOptions{Author: sig}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit("base.txt", "nothing")
+	head, _ := r.Head()
+	defaultBranch := head.Name().Short()
+	if err := w.Checkout(&gg.CheckoutOptions{Branch: plumbing.NewBranchReferenceName("dev"), Create: true}); err != nil {
+		t.Fatal(err)
+	}
+	commit("secret.txt", "PASSWORD=devonly")
+	if err := w.Checkout(&gg.CheckoutOptions{Branch: plumbing.NewBranchReferenceName(defaultBranch)}); err != nil {
+		t.Fatal(err)
+	}
+
+	run := func(input map[string]any) *fakeStoreCapture {
+		fake := &fakeStoreCapture{listed: []store.Signature{{ID: "sig-pass", PatternsJSON: "PASSWORD=\\w+", Priority: 0.9}}}
+		eng := &CBOMEngine{scanner: scanner.NewManager(scanner.NewGoDetector(), scanner.NewPythonDetector()), store: fake}
+		input["repo"] = repoPath
+		input["scanId"] = "00000000-0000-0000-0000-000000000002"
+		if _, err := eng.ProcessScan(context.Background(), input); err != nil {
+			t.Fatal(err)
+		}
+		return fake
+	}
+	fake := run(map[string]any{"branch": "dev"})
+	if len(fake.stored) == 0 {
+		t.Fatal("requested branch dev was not scanned (no detection from dev-only file)")
+	}
+	if got := fake.cboms[0].Metadata["branch"]; got != "dev" {
+		t.Fatalf("recorded branch = %v, want dev", got)
+	}
+	fake = run(map[string]any{})
+	if len(fake.stored) != 0 {
+		t.Fatal("default branch must not contain the dev-only file")
+	}
+	if got := fake.cboms[0].Metadata["branch"]; got != defaultBranch {
+		t.Fatalf("recorded branch = %v, want %s", got, defaultBranch)
+	}
+}
