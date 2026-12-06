@@ -11,7 +11,8 @@ patterns:
   - {signatureId: go-rsa-pss-sign, type: regex, value: '\brsa\.(?:SignPSS|VerifyPSS)\s*\(', name: RSA-PSS, usage: signature, confidence: 0.95, evidence: {snippetLines: 2}}
   - {signatureId: go-rsa-oaep, type: regex, value: '\brsa\.(?:EncryptOAEP|DecryptOAEP)\s*\(', name: RSA-OAEP, usage: encryption, confidence: 0.95, evidence: {snippetLines: 2}}
   - {signatureId: go-rsa-pkcs1v15-enc, type: regex, value: '\brsa\.(?:EncryptPKCS1v15|DecryptPKCS1v15(?:SessionKey)?)\s*\(', name: RSA, usage: encryption, confidence: 0.95, evidence: {snippetLines: 2}}
-  - {signatureId: go-rsa-literal, type: regex, value: '&?\brsa\.(?:PublicKey|PrivateKey)\s*\{', name: RSA, confidence: 0.85, evidence: {snippetLines: 2}}
+  - {signatureId: go-rsa-literal, type: regex, value: '(?:&|=[ \t]*|\breturn[ \t]+|:[ \t]*|[(,][ \t]*)rsa\.(?:PublicKey|PrivateKey)\{', name: RSA, confidence: 0.85, evidence: {snippetLines: 2}}
+  - {signatureId: go-ed25519-convert, type: regex, value: '\bed25519\.PublicKey\(', name: Ed25519, usage: signature, confidence: 0.8, evidence: {snippetLines: 2}}
   # --- ecdsa, ecdh, elliptic, ed25519, dsa ---
   - {signatureId: go-ecdsa-call, type: regex, value: '\becdsa\.(?:GenerateKey|Sign|SignASN1|Verify|VerifyASN1|ParseRawPrivateKey|ParseUncompressedPublicKey)\s*\(', name: ECDSA, usage: signature, confidence: 0.95, evidence: {snippetLines: 2}}
   - {signatureId: go-ecdh-curve, type: regex, value: '\becdh\.(?:P256|P384|P521|X25519)\s*\(\)', name: ECDH, usage: key_exchange, confidence: 0.95, evidence: {snippetLines: 2}}

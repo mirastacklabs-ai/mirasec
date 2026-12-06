@@ -29,3 +29,15 @@ type holder struct {
 func newConfig() *tls.Config {
 	return nil
 }
+
+func publicKeys() *rsa.PublicKey {
+	return nil
+}
+
+var many = []*rsa.PublicKey{}
+var cfgs = []*tls.Config{}
+var byName = map[string]*tls.Config{}
+
+func empty(c tls.Config) bool {
+	return c == tls.Config{}
+}

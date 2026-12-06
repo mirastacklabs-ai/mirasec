@@ -1,6 +1,7 @@
 package keys
 
 import (
+	"crypto/dsa"
 	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -17,6 +18,10 @@ func Generate(curve elliptic.Curve) {
 	_ = elliptic.P384()                          // mirasec:expect EC
 	_, _ = ecdh.X25519().GenerateKey(rand.Reader) // mirasec:expect ECDH
 	_, _, _ = ed25519.GenerateKey(rand.Reader)   // mirasec:expect Ed25519
+	// rsa.GenerateKey(rand.Reader, 2048) is only mentioned in this comment
+	_ = &rsa.PublicKey{N: nil, E: 65537} // mirasec:expect RSA
+	_ = dsa.GenerateKey // not a call: unmarked
+	_ = dsa.Sign(nil, nil, nil, nil) // mirasec:expect DSA
 }
 
 func Sign(k *rsa.PrivateKey, pub *rsa.PublicKey, h, d, sig []byte) {
