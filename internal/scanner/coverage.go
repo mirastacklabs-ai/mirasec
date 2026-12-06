@@ -39,8 +39,14 @@ type Coverage struct {
 	Languages []LanguageCoverage `json:"languages"`         // source languages only, sorted by name
 }
 
-// Incomplete reports whether the coverage is incomplete.
-func (c Coverage) Incomplete() bool { return c.Overall == CoverageIncomplete }
+// Incomplete reports whether the coverage is anything but complete: an
+// unknown or empty value never counts as a clean bill of health.
+func (c Coverage) Incomplete() bool { return c.Overall != CoverageComplete }
+
+// NotRecorded is the coverage of a source scan that stored none.
+func NotRecorded() Coverage {
+	return Coverage{Overall: CoverageIncomplete, Reasons: []string{"coverage not recorded"}, Languages: []LanguageCoverage{}}
+}
 
 // nonSourceLanguages are data and markup languages: they never need rules.
 // Shell scripts are a roadmap item (ruling R11).

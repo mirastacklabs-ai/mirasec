@@ -99,6 +99,10 @@ func seedSignatures(ctx context.Context, st SignatureStore, fsys fs.FS, baseDir 
 			return created, updated, fmt.Errorf("failed to read %s: %w", f, rerr)
 		}
 		var doc map[string]any
+		var rawVer struct {
+			Version yaml.Node `yaml:"version"`
+		}
+		_ = yaml.Unmarshal(b, &rawVer) // best effort: the real parse below reports errors
 		if err := yaml.Unmarshal(b, &doc); err != nil {
 			// Don't fail startup on a single malformed signature file. Log and skip.
 			logging.Logger.Errorw("invalid yaml; skipping file", "file", f, "error", err)
@@ -212,6 +216,7 @@ func seedSignatures(ctx context.Context, st SignatureStore, fsys fs.FS, baseDir 
 		sig := store.Signature{
 			ID:           idVal,
 			Language:     langVal,
+			Version:      versionString(rawVer.Version, doc["version"]),
 			Description:  toString(doc["description"]),
 			Tags:         toStringSlice(doc["tags"]),
 			Priority:     toFloat(doc["priority"]),
@@ -234,7 +239,7 @@ func seedSignatures(ctx context.Context, st SignatureStore, fsys fs.FS, baseDir 
 			sig.ID = existing.ID
 			existingMetaB, _ := json.Marshal(existing.Metadata)
 			newMetaB, _ := json.Marshal(sig.Metadata)
-			if existing.RuleJSON == sig.RuleJSON && existing.PatternsJSON == sig.PatternsJSON && strings.Join(existing.Tags, ",") == strings.Join(sig.Tags, ",") && existing.Priority == sig.Priority && string(existingMetaB) == string(newMetaB) && existing.Description == sig.Description {
+			if existing.Version == sig.Version && existing.RuleJSON == sig.RuleJSON && existing.PatternsJSON == sig.PatternsJSON && strings.Join(existing.Tags, ",") == strings.Join(sig.Tags, ",") && existing.Priority == sig.Priority && string(existingMetaB) == string(newMetaB) && existing.Description == sig.Description {
 				// no change -> skip
 				logging.Logger.Infow("signatures: skip unchanged", "id", idVal, "file", f)
 				continue
@@ -278,7 +283,7 @@ func seedSignatures(ctx context.Context, st SignatureStore, fsys fs.FS, baseDir 
 					sig.ID = existing2.ID
 					existingMetaB, _ := json.Marshal(existing2.Metadata)
 					newMetaB, _ := json.Marshal(sig.Metadata)
-					if existing2.RuleJSON == sig.RuleJSON && existing2.PatternsJSON == sig.PatternsJSON && strings.Join(existing2.Tags, ",") == strings.Join(sig.Tags, ",") && existing2.Priority == sig.Priority && string(existingMetaB) == string(newMetaB) && existing2.Description == sig.Description {
+					if existing2.Version == sig.Version && existing2.RuleJSON == sig.RuleJSON && existing2.PatternsJSON == sig.PatternsJSON && strings.Join(existing2.Tags, ",") == strings.Join(sig.Tags, ",") && existing2.Priority == sig.Priority && string(existingMetaB) == string(newMetaB) && existing2.Description == sig.Description {
 						logging.Logger.Infow("signatures: skip unchanged (create conflict)", "id", idVal, "file", f)
 						continue
 					}
@@ -298,6 +303,15 @@ func seedSignatures(ctx context.Context, st SignatureStore, fsys fs.FS, baseDir 
 		}
 	}
 	return created, updated, nil
+}
+
+// versionString is the version as written in the file ("1.10" stays "1.10");
+// the parsed value is the fallback.
+func versionString(raw yaml.Node, parsed any) string {
+	if raw.Kind == yaml.ScalarNode && strings.TrimSpace(raw.Value) != "" {
+		return strings.TrimSpace(raw.Value)
+	}
+	return strings.TrimSpace(toString(parsed))
 }
 
 func toString(v any) string {

@@ -3,6 +3,7 @@ package cbom_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -235,4 +236,42 @@ func writeTemp(t *testing.T, b []byte) string {
 		t.Fatal(err)
 	}
 	return f
+}
+
+// failFindingStore loses every quantum finding it is asked to persist.
+type failFindingStore struct{ store.Store }
+
+func (failFindingStore) CreateQuantumFinding(context.Context, models.QuantumFinding) error {
+	return errors.New("disk full")
+}
+
+func TestCBOM_FindingPersistFailureMakesCoverageIncomplete(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nfunc f() { MyRSAHelper() }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base := newStore(t, false)
+	if err := base.CreateSignature(context.Background(), store.Signature{ID: "go-pk-test", Language: "go", Version: "0.1.2", Tags: []string{"public-key"},
+		PatternsJSON: `[{"signatureId":"go-pk-test","type":"regex","value":"MyRSAHelper","name":"RSA"}]`}); err != nil {
+		t.Fatal(err)
+	}
+	scanID := uuid.NewV5(uuid.NamespaceDNS, "persist-fail")
+	if err := base.CreateScanJob(context.Background(), models.ScanJob{ID: scanID, ProjectIdentifier: "p", Status: models.ScanStatusPending, CreatedAt: time.Now().UTC(), Metadata: map[string]any{}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cbom.New(failFindingStore{base}, nil, "").ProcessScan(context.Background(), map[string]any{"path": dir, "scanId": scanID.String(), "projectIdentifier": "p"}); err != nil {
+		t.Fatal(err)
+	}
+	job, err := base.GetScanJob(context.Background(), scanID)
+	if err != nil || job == nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(job.Metadata["coverage"])
+	var cov struct {
+		Overall string
+		Reasons []string
+	}
+	if err := json.Unmarshal(b, &cov); err != nil || cov.Overall != "incomplete" || len(cov.Reasons) != 1 || cov.Reasons[0] != "1 write failed to persist" {
+		t.Fatalf("coverage = %s", b)
+	}
 }

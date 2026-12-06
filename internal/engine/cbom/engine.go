@@ -260,6 +260,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 			}
 		}
 	}
+	persistFailures := 0
 	for _, det := range dets {
 		if c.store != nil {
 			// set scan id and persist
@@ -274,6 +275,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 					file = det.Evidence[0].File
 					snippet = det.Evidence[0].Snippet
 				}
+				persistFailures++
 				logging.Logger.Errorw("failed to persist detection", "signature", det.ComponentName, "file", file, "snippet", snippet, "error", err)
 			}
 		}
@@ -293,14 +295,21 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		if c.store != nil {
 			for _, a := range assets {
 				if err := c.store.CreateCryptoAsset(ctx, a); err != nil {
+					persistFailures++
 					logging.Logger.Errorw("failed to persist crypto asset", "name", a.Name, "error", err)
 				}
 			}
 			for _, f := range findings {
 				if err := c.store.CreateQuantumFinding(ctx, f); err != nil {
+					persistFailures++
 					logging.Logger.Errorw("failed to persist quantum finding", "assetId", f.AssetID, "error", err)
 				}
 			}
+		}
+		// lost records could hide findings: never report such a scan as clean
+		if persistFailures > 0 {
+			coverage.Overall = scanner.CoverageIncomplete
+			coverage.Reasons = append(append([]string(nil), coverage.Reasons...), persistFailureReason(persistFailures))
 		}
 		// convert assets to generic maps for inclusion in BOM metadata
 		for _, a := range assets {
@@ -475,7 +484,10 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 					if clonedBranch != "" {
 						meta["branch"] = clonedBranch
 					}
-					_ = c.store.UpdateScanMetadata(ctx, scanID, meta)
+					// without it the summary finds no coverage and reports the scan incomplete
+					if err := c.store.UpdateScanMetadata(ctx, scanID, meta); err != nil {
+						logging.Logger.Errorw("failed to store scan metadata; coverage will read as not recorded", "scanId", scanID, "error", err)
+					}
 					// CBOM envelope metadata already includes gitUrl when repoURL was available
 				}
 			}
@@ -867,3 +879,12 @@ func extractKeyExchangeFromCipher(cipher string) string {
 }
 
 // computeQuantumReadiness was removed; logic consolidated into ProcessScan and related helpers.
+
+// persistFailureReason words the coverage reason for n lost writes (detections,
+// assets and findings).
+func persistFailureReason(n int) string {
+	if n == 1 {
+		return "1 write failed to persist"
+	}
+	return fmt.Sprintf("%d writes failed to persist", n)
+}
