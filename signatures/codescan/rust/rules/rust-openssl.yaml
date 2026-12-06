@@ -23,9 +23,16 @@ patterns:
       snippetLines: 2
     confidence: 0.95
 
+  # One rule per EcGroup::from_curve_name( call, so every call yields exactly
+  # one finding. The curve capture is optional: a known curve constant
+  # (Nid::SECP384R1, openssl::nid::Nid::X9_62_PRIME256V1) names the finding;
+  # any other argument (a variable, Self::NID, *nid, a call, an index, a match
+  # or if expression, Nid::from_raw, an unknown Nid) leaves the group unmatched
+  # and the finding falls back to the generic EC name. No second pattern, so no
+  # complement regex to keep in step and no way to report a call twice.
   - signatureId: openssl-ecgroup
     type: regex
-    value: '\bEcGroup::from_curve_name\s*\('
+    value: '\bEcGroup::from_curve_name\s*\(\s*(?:(?:[a-z_]\w*::)*Nid::((?:X9_62_PRIME|X25519|X448|SECP|SECT|BRAINPOOL)\w*))?'
     name: EC
     scope: file
     evidence:

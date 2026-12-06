@@ -2,6 +2,7 @@
 # Explicitly ignore internal developer-only deploy samples
 dev/deploy/
 vendor/
+!testdata/fixtures/**/vendor/
 
 # Compiled binaries
 mirasec-cbom-engine

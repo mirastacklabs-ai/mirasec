@@ -10,3 +10,7 @@ export const split = {
   name: // mirasec:expect RSA-OAEP
     'RSA-OAEP',
 };
+
+// type-only declarations naming key types are not sites
+export type KeyType = 'RSA' | 'EC' | 'ed25519';
+export interface KeyOptions { asymmetricKeyType: 'rsa' | 'ec' }

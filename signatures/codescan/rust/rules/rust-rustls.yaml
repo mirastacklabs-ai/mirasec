@@ -3,7 +3,7 @@ version: "0.1.2"
 language: rust
 description: "rustls provider and configuration APIs: signature scheme references, key-exchange group definitions and lists (hybrid ML-KEM groups are PQC-ready), private-key loads and TLS contexts."
 tags: [crypto,rust,public-key]
-prefilter: ["SignatureScheme", "KX_GROUPS", "kx_groups", "pub static", "pub const FFDHE", "SigningKey", "Signer::try_from", "ClientConfig", "ServerConfig", "any_"]
+prefilter: ["SignatureScheme", "KX_GROUPS", "kx_groups", "pub static", "pub const FFDHE", "SigningKey", "Signer::try_from", "ClientConfig", "ServerConfig", "any_", "webpki::"]
 patterns:
   - signatureId: rustls-signature-scheme
     type: regex
@@ -59,19 +59,61 @@ patterns:
       snippetLines: 2
     confidence: 0.9
 
+  # A DEFAULT_KX_GROUPS / ALL_KX_GROUPS definition is a groups site. The type may
+  # be an array with a length ([&dyn SupportedKxGroup; 3]); the initializer may be
+  # a slice (&[...]), an array ([...]) or another list's name. The capture starts
+  # at "=": the engine reads it as a definition, never as a reference to a list.
   - signatureId: rustls-kx-groups-static
     type: regex
-    value: '\b(?:DEFAULT|ALL)_KX_GROUPS\s*:[^=;]*=\s*(&\[[^\]]*\]|\w+)'
+    value: '\b(?:DEFAULT|ALL)_KX_GROUPS\s*:(?:[^=;\[]|\[[^\]]*\])*(=\s*(?:&?\s*\[[^\]]*\]|&?\s*[\w:]+))'
     role: tls-groups
     scope: file
     evidence:
       snippetLines: 2
     confidence: 0.9
 
+  # kx_groups: <value> in a struct literal. A bare value starts with a lowercase
+  # path or expression, a SCREAMING_CASE constant, Type:: or &; a CamelCase type
+  # name, a generic (<) or a lifetime (&'static) is a field declaration, not a
+  # value. A reference to an in-repo DEFAULT_KX_GROUPS / ALL_KX_GROUPS is dropped
+  # by the engine (its definition is the site); one through another crate stays.
   - signatureId: rustls-kx-groups-field
     type: regex
-    value: '\bkx_groups\s*:\s*(?:Cow::\w+\(\s*)?(vec!\[[^\]]*\]|&?\[[^\]]*\])'
+    value: '\bkx_groups\s*:\s*(?:Cow::\w+\(\s*)?(vec!\[[^\]]*\]|&?\[[^\]]*\]|&?\s*(?:[a-z_]|[A-Z][A-Z0-9_]*\b|[A-Z]\w*::)[^,{}\n;<]*[,}\n;])'
     role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  # Shorthand field init (CryptoProvider { kx_groups, ..base }): the value is a
+  # local variable, so the site is TLS-KEX-CONFIGURABLE. A destructuring pattern
+  # (let/match/if let ... { kx_groups, .. } = / =>) is not a site: the closing
+  # brace must not be followed by =, : or |. A call argument (f(a, kx_groups))
+  # is not either: the rest up to the brace may not hold an unbalanced paren.
+  - signatureId: rustls-kx-groups-shorthand
+    type: regex
+    value: '(?:(?m:^)[ \t]*|[{,][ \t]*)\b(kx_groups)[ \t]*(?://[^\n]*)?\s*(?:,(?:[^{}()]|\([^()]*\)|\{[^{}]*\})*)?\}\s*[^=:|\s]'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  # Assignment to the field (provider.kx_groups = ...); == is a comparison.
+  - signatureId: rustls-kx-groups-assign
+    type: regex
+    value: '\.kx_groups\s*=\s*(?:Cow::\w+\(\s*)?(vec!\[[^\]]*\]|&?\[[^\]]*\]|[^=\s;][^;\n]*)'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: webpki-algorithm
+    type: regex
+    value: '(?:(?:[&(,=|:\[]|=>)[ \t]*|(?m:^)[ \t]*)(?:\w+::)*webpki::(?:ring|aws_lc_rs)::((?:RSA_|ECDSA_)\w+|ED25519)\b'
+    usage: signature
     scope: file
     evidence:
       snippetLines: 2
