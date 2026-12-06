@@ -17,6 +17,7 @@ import (
 	"github.com/mirastacklabs-ai/mirasec/internal/app"
 	"github.com/mirastacklabs-ai/mirasec/internal/profile"
 	"github.com/mirastacklabs-ai/mirasec/internal/scan"
+	"github.com/mirastacklabs-ai/mirasec/internal/scanner"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 )
 
@@ -40,7 +41,9 @@ flags (all scans):
   --data-dir DIR    database directory
   --config FILE     config file
 
-exit codes: 0 clean, 1 vulnerable findings, 2 usage error, failure or timeout`
+exit codes: 0 no vulnerable findings and coverage complete, 1 vulnerable findings (any scope),
+  2 usage error, failure or timeout, 3 no vulnerable findings but coverage incomplete
+  (a language in the scan has no public-key rules, or matches were dropped: not a clean result)`
 
 var scanUsage = fmt.Sprintf(scanUsageFmt, strings.Join(profile.IDs(), ", "))
 
@@ -211,8 +214,11 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	writeSummaryProfile(stderr, sum, prof)
-	if sum.Vulnerable > 0 {
+	switch {
+	case sum.Vulnerable > 0:
 		return 1
+	case sum.Result == scanner.ResultIncomplete:
+		return 3
 	}
 	return 0
 }
@@ -271,6 +277,13 @@ func writeSummaryProfile(w io.Writer, s *app.ScanSummary, prof *profile.Profile)
 		_, _ = fmt.Fprintf(w, "; %d matches dropped at the scan caps", s.DroppedMatches)
 	}
 	_, _ = fmt.Fprintln(w)
+	if s.Result != "" {
+		_, _ = fmt.Fprintf(w, "result: %s\n", s.Result)
+	}
+	if len(s.ByScope) > 0 {
+		_, _ = fmt.Fprintf(w, "by scope: main=%d test=%d vendored=%d\n", s.ByScope["main"], s.ByScope["test"], s.ByScope["vendored"])
+	}
+	writeCoverage(w, s.Coverage)
 	if prof != nil {
 		_, _ = fmt.Fprintf(w, "profile %s (%s): %s\n", prof.ID, prof.Instrument, prof.Scope)
 	}
@@ -286,6 +299,30 @@ func writeSummaryProfile(w io.Writer, s *app.ScanSummary, prof *profile.Profile)
 				line += "; no deadline in " + prof.ID
 			}
 		}
+		if f.Heuristic {
+			line += " (heuristic)"
+		}
 		_, _ = fmt.Fprintln(w, line)
+	}
+}
+
+// writeCoverage prints the coverage block: overall, one line per source
+// language, then the reasons.
+func writeCoverage(w io.Writer, c *scanner.Coverage) {
+	if c == nil {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "coverage: %s\n", c.Overall)
+	for _, l := range c.Languages {
+		line := fmt.Sprintf("  %s  %d files  public-key rules: ", l.Language, l.Files)
+		if l.PublicKeyRules {
+			line += "yes  packs: " + strings.Join(l.RulePacks, ",")
+		} else {
+			line += "no"
+		}
+		_, _ = fmt.Fprintln(w, line)
+	}
+	for _, r := range c.Reasons {
+		_, _ = fmt.Fprintf(w, "  - %s\n", r)
 	}
 }

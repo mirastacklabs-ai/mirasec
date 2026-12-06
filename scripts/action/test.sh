@@ -52,6 +52,9 @@ mk() { # priority... -> sarif file
 gate() { "$here/gate.sh" "$@" 2>/dev/null; }
 s13="$(mk P1 P3)"; s3="$(mk P3)"; slow="$(mk p1)"
 gate 0 P0 "$s13" || fail "exit 0 must pass"
+gate 3 P0 "$s13" || fail "exit 3 must pass (treated like 0)"
+gate 3 P0 "$tmp/none.sarif" || fail "exit 3 must not read the SARIF"
+"$here/gate.sh" 3 P1 "$s13" 2>&1 >/dev/null | grep -q "^::warning::coverage incomplete" || fail "exit 3 must print ::warning::coverage incomplete"
 gate 2 none "$s13" && fail "exit 2 must fail even with none"
 gate 1 none "$s13" || fail "none must pass on exit 1"
 gate 1 P0 "$s13" || fail "P1 finding must not trip P0"
