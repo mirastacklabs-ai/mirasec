@@ -34,7 +34,7 @@ fmt:
 
 .PHONY: fmt-check
 fmt-check: ## fail if any Go file is not gofmt-clean
-	@out=$$($(DOCKER) $(GO_IMAGE) gofmt -l cmd internal pkg); \
+	@out=$$($(DOCKER) $(GO_IMAGE) gofmt -l cmd internal pkg tools); \
 	  if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi; echo "gofmt: clean"
 
 secrets:
