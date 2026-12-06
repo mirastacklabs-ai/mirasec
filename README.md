@@ -1,10 +1,24 @@
 # mirasec
 
-Find the cryptography in your code and TLS endpoints that a quantum computer breaks, and get a CycloneDX 1.6 CBOM, from inside any MCP-capable AI tool or your CI.
+Find the quantum-vulnerable cryptography in your code and TLS endpoints, and get a CycloneDX 1.6 CBOM, from inside any MCP-capable AI tool or your CI.
 
 ## Why mirasec
 
-mirasec is an open-source scanner that inventories cryptography and reports which parts a quantum computer would break.
+Governments now set dates for moving off quantum-vulnerable public-key cryptography. You can't plan that move without an inventory of what you use.
+
+- **US Executive Order 14412** (signed 2026-06-22) requires federal high value assets and high impact systems to use post-quantum cryptography (PQC) for key establishment by 2030-12-31 and for digital signatures by 2031-12-31. It also tells CISA to publish minimum elements for a cryptographic bill of materials (CBOM) within 270 days. mirasec's output is a CBOM. That guidance isn't published yet, and mirasec makes no claim to meet it.
+- **NIST IR 8547**: NIST will deprecate quantum-vulnerable public-key cryptography after 2030 and disallow its use under NIST standards after 2035.
+- Other governments, including the UK NCSC, the EU and Canada, set similar timelines. See [docs/deadlines.md](docs/deadlines.md).
+- See also the [NSA's December 2026 advisory](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/).
+
+Industry says the same. In its [joint statement on transition to post-quantum cryptography](https://www.anthropic.com/news/joint-statement-post-quantum-cryptography) (December 2, 2026), Amazon, Anthropic, Apple, Cloudflare, Google, Meta, Microsoft, OpenAI, and Oracle wrote: "We strongly support the guidance issued by the U.S. government urging organizations to move to the algorithms in the National Institute of Standards and Technology (NIST) Post-Quantum Cryptography (PQC) standards and to accelerate the migration as soon as possible." No endorsement or affiliation implied.
+
+mirasec is an open-source scanner for that first step. It inventories cryptography and reports which parts are at risk from a future cryptographically relevant quantum computer.
+
+- Works with any MCP client and any model.
+- One binary, local SQLite. Nothing leaves your machine.
+- Output is a CycloneDX 1.6 CBOM, schema-validated. SARIF and a GitHub Action are for CI. Deadline profiles are selected with `--profile`.
+- Signed releases.
 
 ## What it finds
 
