@@ -24,6 +24,13 @@ var classicalGroupTokens = map[string]bool{
 	"BRAINPOOLP256R1": true, "BRAINPOOLP384R1": true, "BRAINPOOLP512R1": true,
 }
 
+// otherCurveToken matches, in a quoted list, a classical named group outside
+// classicalGroupTokens (secp192r1, secp224k1, sect283k1, curve25519,
+// prime192v1, brainpoolP320r1, P-192, ffdhe1024): a literal naming only such
+// groups is a classical list, not "no group list". CURVE needs a digit so a
+// word like "curves" is not a group.
+var otherCurveToken = regexp.MustCompile(`^(?:SECP\d+\w*|SECT\d+\w*|PRIME\d+V\d|BRAINPOOL\w+|CURVE\w*\d\w*|P\d{3}|FFDHE\d+)$`)
+
 // hybridGroupConstant matches a normalized hybrid or pure ML-KEM group constant
 // in prefix form (X25519MLKEM768, SECP384R1MLKEM1024, P521KYBER1024, MLKEM768,
 // X25519KYBER768DRAFT00) or NSS suffix form (MLKEM768X25519). In an unquoted
@@ -38,8 +45,9 @@ var hybridGroupConstant = regexp.MustCompile(`^(?:(?:X25519|X448|SECP\d+R1|P\d+|
 // rule, so the reference is not a second site. A path through another crate
 // (rustls::crypto::aws_lc_rs::DEFAULT_KX_GROUPS, provider::DEFAULT_KX_GROUPS) is
 // not matched: nothing in the repo reports that list, so the reference stays a
-// TLS-KEX-CONFIGURABLE site.
-var delegatedGroups = regexp.MustCompile(`^&?\s*(?:Cow::Borrowed\(\s*&?\s*)?(?:(?:crate|self|super)::(?:\w+::)*)?(?:DEFAULT|ALL)_KX_GROUPS\s*\)?(?:\.(?:to_vec|to_owned|into|clone)\(\))*$`)
+// TLS-KEX-CONFIGURABLE site. A bare name use-imported from another crate is
+// not in-repo either (classifyTLSGroupsIn). Group 1 = the path, 2 = the name.
+var delegatedGroups = regexp.MustCompile(`^&?\s*(?:Cow::Borrowed\(\s*&?\s*)?((?:crate|self|super)::(?:\w+::)*)?((?:DEFAULT|ALL)_KX_GROUPS)\s*\)?(?:\.(?:to_vec|to_owned|into|clone)\(\))*$`)
 
 // notGroupExprs are single-word captures that are placeholders or type names
 // (a struct field declaration, a pattern), not group expressions.
@@ -81,13 +89,25 @@ func tlsGroupTokens(expr string) []string {
 // expression starting with "=" is a list definition's initializer (the
 // definition rule captures from "="): it is a site and never a reference.
 func classifyTLSGroups(expr string, quoted bool) (name string, tokens []string) {
+	return classifyTLSGroupsIn(expr, quoted, nil)
+}
+
+// classifyTLSGroupsIn is classifyTLSGroups with the file's context: imported
+// holds the list names (DEFAULT_KX_GROUPS, ALL_KX_GROUPS) the file use-imports
+// from another crate (rustExternalKxImports). A bare reference to such a name
+// is not in-repo, so it stays a site.
+func classifyTLSGroupsIn(expr string, quoted bool, imported map[string]bool) (name string, tokens []string) {
 	expr = cleanGroupExpr(expr, quoted)
 	if !quoted {
 		body := strings.TrimSpace(expr)
 		if !strings.HasPrefix(body, "=") {
 			// a field rule captures its closing delimiter; whitespace was collapsed
 			body = strings.TrimSpace(strings.TrimRight(body, ",};"))
-			if notGroupExprs[body] || delegatedGroups.MatchString(body) {
+			if notGroupExprs[body] {
+				return "", nil
+			}
+			// a bare name imported from another crate is not in-repo
+			if m := delegatedGroups.FindStringSubmatch(body); m != nil && (m[1] != "" || !imported[m[2]]) {
 				return "", nil
 			}
 		}
@@ -104,7 +124,7 @@ func classifyTLSGroups(expr string, quoted bool) (name string, tokens []string) 
 			} else {
 				opaque = true
 			}
-		case classicalGroupTokens[t]:
+		case classicalGroupTokens[t], quoted && otherCurveToken.MatchString(t):
 			classical = true
 		}
 	}
@@ -144,14 +164,18 @@ func cleanGroupExpr(s string, quoted bool) string {
 			}
 			j := i + 1
 			for j < len(s) && s[j] != c {
-				if s[j] == '\\' && j+1 < len(s) {
-					if s[j+1] != '\n' && s[j+1] != '\r' {
-						if !quoted {
-							b.WriteByte('\\')
-						}
-						b.WriteByte(s[j+1])
+				// an escape (\n, \t, \", \x..) separates names; a backslash before
+				// a newline continues the literal; a Go raw string has no escapes
+				if s[j] == '\\' && c != '`' && j+1 < len(s) {
+					switch {
+					case s[j+1] == '\n':
+						j += 2
+					case s[j+1] == '\r' && j+2 < len(s) && s[j+2] == '\n':
+						j += 3
+					default:
+						b.WriteByte(' ')
+						j += 2
 					}
-					j += 2
 					continue
 				}
 				b.WriteByte(s[j])
@@ -197,10 +221,53 @@ func sep(b *strings.Builder, quoted bool) {
 	}
 }
 
+var (
+	rustUseStmt = regexp.MustCompile(`(?m)^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?use[ \t]+([^;]+);`)
+	rustModDecl = regexp.MustCompile(`(?m)^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?mod[ \t]+(\w+)`)
+	rustKxName  = regexp.MustCompile(`\b(?:DEFAULT|ALL)_KX_GROUPS\b`)
+)
+
+// rustExternalKxImports returns the kx list names (DEFAULT_KX_GROUPS,
+// ALL_KX_GROUPS) a Rust file use-imports from another crate. A use path is
+// in-repo when it starts with crate, self or super, or with a module the file
+// declares (mod kx; use kx::DEFAULT_KX_GROUPS). A glob import (*) from another
+// crate may bring either name in, so it counts for both.
+func rustExternalKxImports(content string) map[string]bool {
+	out := map[string]bool{}
+	if !strings.Contains(content, "use") {
+		return out
+	}
+	local := map[string]bool{"crate": true, "self": true, "super": true}
+	for _, m := range rustModDecl.FindAllStringSubmatch(content, -1) {
+		local[m[1]] = true
+	}
+	for _, m := range rustUseStmt.FindAllStringSubmatch(content, -1) {
+		path := strings.TrimPrefix(strings.TrimSpace(m[1]), "::")
+		root := path
+		if i := strings.IndexAny(root, ":{ \t\n"); i >= 0 {
+			root = root[:i]
+		}
+		if local[root] {
+			continue
+		}
+		for _, n := range rustKxName.FindAllString(path, -1) {
+			out[n] = true
+		}
+		if strings.Contains(path, "*") {
+			out["DEFAULT_KX_GROUPS"], out["ALL_KX_GROUPS"] = true, true
+		}
+	}
+	return out
+}
+
 // applyTLSRoles is the per-file TLS post-pass: tls-groups matches become one of
 // the three group kinds (or are dropped), and tls-context matches become
 // TLS-KEX-LIBRARY-DEFAULT only when no groups match of the file survived.
-func applyTLSRoles(dets []orderedDetection) []orderedDetection {
+func applyTLSRoles(dets []orderedDetection, lang, content string) []orderedDetection {
+	var imported map[string]bool
+	if lang == "rust" && strings.Contains(content, "_KX_GROUPS") {
+		imported = rustExternalKxImports(content)
+	}
 	out := dets[:0:0]
 	var contexts []orderedDetection
 	groupsSurvived := false
@@ -210,7 +277,7 @@ func applyTLSRoles(dets []orderedDetection) []orderedDetection {
 		case "tls-groups":
 			quoted, _ := od.det.Metadata["tlsQuoted"].(bool)
 			delete(od.det.Metadata, "tlsQuoted")
-			name, tokens := classifyTLSGroups(od.det.ComponentName, quoted)
+			name, tokens := classifyTLSGroupsIn(od.det.ComponentName, quoted, imported)
 			if name == "" {
 				continue
 			}

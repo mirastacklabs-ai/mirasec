@@ -64,6 +64,21 @@ func TestClassifyTLSGroups(t *testing.T) {
 		{`"X25519MLKEM768:" /* hybrid first */ "X25519"`, true, "TLS-KEX-HYBRID-MLKEM", []string{"X25519MLKEM768", "X25519"}},
 		{"\"X25519:\" // kyber768 next year\n \"P-256\"", true, "TLS-KEX-CLASSICAL", []string{"X25519", "P256"}},
 		{"pick_groups(&base) // X25519MLKEM768 first\n", false, "TLS-KEX-CONFIGURABLE", []string{"PICKGROUPS", "BASE"}},
+		// escapes inside a literal separate names (N2); a Go raw string has none (N3)
+		{`"P-256\n"`, true, "TLS-KEX-CLASSICAL", []string{"P256"}},
+		{`"X25519\nP-256"`, true, "TLS-KEX-CLASSICAL", []string{"X25519", "P256"}},
+		{`"X25519\tP-256"`, true, "TLS-KEX-CLASSICAL", []string{"X25519", "P256"}},
+		// other named curves are classical in a quoted list (N6)
+		{`"secp192r1"`, true, "TLS-KEX-CLASSICAL", []string{"SECP192R1"}},
+		{`"secp224k1"`, true, "TLS-KEX-CLASSICAL", []string{"SECP224K1"}},
+		{`"sect283k1:sect571r1"`, true, "TLS-KEX-CLASSICAL", []string{"SECT283K1", "SECT571R1"}},
+		{`"curve25519"`, true, "TLS-KEX-CLASSICAL", []string{"CURVE25519"}},
+		{`"prime192v1"`, true, "TLS-KEX-CLASSICAL", []string{"PRIME192V1"}},
+		{`"brainpoolP320r1"`, true, "TLS-KEX-CLASSICAL", []string{"BRAINPOOLP320R1"}},
+		{`"P-192"`, true, "TLS-KEX-CLASSICAL", []string{"P192"}},
+		{`"ffdhe1024"`, true, "TLS-KEX-CLASSICAL", []string{"FFDHE1024"}},
+		{`"curves"`, true, "", nil},
+		{`"secp256r1mlkem768x"`, true, "TLS-KEX-HYBRID-MLKEM", []string{"SECP256R1MLKEM768X"}},
 		// smaller and non-NIST classical curves
 		{`"P-224"`, true, "TLS-KEX-CLASSICAL", []string{"P224"}},
 		{`"secp224r1:brainpoolP256r1"`, true, "TLS-KEX-CLASSICAL", []string{"SECP224R1", "BRAINPOOLP256R1"}},
@@ -77,6 +92,46 @@ func TestClassifyTLSGroups(t *testing.T) {
 		if name != c.name || !reflect.DeepEqual(tokens, c.tokens) {
 			t.Errorf("%s: got %q %v, want %q %v", c.expr, name, tokens, c.name, c.tokens)
 		}
+	}
+}
+
+func TestRustExternalKxImports(t *testing.T) {
+	cases := []struct {
+		src  string
+		want map[string]bool
+	}{
+		{"use rustls::crypto::ring::DEFAULT_KX_GROUPS;\n", map[string]bool{"DEFAULT_KX_GROUPS": true}},
+		{"use rustls_aws_lc_rs::{\n    ALL_KX_GROUPS as G,\n};\n", map[string]bool{"ALL_KX_GROUPS": true}},
+		{"pub use ::provider::*;\n", map[string]bool{"DEFAULT_KX_GROUPS": true, "ALL_KX_GROUPS": true}},
+		{"use crate::kx::DEFAULT_KX_GROUPS;\nuse super::ALL_KX_GROUPS;\nuse self::x::*;\n", map[string]bool{}},
+		{"pub(crate) mod kx;\npub use kx::{ALL_KX_GROUPS, DEFAULT_KX_GROUPS};\n", map[string]bool{}},
+		{"mod kx {\n}\nuse kx::DEFAULT_KX_GROUPS;\n", map[string]bool{}},
+		{"// use rustls::DEFAULT_KX_GROUPS;\nuse rustls::crypto::CryptoProvider;\n", map[string]bool{}},
+	}
+	for _, c := range cases {
+		got := rustExternalKxImports(c.src)
+		if len(got) != len(c.want) {
+			t.Errorf("%q: got %v, want %v", c.src, got, c.want)
+			continue
+		}
+		for k := range c.want {
+			if !got[k] {
+				t.Errorf("%q: got %v, want %v", c.src, got, c.want)
+			}
+		}
+	}
+}
+
+func TestClassifyTLSGroupsImportedList(t *testing.T) {
+	ext := map[string]bool{"DEFAULT_KX_GROUPS": true}
+	if name, _ := classifyTLSGroupsIn(`DEFAULT_KX_GROUPS.to_vec(),`, false, ext); name != "TLS-KEX-CONFIGURABLE" {
+		t.Errorf("imported DEFAULT_KX_GROUPS: got %q", name)
+	}
+	if name, _ := classifyTLSGroupsIn(`ALL_KX_GROUPS)`, false, ext); name != "" {
+		t.Errorf("in-repo ALL_KX_GROUPS: got %q", name)
+	}
+	if name, _ := classifyTLSGroupsIn(`crate::DEFAULT_KX_GROUPS)`, false, ext); name != "" {
+		t.Errorf("crate:: path is in-repo whatever the imports: got %q", name)
 	}
 }
 
@@ -96,6 +151,9 @@ func TestCleanGroupExpr(t *testing.T) {
 		{"\"X25519:\" + \"P-256\"", true, "X25519:P-256"},
 		{`'prime256v1'`, true, "prime256v1"},
 		{`X25519:P-256`, true, "X25519:P-256"}, // captured inside the quotes
+		{`"P-256\n"`, true, "P-256"},
+		{"`X25519\\nP-256`", true, `X25519\nP-256`}, // Go raw string: no escapes
+		{"\"a\\\"b\"", true, "a b"},
 	}
 	for _, c := range cases {
 		if got := cleanGroupExpr(c.in, c.quoted); got != c.want {

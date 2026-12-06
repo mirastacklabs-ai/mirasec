@@ -623,7 +623,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 					}
 				}
 			}
-			for _, od := range applyTLSRoles(fileBuf) {
+			for _, od := range applyTLSRoles(fileBuf, finalLang, content) {
 				add(od)
 			}
 		}
