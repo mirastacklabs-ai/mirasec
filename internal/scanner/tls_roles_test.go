@@ -1,6 +1,7 @@
 package scanner
 
 import (
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -178,8 +179,7 @@ func TestDetector_TLSRolesPerFileContext(t *testing.T) {
 	}
 	got := map[string][]string{}
 	for _, d := range detectDir(t, tlsSigs(), 2, files) {
-		f := d.Evidence[0].File
-		f = f[len(f)-len(filepathBase(f)):]
+		f := filepath.Base(d.Evidence[0].File)
 		got[f] = append(got[f], d.ComponentName)
 		if d.Metadata["assetType"] != "protocol" || d.Metadata["usage"] != "key_exchange" {
 			t.Errorf("%s: metadata %v", f, d.Metadata)
@@ -195,15 +195,6 @@ func TestDetector_TLSRolesPerFileContext(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v\nwant %v", got, want)
 	}
-}
-
-func filepathBase(p string) string {
-	for i := len(p) - 1; i >= 0; i-- {
-		if p[i] == '/' {
-			return p[i+1:]
-		}
-	}
-	return p
 }
 
 func TestDetector_TLSGroupsWithoutCaptureIsRejected(t *testing.T) {

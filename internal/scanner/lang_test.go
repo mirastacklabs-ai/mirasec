@@ -1,7 +1,7 @@
 package scanner
 
 import (
-	"strings"
+	"path/filepath"
 	"testing"
 
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
@@ -40,7 +40,7 @@ func TestDetector_LanguageCases(t *testing.T) {
 	byLang := func(lang string) map[string]string {
 		got := map[string]string{}
 		for _, d := range detectDir(t, []store.Signature{langSig("s", lang)}, 2, files) {
-			got[strings.TrimPrefix(d.Evidence[0].File[strings.Index(d.Evidence[0].File, "/a/")+3:], "")] = d.Language
+			got[filepath.Base(d.Evidence[0].File)] = d.Language
 		}
 		return got
 	}
