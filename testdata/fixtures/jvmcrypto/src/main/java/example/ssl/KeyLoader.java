@@ -9,5 +9,12 @@ public class KeyLoader {
         KeyFactory.getInstance("DSA"); // mirasec:expect DSA
         KeyFactory.getInstance("EC"); // mirasec:expect EC
         java.security.KeyPairGenerator.getInstance("DSA"); // mirasec:expect DSA
+        // KeyPairGenerator.getInstance("RSA");
+    }
+
+    /**
+     * Tokens are signed with "RS256" by default.
+     */
+    void documented() {
     }
 }

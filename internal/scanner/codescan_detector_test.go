@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -641,5 +642,35 @@ func TestDetector_SnippetIsValidUTF8(t *testing.T) {
 		if !utf8.ValidString(d.Evidence[0].Snippet) {
 			t.Fatalf("invalid UTF-8 snippet %q", d.Evidence[0].Snippet)
 		}
+	}
+}
+
+func TestDetector_SkipsCommentLines(t *testing.T) {
+	call := `KeyPairGenerator.getInstance("RSA");`
+	files := map[string]string{
+		"Slash.java": "// " + call + "\n   " + call + "\n",
+		"Block.java": "/* " + call + " */\n/**\n * " + call + "\n */\n" + call + "\n",
+		"star.go":    "\t// " + call + "\n" + call + "\n",
+		"c.c":        "#include <x>\n* " + call + "\n" + call + "\n",
+		"Hash.py":    "# " + call + "\n  # " + call + "\n" + call + "\n",
+		"hash.java":  "# " + call + "\n", // '#' is not a Java comment
+	}
+	sig := store.Signature{ID: "kpg", PatternsJSON: `[{"type":"regex","value":` + strconv.Quote(kpgPattern) + `}]`}
+	dets := detectDir(t, []store.Signature{sig}, 1, files)
+	got := map[string]int{}
+	for _, d := range dets {
+		got[filepath.Base(d.Evidence[0].File)+":"+strconv.Itoa(d.Evidence[0].LineStart)]++
+	}
+	want := map[string]int{"Slash.java:2": 1, "Block.java:5": 1, "star.go:2": 1, "c.c:3": 1, "Hash.py:3": 1, "hash.java:1": 1}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestDetector_HashIncludeIsNotAComment(t *testing.T) {
+	sig := store.Signature{ID: "inc", Language: "c", PatternsJSON: `[{"type":"regex","value":"#include\\s*<openssl/([a-z]+)"}]`}
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{"a.c": "#include <openssl/evp.h>\n"})
+	if len(dets) != 1 {
+		t.Fatalf("a C preprocessor line must still match: %d", len(dets))
 	}
 }

@@ -612,6 +612,9 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							hintSeen[p.sig.ID] = true
 							compName = p.sig.ID
 						}
+						if isCommentLine(detLang, lineIdx, content, idxs[0]) {
+							continue
+						}
 						line, offset := lineIdx.pos(idxs[0])
 						det := models.Detection{
 							ID:            uuid.Must(uuid.NewV4()),
@@ -782,6 +785,37 @@ func (l lineIndex) lineText(content string, idx int) string {
 		lo = max(start, hi-maxSnippetRunes)
 	}
 	return strings.TrimSpace(strings.ToValidUTF8(content[lo:hi], ""))
+}
+
+// isCommentLine reports whether the line holding idx starts (after leading
+// whitespace) with a comment marker of the file's language: "//", "/*" or a
+// block-comment continuation ("* ", "*/" or a lone "*") for C-like languages,
+// "#" for scripting languages. Line prefixes only: trailing comments and block
+// comment interiors without a leading "*" are not recognised.
+func isCommentLine(lang string, l lineIndex, content string, idx int) bool {
+	var slash, hash bool
+	switch strings.ToLower(lang) {
+	case "java", "kotlin", "scala", "groovy", "go", "c", "cpp", "rust", "javascript", "typescript", "csharp", "swift", "php":
+		slash = true
+	case "python", "ruby", "shell", "yaml":
+		hash = true
+	default:
+		return false
+	}
+	start, end := l.lineBounds(content, idx)
+	t := strings.TrimLeft(content[start:end], " \t")
+	if hash {
+		return strings.HasPrefix(t, "#")
+	}
+	if slash {
+		if strings.HasPrefix(t, "//") || strings.HasPrefix(t, "/*") {
+			return true
+		}
+		if strings.HasPrefix(t, "*") {
+			return len(t) == 1 || t[1] == ' ' || t[1] == '\t' || t[1] == '/' || t[1] == '\r'
+		}
+	}
+	return false
 }
 
 // lineBounds returns the byte range [start, end) of the line containing idx.

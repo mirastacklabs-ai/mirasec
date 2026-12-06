@@ -41,6 +41,7 @@ patterns:
 - Every match of every pattern is reported (at most 200 matches per pattern per file; the excess is counted in the `mirasec:walk.truncatedMatches` CBOM property). Each match is one site with its own file and line.
 - The name of the asset is the first capture group of the regex, or else the pattern's `name`. Put the algorithm in a capture group when the source spells it (`Cipher.getInstance("AES/GCM/NoPadding")`), and use `name` when the pattern itself identifies it (`rsa\.GenerateKey\s*\(` is RSA).
 - A pattern with neither a capture group nor a `name` is a **hint**: the match is recorded but it never becomes an asset, a finding or a CBOM component. Manifest and filename matches are hints too. Custom rule sets written before v0.1.1 that relied on the pattern's `signatureId` as the name now produce hints until they add `name`.
+- Matches on comment lines are skipped: a line whose first non-blank characters are `//`, `/*` or a block-comment continuation (`* `, `*/`) in C-like languages (Java, Kotlin, Scala, Groovy, Go, C, C++, Rust, JavaScript, TypeScript, C#, Swift, PHP), or `#` in Python, Ruby, shell and YAML. This is a line-prefix check, not comment parsing: a trailing comment after code, and the interior lines of a block comment that do not start with `*`, are still scanned. `#` is not a comment marker in C-like languages, so `#include` rules keep working.
 - The evidence snippet is the trimmed source line of the match (at most 200 characters).
 
 ### JVM language family
@@ -49,7 +50,7 @@ A signature with `language: java` also applies to Kotlin (`.kt`, `.kts`), Scala 
 
 ### JOSE algorithm names
 
-`jose-algorithms` detects exact quoted literals of JWS algorithm names (`"RS256"`, `"ES256"`, `"PS512"`, `"EdDSA"`, ...) in JVM files, with confidence 0.6. The policy classifies the RSA, ECDSA and RSASSA-PSS JWS names as quantum-vulnerable with priority **P1**, one below a direct JCA call (P0): the signature is made by the JWT library, the literal only names the configured algorithm. EdDSA stays P0 (elliptic-curve family). Unquoted names, longer tokens (`"RS2560"`) and non-JVM files are not matched; JavaScript and TypeScript rules come later.
+`jose-algorithms` detects exact quoted literals of JWS algorithm names (`"RS256"`, `"ES256"`, `"PS512"`, ...) in JVM files, with confidence 0.6. The policy classifies the RSA, ECDSA and RSASSA-PSS JWS names as quantum-vulnerable with priority **P1**, one below a direct JCA call (P0): the signature is made by the JWT library, the literal only names the configured algorithm. EdDSA stays P0 (elliptic-curve family). Unquoted names, longer tokens (`"RS2560"`) and non-JVM files are not matched; JavaScript and TypeScript rules come later.
 
 ## Quantum policy
 
