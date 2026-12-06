@@ -505,3 +505,43 @@ func TestDetector_ManifestMatchesAreHints(t *testing.T) {
 		t.Fatalf("manifest match must be a hint: %+v", dets[0].Metadata)
 	}
 }
+
+func TestDetector_JVMLanguageFamilySharesJavaRules(t *testing.T) {
+	call := "KeyPairGenerator.getInstance(\"RSA\")\n"
+	dets := detectDir(t, []store.Signature{jcaSig("kpg", 9, kpgPattern)}, 2, map[string]string{
+		"a/P.scala":  "package b\n\nobject P { java.security." + call + "}\n",
+		"a/K.kt":     "package b\nfun f() = " + call,
+		"a/X.groovy": "package b\n" + call,
+		"a/S.sc":     call,
+		"a/Y.py":     call,
+	})
+	got := map[string]string{}
+	for _, d := range dets {
+		got[filepath.Base(d.Evidence[0].File)] = d.Language
+	}
+	want := map[string]string{"P.scala": "scala", "K.kt": "kotlin", "X.groovy": "groovy", "S.sc": "scala"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v (a .py file must not match Java rules)", got, want)
+	}
+	for f, l := range want {
+		if got[f] != l {
+			t.Fatalf("%s: language %q, want %q (all: %v)", f, got[f], l, got)
+		}
+	}
+}
+
+func TestLanguageCompatible(t *testing.T) {
+	cases := []struct {
+		sig, file string
+		want      bool
+	}{
+		{"java", "java", true}, {"Java", "java", true}, {"java", "kotlin", true}, {"java", "scala", true},
+		{"java", "groovy", true}, {"java", "python", false}, {"java", "go", false}, {"kotlin", "java", false},
+		{"", "python", true}, {"java", "", true}, {"go", "go", true},
+	}
+	for _, c := range cases {
+		if got := languageCompatible(c.sig, c.file); got != c.want {
+			t.Errorf("languageCompatible(%q,%q) = %v, want %v", c.sig, c.file, got, c.want)
+		}
+	}
+}

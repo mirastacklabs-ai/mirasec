@@ -117,6 +117,22 @@ func getSourceCodeLanguages() []string {
 	}
 }
 
+// languageCompatible reports whether a signature written for sigLang applies to a
+// file of fileLang. An empty side applies everywhere. The JVM languages share the
+// Java crypto APIs, so Java signatures also apply to Kotlin, Scala and Groovy files.
+func languageCompatible(sigLang, fileLang string) bool {
+	if sigLang == "" || fileLang == "" || strings.EqualFold(sigLang, fileLang) {
+		return true
+	}
+	if strings.EqualFold(sigLang, "java") {
+		switch strings.ToLower(fileLang) {
+		case "kotlin", "scala", "groovy":
+			return true
+		}
+	}
+	return false
+}
+
 // detectLanguageByExtension returns a best-effort language name using the file
 // extension or common manifest filenames. This is intentionally simple and
 // uses extension heuristics as requested.
@@ -148,6 +164,10 @@ func detectLanguageByExtension(path string) string {
 		return "swift"
 	case ".kt", ".kts":
 		return "kotlin"
+	case ".scala", ".sc":
+		return "scala"
+	case ".groovy":
+		return "groovy"
 	case ".cs":
 		return "csharp"
 	case ".php":
@@ -508,7 +528,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 				fileLangMu.RLock()
 				flang := fileLang[path]
 				fileLangMu.RUnlock()
-				if p.sig.Language != "" && flang != "" && !strings.EqualFold(p.sig.Language, flang) {
+				if !languageCompatible(p.sig.Language, flang) {
 					logging.Logger.Debugw("skipping signature due to language mismatch", "signature", p.sig.ID, "sigLang", p.sig.Language, "fileLang", flang, "file", path)
 					continue
 				}
