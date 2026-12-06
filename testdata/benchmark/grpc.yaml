@@ -20,7 +20,7 @@ method:
 decisions:
   - {id: d-free, match: '\b(RSA|DH|EC_KEY|DSA|EVP_PKEY|ECDSA_SIG)_free\b', verdict: not-a-site, why: lifecycle call}
   - {id: d-ctx-in-groups-file, match: 'SSL_CTX_new in ssl_transport_security.cc', verdict: not-a-site, why: file has groups sites, context creation is not a site}
-  - {id: d-wrapper-enums, match: 'SSL_SIGN_\w+|GRPC_TLS_(GROUP|SIGNATURE_ALGORITHM)_\w+', verdict: not-a-site, why: signature-scheme and group enumerators of the wrapper libraries are not in the plan API list (known gap, reported)}
+  - {id: d-wrapper-enums, match: 'enumerator definitions and GRPC_TLS_GROUP_\w+ case labels', verdict: not-a-site, why: enum definitions are code points; group enumerators are represented by their group-name literals (known gap, reported). SSL_SIGN_* and GRPC_TLS_SIGNATURE_ALGORITHM_* case labels naming RSA/ECDSA ARE sites (added after designing the heuristic, see commit)}
   - {id: d-sigalg-strings, match: '"(rsa_|ecdsa_)\w+"', verdict: not-a-site, why: IANA signature scheme names are not group literals; operator list reaches the engine only through the set1_sigalgs call}
   - {id: d-accessors, match: 'X509_get_pubkey|EVP_PKEY_(cmp|eq|fromdata\w*)|ECDSA_SIG_get0|i2d_X509_NAME|X509_verify_cert\b|PEM_read_bio_X509_CRL', verdict: not-a-site, why: accessors, comparisons, name encoding, chain validation and CRL parsing are not listed public-key APIs}
   - {id: d-log-strings, match: 'LOG\(.*\) << ".*(EVP_|SSL_CTX_)\w+', verdict: not-a-site, why: names inside log or error strings}
@@ -74,6 +74,24 @@ sites:
   - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 599, asset: "TLS-KEX-CLASSICAL", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "group name literal X25519"}
   - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 602, asset: "TLS-KEX-HYBRID-MLKEM", class: key-establishment, quantumVulnerable: false, pqcReady: true, scope: main, heuristic: false, note: "group name literal X25519MLKEM768"}
   - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 610, asset: "TLS-KEX-HYBRID-MLKEM", class: key-establishment, quantumVulnerable: false, pqcReady: true, scope: main, heuristic: false, note: "group name literal MLKEM1024"}
+  - {path: src/core/tsi/ssl_transport_security.cc, line: 446, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label SSL_SIGN_RSA_PKCS1_SHA256"}
+  - {path: src/core/tsi/ssl_transport_security.cc, line: 448, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label SSL_SIGN_RSA_PKCS1_SHA384"}
+  - {path: src/core/tsi/ssl_transport_security.cc, line: 450, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label SSL_SIGN_RSA_PKCS1_SHA512"}
+  - {path: src/core/tsi/ssl_transport_security.cc, line: 452, asset: "ECDSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label SSL_SIGN_ECDSA_SECP256R1_SHA256"}
+  - {path: src/core/tsi/ssl_transport_security.cc, line: 455, asset: "ECDSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label SSL_SIGN_ECDSA_SECP384R1_SHA384"}
+  - {path: src/core/tsi/ssl_transport_security.cc, line: 458, asset: "ECDSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label SSL_SIGN_ECDSA_SECP521R1_SHA512"}
+  - {path: src/core/tsi/ssl_transport_security.cc, line: 461, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label SSL_SIGN_RSA_PSS_RSAE_SHA256"}
+  - {path: src/core/tsi/ssl_transport_security.cc, line: 463, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label SSL_SIGN_RSA_PSS_RSAE_SHA384"}
+  - {path: src/core/tsi/ssl_transport_security.cc, line: 465, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label SSL_SIGN_RSA_PSS_RSAE_SHA512"}
+  - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 626, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label GRPC_TLS_SIGNATURE_ALGORITHM_RSA_PKCS1_SHA256"}
+  - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 628, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label GRPC_TLS_SIGNATURE_ALGORITHM_RSA_PKCS1_SHA384"}
+  - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 630, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label GRPC_TLS_SIGNATURE_ALGORITHM_RSA_PKCS1_SHA512"}
+  - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 632, asset: "ECDSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label GRPC_TLS_SIGNATURE_ALGORITHM_ECDSA_SECP256R1_SHA256"}
+  - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 634, asset: "ECDSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label GRPC_TLS_SIGNATURE_ALGORITHM_ECDSA_SECP384R1_SHA384"}
+  - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 636, asset: "ECDSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label GRPC_TLS_SIGNATURE_ALGORITHM_ECDSA_SECP521R1_SHA512"}
+  - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 638, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label GRPC_TLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA256"}
+  - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 640, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label GRPC_TLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA384"}
+  - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 642, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label GRPC_TLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA512"}
 rejected:
   - {path: src/core/tsi/ssl_transport_security.cc, line: 115, why: comment}
   - {path: src/core/tsi/ssl_transport_security.cc, line: 565, why: comment}
