@@ -455,6 +455,8 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 			}
 			lineIdx := newLineIndex(content)
 			hintSeen := map[string]bool{}
+			// regex matches are buffered per file for the TLS post-pass
+			var fileBuf []orderedDetection
 			for _, p := range patterns {
 				logging.Logger.Debugw("evaluating file against signature", "signature", p.sig.ID, "file", path)
 				// language filtering: skip signatures that target a different language
@@ -522,8 +524,18 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						if compName == "" {
 							compName = cp.name
 						}
+						quoted := false
+						if cp.role == "tls-context" {
+							compName = tlsKexDefault // the pattern's name and capture are ignored
+						} else if cp.role == "tls-groups" {
+							compName = ""
+							if len(idxs) >= 4 && idxs[2] >= 0 {
+								compName = strings.Join(strings.Fields(content[idxs[2]:idxs[3]]), " ")
+								quoted = strings.ContainsAny(content[idxs[2]:idxs[2]+1], "\"'`") || (idxs[2] > 0 && strings.ContainsAny(content[idxs[2]-1:idxs[2]], "\"'`"))
+							}
+						}
 						// no capture and no name: the match is only a hint
-						hint := compName == ""
+						hint := compName == "" && cp.role == ""
 						if hint {
 							// hints are never reported: keep one per signature and file
 							if hintSeen[p.sig.ID] {
@@ -570,12 +582,18 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						if hint {
 							det.Metadata["hint"] = true
 						}
-						add(orderedDetection{det: det, sigID: p.sig.ID, pattern: ri})
+						if quoted {
+							det.Metadata["tlsQuoted"] = true
+						}
+						fileBuf = append(fileBuf, orderedDetection{det: det, sigID: p.sig.ID, pattern: ri})
 						prometheusDetectionsFound.WithLabelValues("codescan", "regex").Inc()
 						prometheusDetectionsBySignature.WithLabelValues("codescan", p.sig.ID).Inc()
 						logging.Logger.Debugw("codescan regex match", "signature", p.sig.ID, "file", path, "regex", cp.re.String(), "detected", compName, "line", line, "offset", offset)
 					}
 				}
+			}
+			for _, od := range applyTLSRoles(fileBuf) {
+				add(od)
 			}
 		}
 	}
