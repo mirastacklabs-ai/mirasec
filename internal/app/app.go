@@ -360,3 +360,8 @@ func (a *App) ListSignatures(ctx context.Context, language string) ([]store.Sign
 		}
 	}
 }
+
+// Assets returns every crypto asset of a scan keyed by id.
+func (a *App) Assets(ctx context.Context, scanID uuid.UUID) (map[uuid.UUID]models.CryptoAsset, error) {
+	return a.assetsByID(ctx, scanID)
+}

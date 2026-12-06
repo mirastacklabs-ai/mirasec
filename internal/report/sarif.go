@@ -25,6 +25,12 @@ type Finding struct {
 	Line              int
 	EndLine           int
 	Snippet           string
+
+	// Set only with a deadline profile (--profile): the profile id, and the
+	// deadline and instrument when the profile sets one for this finding.
+	Profile            string
+	Deadline           string
+	DeadlineInstrument string
 }
 
 const (
@@ -124,12 +130,20 @@ func SARIF(findings []Finding, toolVersion string) ([]byte, error) {
 			}
 			loc.Region = r
 		}
+		props := map[string]any{"priority": f.Priority}
+		if f.Profile != "" {
+			props["profile"] = f.Profile
+		}
+		if f.Deadline != "" {
+			props["deadline"] = f.Deadline
+			props["deadlineInstrument"] = f.DeadlineInstrument
+		}
 		results = append(results, sarifResult{
 			RuleID: id, RuleIndex: idx, Level: level(f.Priority),
 			Message:             sarifText{Text: message(f)},
 			Locations:           []sarifLocation{{Physical: loc}},
 			PartialFingerprints: map[string]string{fingerprintKey: hex.EncodeToString(sum[:16])},
-			Properties:          map[string]any{"priority": f.Priority},
+			Properties:          props,
 		})
 	}
 	log := sarifLog{

@@ -177,3 +177,42 @@ func TestSARIFStableAndDeduplicated(t *testing.T) {
 		t.Fatal("duplicate fingerprints")
 	}
 }
+
+func TestSARIFProfileProperties(t *testing.T) {
+	in := []Finding{
+		{Asset: "RSA", Reason: "r", Priority: "P0", File: "a.go", Line: 1, Profile: "eu", Deadline: "2030-12-31", DeadlineInstrument: "EU roadmap"},
+		{Asset: "AES", Reason: "s", Priority: "P2", File: "b.go", Line: 1, Profile: "eu"},
+	}
+	doc, err := SARIF(in, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	validate(t, doc)
+	var log struct {
+		Runs []struct {
+			Results []struct {
+				Properties map[string]any `json:"properties"`
+			} `json:"results"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal(doc, &log); err != nil {
+		t.Fatal(err)
+	}
+	r := log.Runs[0].Results
+	if r[0].Properties["profile"] != "eu" || r[0].Properties["deadline"] != "2030-12-31" || r[0].Properties["deadlineInstrument"] != "EU roadmap" {
+		t.Errorf("props0 = %v", r[0].Properties)
+	}
+	if r[1].Properties["profile"] != "eu" {
+		t.Errorf("props1 = %v", r[1].Properties)
+	}
+	if _, has := r[1].Properties["deadline"]; has {
+		t.Errorf("finding without deadline must omit it: %v", r[1].Properties)
+	}
+}
+
+func TestSARIFNoProfileUnchanged(t *testing.T) {
+	doc, _ := SARIF(sample(), "t")
+	if strings.Contains(string(doc), "deadline") || strings.Contains(string(doc), `"profile"`) {
+		t.Fatal("no profile: output must not mention deadlines")
+	}
+}

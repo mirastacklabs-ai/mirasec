@@ -858,3 +858,7 @@ func TestWaitSeconds_HugeFloat(t *testing.T) {
 		t.Errorf("timeout %v", f.timeout)
 	}
 }
+
+func (f *fakeBackend) Assets(context.Context, uuid.UUID) (map[uuid.UUID]models.CryptoAsset, error) {
+	return map[uuid.UUID]models.CryptoAsset{}, nil
+}

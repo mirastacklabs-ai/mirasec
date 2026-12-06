@@ -211,7 +211,7 @@ The server exposes 7 tools:
 | `scan_endpoint` | `target` (`host:port`), `sni` (optional), `wait_seconds` (optional) | Scan a TLS endpoint. Returns TLS version, cipher suites, certificate summary, CVE checks and quantum findings. |
 | `get_scan_status` | `scanId` | Status, timestamps and the error if the scan failed. |
 | `get_cbom` | `scanId` or `cbomId`, `outputPath` (optional), `overwrite` (optional) | Write the CycloneDX JSON to `outputPath`, or return a summary with the document attached. An existing `outputPath` is not replaced unless `overwrite` is `true`. |
-| `get_quantum_readiness` | `scanId` | Findings with reason, priority, recommended target algorithm and transition mode. |
+| `get_quantum_readiness` | `scanId`, `profile` (optional: a jurisdiction deadline profile, default none) | Findings with reason, priority, recommended target algorithm and transition mode. |
 | `list_scans` | `limit` (optional, default 20, max 100), `type` (optional: `sourcecode` or `endpoint`) | Recent scans, newest first. |
 | `list_signatures` | `language` (optional) | Detection signature IDs and descriptions. |
 
@@ -232,6 +232,8 @@ mirasec scan source ./my-repo --out cbom.json
 mirasec scan source https://github.com/example/repo.git --out cbom.json
 mirasec scan endpoint example.com:443 --out cbom.json
 ```
+
+Add `--profile <id>` to show each finding's migration deadline under a jurisdiction (`nist-ir8547`, `us-eo14412`, `uk-ncsc`, `eu`, `ca-cccs`). The dates and quotes are in [docs/deadlines.md](docs/deadlines.md).
 
 `mirasec scan` runs one scan in-process and writes the CBOM JSON to `--out`, or to stdout if `--out` is not given. A short summary goes to stderr. Exit codes:
 
