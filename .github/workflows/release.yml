@@ -111,8 +111,9 @@ jobs:
           path: npm-dist/*.tgz
           retention-days: 7
 
-  # The maintainer normally publishes npm by hand. Set the repo variable NPM_PUBLISH=true to
-  # publish from CI: with the NPM_TOKEN secret if set, otherwise with trusted publishing (OIDC).
+  # Publishes all 7 npm packages on every release tag (repo variable NPM_PUBLISH=true, set since
+  # v0.1.1) via npm trusted publishing (OIDC, with provenance): each package trusts this repo's
+  # release.yml, so no token is stored. NPM_TOKEN is an emergency fallback only; leave it unset.
   npm:
     if: ${{ vars.NPM_PUBLISH == 'true' }}
     needs: npm-pack
@@ -151,8 +152,8 @@ jobs:
               npm publish "$1" --access public --provenance --tag "$tag"
             fi
           }
-          for f in npm-dist/mirastacklabs-mirasec-*.tgz; do publish "$f"; done
-          for f in npm-dist/mirasec-*.tgz; do publish "$f"; done
+          for f in ./npm-dist/mirastacklabs-mirasec-*.tgz; do publish "$f"; done
+          for f in ./npm-dist/mirasec-*.tgz; do publish "$f"; done
 
   docker:
     needs: [ci, goreleaser]
