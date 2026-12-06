@@ -11,7 +11,7 @@ const maxWalkFileSize = 2 << 20 // 2 MiB
 
 // walkSkipDirs are directory names that never hold first-party source.
 var walkSkipDirs = map[string]bool{
-	".git": true, "node_modules": true, "vendor": true, "dist": true, "build": true,
+	".git": true, "node_modules": true, "dist": true, "build": true,
 	"target": true, ".venv": true, "venv": true, "__pycache__": true, ".gradle": true, ".idea": true,
 }
 
@@ -29,7 +29,7 @@ type WalkStats struct {
 
 // WalkSource walks root and calls fn for every regular, readable file of at
 // most 2 MiB, with rel as the OS path relative to root. It skips
-// vendored and build directories, never follows symlinks, and counts entries
+// install and build directories (vendor/ is scanned and tagged by Scope), never follows symlinks, and counts entries
 // it cannot read instead of failing. It never writes to root.
 func WalkSource(root string, fn func(rel string, d fs.DirEntry) error) (WalkStats, error) {
 	var st WalkStats

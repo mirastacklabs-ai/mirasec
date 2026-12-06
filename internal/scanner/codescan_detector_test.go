@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -726,5 +727,58 @@ func TestDetector_CaptureCollapsesWhitespace(t *testing.T) {
 	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{"A.java": "X(A\n   B\t C)\n"})
 	if len(dets) != 1 || dets[0].ComponentName != "A B C" {
 		t.Fatalf("got %+v", dets)
+	}
+}
+
+func scopeSig() store.Signature {
+	return store.Signature{ID: "s", Language: "go", PatternsJSON: `[{"type":"regex","value":"\\bgen\\(\"([A-Z]+)\"\\)"}]`}
+}
+
+func TestDetector_ScopeInMetadataAndVendorScanned(t *testing.T) {
+	call := "gen(\"RSA\")\n"
+	dets := detectDir(t, []store.Signature{scopeSig()}, 2, map[string]string{
+		"vendor/x.go": call, "main.go": call, "internal/a_test.go": call, "node_modules/n/z.go": call,
+	})
+	got := map[string]string{}
+	for _, d := range dets {
+		got["/"+filepath.Base(d.Evidence[0].File)] = fmt.Sprint(d.Metadata["scope"])
+	}
+	want := map[string]string{"/x.go": "vendored", "/main.go": "main", "/a_test.go": "test"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestDetector_ScopeAtRustInlineTests(t *testing.T) {
+	src := "fn a() { gen(\"RSA\") }\n#[cfg(test)]\nmod tests {\n  fn b() { gen(\"EC\") }\n}\n"
+	sig := store.Signature{ID: "r", Language: "rust", PatternsJSON: `[{"type":"regex","value":"\\bgen\\(\"([A-Z]+)\"\\)"}]`}
+	got := map[string]any{}
+	for _, d := range detectDir(t, []store.Signature{sig}, 1, map[string]string{"src/lib.rs": src}) {
+		got[d.ComponentName] = d.Metadata["scope"]
+	}
+	if got["RSA"] != "main" || got["EC"] != "test" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestDetector_CapKeepsMainFirst(t *testing.T) {
+	old := maxDetectionsPerScan
+	maxDetectionsPerScan = 2
+	defer func() { maxDetectionsPerScan = old }()
+	call := "gen(\"RSA\")\n"
+	files := map[string]string{"vendor/a.go": call, "vendor/b.go": call, "main.go": call, "zz/c_test.go": call}
+	d := NewCodescanDetector(&fakeStoreForDetector{sigs: []store.Signature{scopeSig()}})
+	d.NumWorkers = 1
+	dets, err := d.Detect(context.Background(), writeFiles(t, files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scopes []string
+	for _, x := range dets {
+		scopes = append(scopes, fmt.Sprint(x.Metadata["scope"]))
+	}
+	sort.Strings(scopes)
+	if len(dets) != 2 || strings.Join(scopes, ",") != "main,test" || d.WalkStats.DroppedMatches != 2 {
+		t.Fatalf("scopes %v dropped %d", scopes, d.WalkStats.DroppedMatches)
 	}
 }

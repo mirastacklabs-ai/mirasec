@@ -325,11 +325,12 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 
 	// Build a map of file -> detected language (basic extension-based detection)
 	fileLang := make(map[string]string)
+	relOf := make(map[string]string) // absolute path -> slash-separated path relative to root
 	var filePaths []string
 	// Ignore lists come only from mirasec itself (IgnoreDirs/IgnoreExts) and
 	// built-in defaults. The scanned tree and the process cwd are untrusted: a
 	// config.yaml there must never change what is scanned.
-	defaultDirs := []string{".git", ".github", ".gitlab", "node_modules", "vendor", "__pycache__", "dist", "target", "build"}
+	defaultDirs := []string{".git", ".github", ".gitlab", "node_modules", "__pycache__", "dist", "target", "build"}
 	defaultExts := []string{".md", ".markdown", ".rst"}
 
 	// construct lookup maps merging defaults with config values
@@ -365,6 +366,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 		}
 		path := filepath.Join(root, rel)
 		filePaths = append(filePaths, path)
+		relOf[path] = filepath.ToSlash(rel)
 		fileLang[path] = LanguageOf(rel)
 		return nil
 	})
@@ -387,11 +389,12 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	var fileLangMu sync.RWMutex
 	var dets []orderedDetection
 	var dropped atomic.Int64
-	// add appends a detection unless the per-scan cap is reached (then it is counted as dropped).
+	// add appends a detection unless 4x the per-scan cap is reached (then it is
+	// counted as dropped); the cap itself is applied after the walk, main first.
 	add := func(od orderedDetection) {
 		mu.Lock()
 		defer mu.Unlock()
-		if len(dets) >= maxDetectionsPerScan {
+		if len(dets) >= 4*maxDetectionsPerScan {
 			dropped.Add(1)
 			return
 		}
@@ -495,7 +498,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							}},
 							Confidence: defaultPatternConfidence,
 							// a manifest or filename match says a file exists; it is never an asset
-							Metadata: map[string]any{"signatureId": p.sig.ID, "hint": true},
+							Metadata: map[string]any{"signatureId": p.sig.ID, "hint": true, "scope": Scope(relOf[path])},
 						}
 						add(orderedDetection{det: det, sigID: p.sig.ID, pattern: -1})
 						prometheusDetectionsFound.WithLabelValues("codescan", "manifest").Inc()
@@ -563,7 +566,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							}},
 							Confidence: cp.confidence,
 						}
-						det.Metadata = map[string]any{"signatureId": p.sig.ID}
+						det.Metadata = map[string]any{"signatureId": p.sig.ID, "scope": ScopeAt(relOf[path], detLang, content, idxs[0])}
 						if cp.id != "" {
 							det.Metadata["patternId"] = cp.id
 						}
@@ -633,6 +636,21 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	// persist the mapping once, after content heuristics have settled (best-effort)
 	writeFileLang()
 
+	// the per-scan cap keeps main first, then test, then vendored matches
+	if len(dets) > maxDetectionsPerScan {
+		rank := func(od orderedDetection) int {
+			switch od.det.Metadata["scope"] {
+			case ScopeMain:
+				return 0
+			case ScopeTest:
+				return 1
+			}
+			return 2
+		}
+		sort.SliceStable(dets, func(i, j int) bool { return rank(dets[i]) < rank(dets[j]) })
+		dropped.Add(int64(len(dets) - maxDetectionsPerScan))
+		dets = dets[:maxDetectionsPerScan]
+	}
 	d.WalkStats.DroppedMatches = int(dropped.Load())
 	// workers finish in any order: sort so that equal scans give equal output
 	sort.SliceStable(dets, func(i, j int) bool {
