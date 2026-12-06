@@ -51,6 +51,10 @@ func (s *mariadbStore) EnsureSchema(ctx context.Context) error {
 			return fmt.Errorf("create table: %w", err)
 		}
 	}
+	// Upgrade databases created before heartbeat_at existed.
+	if _, err := s.db.ExecContext(ctx, "ALTER TABLE scan_jobs ADD COLUMN IF NOT EXISTS heartbeat_at DATETIME(6)"); err != nil {
+		return fmt.Errorf("add heartbeat_at: %w", err)
+	}
 	for _, idx := range mariadbIndexStatements() {
 		if _, err := s.db.ExecContext(ctx, idx); err != nil {
 			return fmt.Errorf("create index: %w", err)
@@ -72,7 +76,8 @@ func mariadbSchemaStatements() []string {
 			created_at DATETIME(6) NOT NULL,
 			started_at DATETIME(6),
 			finished_at DATETIME(6),
-			metadata_json JSON
+			metadata_json JSON,
+			heartbeat_at DATETIME(6)
 		)`,
 		`CREATE TABLE IF NOT EXISTS scan_events (
 			id CHAR(36) PRIMARY KEY,
@@ -235,8 +240,8 @@ func (s *mariadbStore) UpdateScanStatus(ctx context.Context, scanID uuid.UUID, s
 	set := []string{"status = ?"}
 	args := []any{status}
 	if startedAt != nil {
-		set = append(set, "started_at = ?")
-		args = append(args, nullTimeValue(startedAt))
+		set = append(set, "started_at = ?", "heartbeat_at = ?")
+		args = append(args, nullTimeValue(startedAt), nullTimeValue(startedAt))
 	}
 	if finishedAt != nil {
 		set = append(set, "finished_at = ?")
@@ -466,7 +471,19 @@ func (s *mariadbStore) GetCBOMByObjectID(ctx context.Context, id uuid.UUID) (*mo
 	return env, err
 }
 
+// UpdateScanMetadata merges metadata into the job's existing metadata
+// (top-level keys; the given values win).
 func (s *mariadbStore) UpdateScanMetadata(ctx context.Context, scanID uuid.UUID, metadata map[string]any) error {
+	if cur, err := s.GetScanJob(ctx, scanID); err == nil && cur != nil && len(cur.Metadata) > 0 {
+		merged := make(map[string]any, len(cur.Metadata)+len(metadata))
+		for k, v := range cur.Metadata {
+			merged[k] = v
+		}
+		for k, v := range metadata {
+			merged[k] = v
+		}
+		metadata = merged
+	}
 	m, err := marshalJSON(metadata)
 	if err != nil {
 		return fmt.Errorf("marshal metadata: %w", err)
@@ -898,54 +915,53 @@ func (s *mariadbStore) Close() error {
 	return s.db.Close()
 }
 
-func (s *mariadbStore) ClaimPendingScanJob(ctx context.Context, startedAt time.Time, excludeScanType string, limit int) (*models.ScanJob, bool, error) {
+func (s *mariadbStore) ClaimPendingScanJob(ctx context.Context, startedAt time.Time, limit int) (*models.ScanJob, bool, error) {
+	if limit <= 0 {
+		limit = 1
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, false, fmt.Errorf("begin tx: %w", err)
 	}
 	defer func() {
-		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, sql.ErrTxDone) {
 			logging.Logger.Warnw("mariadb tx rollback failed", "error", err)
 		}
 	}()
 
-	rows, err := tx.QueryContext(ctx,
-		"SELECT scan_id, metadata_json FROM scan_jobs WHERE status = ? ORDER BY created_at ASC LIMIT ? FOR UPDATE",
-		models.ScanStatusPending, limit,
-	)
-	if err != nil {
-		return nil, false, fmt.Errorf("select pending: %w", err)
-	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			logging.Logger.Warnw("rows close failed", "error", err)
+	// Read all candidates and close the cursor before any UPDATE: the driver
+	// cannot interleave statements on one connection while rows are open.
+	candidates, err := func() ([]string, error) {
+		rows, err := tx.QueryContext(ctx,
+			"SELECT scan_id FROM scan_jobs WHERE status = ? AND "+notInlineSQL+" ORDER BY created_at ASC LIMIT ? FOR UPDATE",
+			models.ScanStatusPending, limit,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("select pending: %w", err)
 		}
-	}()
-
-	for rows.Next() {
-		var scanID uuid.UUID
-		var metadataStr sql.NullString
-		if err := rows.Scan(&scanID, &metadataStr); err != nil {
-			return nil, false, fmt.Errorf("scan candidate: %w", err)
-		}
-		var metadata map[string]any
-		if metadataStr.Valid && metadataStr.String != "" {
-			if err := json.Unmarshal([]byte(metadataStr.String), &metadata); err != nil {
-				return nil, false, fmt.Errorf("unmarshal metadata: %w", err)
+		defer func() {
+			if err := rows.Close(); err != nil {
+				logging.Logger.Warnw("rows close failed", "error", err)
 			}
-		} else {
-			metadata = map[string]any{}
+		}()
+		var ids []string
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return nil, fmt.Errorf("scan candidate: %w", err)
+			}
+			ids = append(ids, id)
 		}
-		scanType := ""
-		if v, ok := metadata["scanType"]; ok {
-			scanType = fmt.Sprintf("%v", v)
-		}
-		if strings.EqualFold(scanType, excludeScanType) {
-			continue
-		}
+		return ids, rows.Err()
+	}()
+	if err != nil {
+		return nil, false, err
+	}
+
+	for _, id := range candidates {
 		res, err := tx.ExecContext(ctx,
-			"UPDATE scan_jobs SET status = ?, started_at = ? WHERE scan_id = ? AND status = ?",
-			models.ScanStatusRunning, nullTimeValue(&startedAt), scanID.String(), models.ScanStatusPending,
+			"UPDATE scan_jobs SET status = ?, started_at = ?, heartbeat_at = ? WHERE scan_id = ? AND status = ?",
+			models.ScanStatusRunning, nullTimeValue(&startedAt), nullTimeValue(&startedAt), id, models.ScanStatusPending,
 		)
 		if err != nil {
 			return nil, false, fmt.Errorf("update status: %w", err)
@@ -957,6 +973,10 @@ func (s *mariadbStore) ClaimPendingScanJob(ctx context.Context, startedAt time.T
 		if err := tx.Commit(); err != nil {
 			return nil, false, fmt.Errorf("commit: %w", err)
 		}
+		scanID, err := uuid.FromString(id)
+		if err != nil {
+			return nil, false, fmt.Errorf("parse claimed id: %w", err)
+		}
 		job, err := s.GetScanJob(ctx, scanID)
 		if err != nil {
 			return nil, false, fmt.Errorf("get claimed job: %w", err)
@@ -966,9 +986,93 @@ func (s *mariadbStore) ClaimPendingScanJob(ctx context.Context, startedAt time.T
 	return nil, false, nil
 }
 
+// HeartbeatScanJob refreshes the liveness timestamp of a running job.
+func (s *mariadbStore) HeartbeatScanJob(ctx context.Context, scanID uuid.UUID, at time.Time) error {
+	at = at.UTC()
+	_, err := s.db.ExecContext(ctx,
+		"UPDATE scan_jobs SET heartbeat_at = ? WHERE scan_id = ? AND status = ?",
+		at, scanID.String(), models.ScanStatusRunning,
+	)
+	if err != nil {
+		return fmt.Errorf("heartbeat: %w", err)
+	}
+	return nil
+}
+
+// FinishScanJob writes a terminal status only while the job is still running.
+func (s *mariadbStore) FinishScanJob(ctx context.Context, scanID uuid.UUID, status string, finishedAt time.Time) (bool, error) {
+	finishedAt = finishedAt.UTC()
+	res, err := s.db.ExecContext(ctx,
+		"UPDATE scan_jobs SET status = ?, finished_at = ? WHERE scan_id = ? AND status = ?",
+		status, finishedAt, scanID.String(), models.ScanStatusRunning,
+	)
+	if err != nil {
+		return false, fmt.Errorf("finish scan job: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+func (s *mariadbStore) FailStaleInlineJobs(ctx context.Context, cutoff time.Time, reason string) (int64, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT scan_id, metadata_json FROM scan_jobs WHERE status = ? AND COALESCE(heartbeat_at, started_at) IS NOT NULL AND COALESCE(heartbeat_at, started_at) < ? AND (metadata_json LIKE '%\"executor\":\"inline\"%' OR metadata_json LIKE '%\"executor\": \"inline\"%')",
+		models.ScanStatusRunning, cutoff,
+	)
+	if err != nil {
+		return 0, fmt.Errorf("select stale inline: %w", err)
+	}
+	type stale struct {
+		id   string
+		meta map[string]any
+	}
+	var found []stale
+	for rows.Next() {
+		var id string
+		var metaStr sql.NullString
+		if err := rows.Scan(&id, &metaStr); err != nil {
+			_ = rows.Close()
+			return 0, fmt.Errorf("scan stale inline: %w", err)
+		}
+		meta := map[string]any{}
+		if metaStr.Valid && metaStr.String != "" {
+			_ = json.Unmarshal([]byte(metaStr.String), &meta)
+		}
+		if meta == nil {
+			meta = map[string]any{}
+		}
+		found = append(found, stale{id, meta})
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return 0, err
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	now := time.Now().UTC()
+	var n int64
+	for _, f := range found {
+		f.meta["error"] = reason
+		mb, err := json.Marshal(f.meta)
+		if err != nil {
+			return n, fmt.Errorf("marshal metadata: %w", err)
+		}
+		res, err := s.db.ExecContext(ctx,
+			"UPDATE scan_jobs SET status = ?, finished_at = ?, metadata_json = ? WHERE scan_id = ? AND status = ?",
+			models.ScanStatusFailed, nullTimeValue(&now), string(mb), f.id, models.ScanStatusRunning,
+		)
+		if err != nil {
+			return n, fmt.Errorf("fail stale inline: %w", err)
+		}
+		a, _ := res.RowsAffected()
+		n += a
+	}
+	return n, nil
+}
+
 func (s *mariadbStore) RequeueStaleRunningScanJobs(ctx context.Context, cutoff time.Time) (int64, error) {
 	res, err := s.db.ExecContext(ctx,
-		"UPDATE scan_jobs SET status = ?, started_at = NULL WHERE status = ? AND started_at IS NOT NULL AND started_at < ?",
+		"UPDATE scan_jobs SET status = ?, started_at = NULL, heartbeat_at = NULL WHERE status = ? AND COALESCE(heartbeat_at, started_at) IS NOT NULL AND COALESCE(heartbeat_at, started_at) < ? AND "+notInlineSQL,
 		models.ScanStatusPending, models.ScanStatusRunning, cutoff,
 	)
 	if err != nil {
@@ -1090,7 +1194,7 @@ func scanCBOMEnvelopeMariaDB(row Scannable) (*models.CBOMEnvelope, error) {
 		env.Metadata["quantumReadiness"] = qr
 	}
 	if cryptoAssetsJSON.Valid && cryptoAssetsJSON.String != "" {
-		var ca map[string]any
+		var ca any
 		if err := json.Unmarshal([]byte(cryptoAssetsJSON.String), &ca); err != nil {
 			return nil, fmt.Errorf("unmarshal crypto_assets_json: %w", err)
 		}

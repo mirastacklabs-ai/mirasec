@@ -50,25 +50,25 @@ check_docker() {
 cmd_up() {
     log_info "Starting mirasec local development environment..."
     cd "$SCRIPT_DIR"
-    make localdev-up
+    docker compose -f "$SCRIPT_DIR/docker-compose.local.yml" up -d --build
 }
 
 cmd_down() {
     log_info "Stopping mirasec local development environment..."
     cd "$SCRIPT_DIR"
-    make localdev-down
+    docker compose -f "$SCRIPT_DIR/docker-compose.local.yml" down
 }
 
 cmd_status() {
     log_info "Checking mirasec local development status..."
     cd "$SCRIPT_DIR"
-    make localdev-status
+    docker compose -f "$SCRIPT_DIR/docker-compose.local.yml" ps
 }
 
 cmd_logs() {
     log_info "Tailing logs from all containers..."
     cd "$SCRIPT_DIR"
-    make localdev-logs
+    docker compose -f "$SCRIPT_DIR/docker-compose.local.yml" logs -f
 }
 
 cmd_clean() {
@@ -76,7 +76,7 @@ cmd_clean() {
     read -p "Are you sure? (yes/no): " -r response
     if [[ "$response" =~ ^[Yy][Ee][Ss]$ ]]; then
         cd "$SCRIPT_DIR"
-        make localdev-clean
+        docker compose -f "$SCRIPT_DIR/docker-compose.local.yml" down -v --rmi local
     else
         log_info "Cancelled"
     fi
@@ -87,7 +87,7 @@ cmd_rebuild() {
     read -p "Continue? (yes/no): " -r response
     if [[ "$response" =~ ^[Yy][Ee][Ss]$ ]]; then
         cd "$SCRIPT_DIR"
-        make localdev-rebuild
+        docker compose -f "$SCRIPT_DIR/docker-compose.local.yml" build --no-cache && docker compose -f "$SCRIPT_DIR/docker-compose.local.yml" up -d
     else
         log_info "Cancelled"
     fi
@@ -101,8 +101,7 @@ cmd_shell() {
 
 cmd_test() {
     log_info "Running API tests..."
-    cd "$REPO_ROOT"
-    bash demo-test.sh
+    curl -fsS http://localhost:8020/api && echo
 }
 
 cmd_help() {

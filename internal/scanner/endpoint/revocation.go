@@ -8,10 +8,101 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
+	"syscall"
+	"time"
 
 	"golang.org/x/crypto/ocsp"
 )
+
+const (
+	revocationTimeout  = 10 * time.Second
+	revocationRedirect = 2
+)
+
+// Body caps; variables so tests can lower them.
+var (
+	maxCRLBytes  int64 = 10 << 20 // 10 MiB
+	maxOCSPBytes int64 = 1 << 20  // 1 MiB
+)
+
+// specialPrefixes are special-purpose ranges that are never a public CRL/OCSP
+// host. Tunnel and translation prefixes (NAT64, 6to4, Teredo) are blocked whole
+// rather than decoded, because they can forward to an embedded internal IPv4.
+var specialPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),      // "this network"
+	netip.MustParsePrefix("100.64.0.0/10"),  // CGNAT (some clouds expose metadata here)
+	netip.MustParsePrefix("192.0.0.0/24"),   // IETF protocol assignments (Oracle legacy metadata)
+	netip.MustParsePrefix("198.18.0.0/15"),  // benchmarking
+	netip.MustParsePrefix("240.0.0.0/4"),    // reserved, incl. 255.255.255.255
+	netip.MustParsePrefix("::/96"),          // IPv4-compatible
+	netip.MustParsePrefix("64:ff9b::/96"),   // NAT64
+	netip.MustParsePrefix("64:ff9b:1::/48"), // local-use NAT64
+	netip.MustParsePrefix("2002::/16"),      // 6to4
+	netip.MustParsePrefix("2001::/32"),      // Teredo
+}
+
+// blockedRevocationIP reports whether ip is a destination revocation fetches
+// must never reach: loopback, link-local (incl. cloud metadata 169.254.169.254),
+// private (RFC1918, ULA), unspecified, multicast and special-purpose addresses
+// (see specialPrefixes). IPv4-mapped forms are unmapped first.
+func blockedRevocationIP(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return !ip.IsValid() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsPrivate() || ip.IsUnspecified() || ip.IsMulticast() || inSpecialPrefix(ip)
+}
+
+func inSpecialPrefix(ip netip.Addr) bool {
+	for _, p := range specialPrefixes {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// guardDialControl runs after DNS resolution, on the concrete IP being dialled,
+// so a hostname that resolves (or redirects) to an internal address is refused.
+func guardDialControl(network, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil || blockedRevocationIP(ip) {
+		return fmt.Errorf("revocation fetch to %s refused: internal or non-routable address", host)
+	}
+	return nil
+}
+
+// revocationClient returns the HTTP client for CRL/OCSP fetches: http/https only,
+// 10 s timeout, at most 2 redirects, dialling only public addresses. Tests may
+// inject d.revocationDial to reach a local server.
+func (d *EndpointDetector) revocationClient() *http.Client {
+	dial := d.revocationDial
+	if dial == nil {
+		dial = (&net.Dialer{Timeout: revocationTimeout, Control: guardDialControl}).DialContext
+	}
+	return &http.Client{
+		Timeout:   revocationTimeout,
+		Transport: &http.Transport{Proxy: nil, DialContext: dial, DisableKeepAlives: true},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) > revocationRedirect {
+				return errors.New("too many redirects")
+			}
+			return checkRevocationScheme(req.URL.Scheme)
+		},
+	}
+}
+
+func checkRevocationScheme(scheme string) error {
+	if scheme != "http" && scheme != "https" {
+		return fmt.Errorf("unsupported revocation URL scheme %q", scheme)
+	}
+	return nil
+}
 
 // OCSPResult holds OCSP check results
 type OCSPResult struct {
@@ -43,7 +134,7 @@ func (d *EndpointDetector) CheckOCSPStapling(endpoint string) (*OCSPResult, erro
 		return nil, err
 	}
 	if handshakeRes.Conn != nil {
-		defer handshakeRes.Conn.Close()
+		defer func() { _ = handshakeRes.Conn.Close() }()
 	}
 	state := handshakeRes.Conn.ConnectionState()
 	ocspRes := &OCSPResult{}
@@ -93,7 +184,11 @@ func (d *EndpointDetector) FetchOCSP(ctx context.Context, leaf *x509.Certificate
 			res.FetchErr = err.Error()
 			continue
 		}
-		client := &http.Client{Timeout: d.timeout}
+		if err := checkRevocationScheme(schemeOf(url)); err != nil {
+			res.FetchErr = err.Error()
+			continue
+		}
+		client := d.revocationClient()
 		httpReq, err := http.NewRequestWithContext(ctx, "POST", url, io.NopCloser(bytesReader(req)))
 		if err != nil {
 			res.FetchErr = err.Error()
@@ -106,7 +201,7 @@ func (d *EndpointDetector) FetchOCSP(ctx context.Context, leaf *x509.Certificate
 			res.FetchErr = err.Error()
 			continue
 		}
-		body, err := io.ReadAll(resp.Body)
+		body, err := io.ReadAll(io.LimitReader(resp.Body, maxOCSPBytes))
 		_ = resp.Body.Close()
 		if err != nil {
 			res.FetchErr = err.Error()
@@ -131,6 +226,14 @@ func (d *EndpointDetector) FetchOCSP(ctx context.Context, leaf *x509.Certificate
 	return res, errors.New("none of OCSP servers returned a valid response")
 }
 
+func schemeOf(raw string) string {
+	u, err := http.NewRequest(http.MethodGet, raw, nil)
+	if err != nil {
+		return ""
+	}
+	return u.URL.Scheme
+}
+
 // bytesReader helper
 func bytesReader(b []byte) *readerCloser { return &readerCloser{r: io.NopCloser(bytes.NewReader(b))} }
 
@@ -146,16 +249,23 @@ func (d *EndpointDetector) CheckCRLDistributionPoints(ctx context.Context, leaf 
 	if len(leaf.CRLDistributionPoints) == 0 {
 		return results, nil
 	}
-	client := &http.Client{Timeout: d.timeout}
+	client := d.revocationClient()
 	for _, url := range leaf.CRLDistributionPoints {
 		r := CRLResult{URL: url}
-		resp, err := client.Get(url)
+		var resp *http.Response
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err == nil {
+			err = checkRevocationScheme(httpReq.URL.Scheme)
+		}
+		if err == nil {
+			resp, err = client.Do(httpReq)
+		}
 		if err != nil {
 			r.FetchErr = err.Error()
 			results = append(results, r)
 			continue
 		}
-		body, err := io.ReadAll(resp.Body)
+		body, err := io.ReadAll(io.LimitReader(resp.Body, maxCRLBytes))
 		_ = resp.Body.Close()
 		if err != nil {
 			r.FetchErr = err.Error()
@@ -164,11 +274,11 @@ func (d *EndpointDetector) CheckCRLDistributionPoints(ctx context.Context, leaf 
 		}
 		r.Fetched = true
 		// Attempt parse as CRL
-		crl, err := x509.ParseDERCRL(body)
+		crl, err := x509.ParseRevocationList(body)
 		if err != nil {
 			// if PEM, try to decode
 			if pemBlock, _ := pem.Decode(body); pemBlock != nil {
-				crl, err = x509.ParseDERCRL(pemBlock.Bytes)
+				crl, err = x509.ParseRevocationList(pemBlock.Bytes)
 			}
 		}
 		if err != nil {
@@ -177,7 +287,7 @@ func (d *EndpointDetector) CheckCRLDistributionPoints(ctx context.Context, leaf 
 			continue
 		}
 		// check revoked list
-		for _, rc := range crl.TBSCertList.RevokedCertificates {
+		for _, rc := range crl.RevokedCertificateEntries {
 			if leaf.SerialNumber.Cmp(rc.SerialNumber) == 0 {
 				r.Revoked = true
 				r.Detail = fmt.Sprintf("revoked on %v", rc.RevocationTime)

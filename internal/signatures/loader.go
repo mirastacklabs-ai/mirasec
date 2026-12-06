@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
+	"io/fs"
+	"path"
 	"regexp"
 	"strings"
 
@@ -34,19 +34,22 @@ type SignatureStore interface {
 // strictly validates them before upserting into the provided store. On any
 // validation or persistence error the function returns a non-nil error so
 // callers may fail startup.
-func SeedSignatures(ctx context.Context, st SignatureStore, baseDir string) (created int, updated int, err error) {
+//
+// Files are read from fsys under baseDir (a path inside fsys, e.g. "codescan");
+// use signatures.FS for the embedded set or os.DirFS(dir) for an override.
+func SeedSignatures(ctx context.Context, st SignatureStore, fsys fs.FS, baseDir string) (created int, updated int, err error) {
 	// accept base directory (recursive walk will discover YAML files)
 	// Use Walk to support recursive glob since filepath.Glob doesn't support **
 	var files []string
-	err = filepath.Walk(baseDir, func(path string, info os.FileInfo, walkErr error) error {
+	err = fs.WalkDir(fsys, baseDir, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		if info == nil || info.IsDir() {
+		if d == nil || d.IsDir() {
 			return nil
 		}
-		if strings.HasSuffix(strings.ToLower(info.Name()), ".yaml") || strings.HasSuffix(strings.ToLower(info.Name()), ".yml") {
-			files = append(files, path)
+		if strings.HasSuffix(strings.ToLower(d.Name()), ".yaml") || strings.HasSuffix(strings.ToLower(d.Name()), ".yml") {
+			files = append(files, p)
 		}
 		return nil
 	})
@@ -59,8 +62,8 @@ func SeedSignatures(ctx context.Context, st SignatureStore, baseDir string) (cre
 
 	// Attempt to compile JSON Schema if present at baseDir/rules.schema.json
 	var schema *gojsonschema.Schema
-	schemaPath := filepath.Join(baseDir, "rules.schema.json")
-	if sb, serr := os.ReadFile(schemaPath); serr == nil {
+	schemaPath := path.Join(baseDir, "rules.schema.json")
+	if sb, serr := fs.ReadFile(fsys, schemaPath); serr == nil {
 		loader := gojsonschema.NewBytesLoader(sb)
 		s, serr := gojsonschema.NewSchema(loader)
 		if serr != nil {
@@ -73,7 +76,7 @@ func SeedSignatures(ctx context.Context, st SignatureStore, baseDir string) (cre
 	idRe := regexp.MustCompile(`^[a-z0-9\-]+$`)
 
 	for _, f := range files {
-		b, rerr := os.ReadFile(f)
+		b, rerr := fs.ReadFile(fsys, f)
 		if rerr != nil {
 			return created, updated, fmt.Errorf("failed to read %s: %w", f, rerr)
 		}

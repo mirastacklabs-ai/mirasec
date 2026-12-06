@@ -1,0 +1,62 @@
+version: 2
+project_name: mirasec
+
+before:
+  hooks:
+    - go mod download
+
+builds:
+  - id: mirasec
+    main: ./cmd/mirasec
+    binary: mirasec
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X main.version={{.Version}} -X main.commit={{.Commit}} -X main.date={{.Date}}
+
+archives:
+  - id: mirasec
+    ids: [mirasec]
+    formats: [tar.gz]
+    name_template: "mirasec_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE*
+      - README*
+      - THIRD_PARTY_NOTICES.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+# Keyless Sigstore signature (GitHub OIDC) over the checksum file; verify with docs/verify.md.
+signs:
+  - id: checksums
+    cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args: ["sign-blob", "--yes", "--bundle=${signature}", "${artifact}"]
+    output: true
+
+# SPDX SBOM (syft) per archive, attached to the release.
+sboms:
+  - id: archives
+    artifacts: archive
+    documents: ["${artifact}.sbom.spdx.json"]
+    cmd: syft
+    args: ["${artifact}", "--output", "spdx-json=${document}"]
+
+changelog:
+  use: github
+  sort: asc
+
+release:
+  prerelease: auto
+  github:
+    owner: mirastacklabs-ai
+    name: mirasec

@@ -3,13 +3,20 @@ package networkdiscovery
 import (
 	"context"
 	"fmt"
-	"io/ioutil"
 	"os"
+	"os/exec"
+	"runtime"
 	"testing"
 	"time"
 )
 
 func TestRunCmdAndParse_ParsesHost(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX sh script and Unix paths")
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("needs a POSIX sh (not on Windows runners)")
+	}
 	// write a small nmap-like XML fixture
 	content := `<?xml version="1.0"?>
 <nmaprun>
@@ -22,12 +29,12 @@ func TestRunCmdAndParse_ParsesHost(t *testing.T) {
     </ports>
   </host>
 </nmaprun>`
-	tmp, err := ioutil.TempFile("", "nmap-*.xml")
+	tmp, err := os.CreateTemp("", "nmap-*.xml")
 	if err != nil {
 		t.Fatalf("temp file: %v", err)
 	}
 	fname := tmp.Name()
-	defer os.Remove(fname)
+	defer func() { _ = os.Remove(fname) }()
 	if _, err := tmp.Write([]byte(content)); err != nil {
 		t.Fatalf("write tmp: %v", err)
 	}

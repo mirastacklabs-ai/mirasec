@@ -1,0 +1,80 @@
+name: "mirasec quantum-readiness scan"
+description: "Scan source code for quantum-vulnerable cryptography and upload the findings as SARIF to GitHub code scanning."
+author: "mirastacklabs-ai"
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  path:
+    description: "Directory to scan. SARIF locations are made relative to the working directory (the repository root), so a subdirectory works for code scanning."
+    default: "."
+  version:
+    description: "mirasec release to run (for example v0.1.0). Defaults to the ref this action is used at when that is a release tag, else the latest release."
+    default: ""
+  fail-on:
+    description: "Fail the step when a finding at this priority or higher exists: P0, P1, P2 or none. A scan error always fails."
+    default: "P1"
+  sarif-file:
+    description: "Where to write the SARIF file. Default: mirasec.sarif under the runner temp directory, so the file never lands inside the scanned tree."
+    default: ""
+  upload-sarif:
+    description: "Upload the SARIF file to GitHub code scanning (needs security-events: write)."
+    default: "true"
+  category:
+    description: "Code scanning category for the upload."
+    default: "mirasec"
+
+outputs:
+  sarif-file:
+    description: "Path of the SARIF file."
+    value: ${{ steps.scan.outputs.sarif-file }}
+  exit-code:
+    description: "mirasec exit code: 0 clean, 1 vulnerable findings, 2 failure."
+    value: ${{ steps.scan.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install mirasec
+      id: install
+      shell: bash
+      env:
+        MIRASEC_VERSION: ${{ inputs.version != '' && inputs.version || github.action_ref }}
+        DEST: ${{ runner.temp }}/mirasec-bin
+      run: |
+        bin="$("${GITHUB_ACTION_PATH}/scripts/action/install.sh")"
+        echo "bin=${bin}" >> "$GITHUB_OUTPUT"
+
+    - name: Scan
+      id: scan
+      shell: bash
+      env:
+        MIRASEC_BIN: ${{ steps.install.outputs.bin }}
+        SCAN_PATH: ${{ inputs.path }}
+        SARIF_FILE: ${{ inputs.sarif-file != '' && inputs.sarif-file || format('{0}/mirasec.sarif', runner.temp) }}
+        DATA_DIR: ${{ runner.temp }}/mirasec-data
+      run: |
+        set +e
+        "$MIRASEC_BIN" scan source "$SCAN_PATH" --format sarif --out "$SARIF_FILE" --force --data-dir "$DATA_DIR"
+        code=$?
+        set -e
+        echo "exit-code=${code}" >> "$GITHUB_OUTPUT"
+        echo "sarif-file=${SARIF_FILE}" >> "$GITHUB_OUTPUT"
+        [ "$code" -le 1 ] || exit "$code"
+
+    - name: Upload SARIF
+      if: ${{ !cancelled() && inputs.upload-sarif == 'true' && steps.scan.outputs.exit-code != '' && steps.scan.outputs.exit-code != '2' }}
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif-file }}
+        category: ${{ inputs.category }}
+
+    - name: Apply fail-on
+      if: ${{ !cancelled() && steps.scan.outputs.exit-code != '' }}
+      shell: bash
+      env:
+        EXIT_CODE: ${{ steps.scan.outputs.exit-code }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        SARIF_FILE: ${{ steps.scan.outputs.sarif-file }}
+      run: '"${GITHUB_ACTION_PATH}/scripts/action/gate.sh" "$EXIT_CODE" "$FAIL_ON" "$SARIF_FILE"'

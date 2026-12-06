@@ -50,10 +50,18 @@ mappings:
         - "ECDSA"
         - "ECDH"
         - "ECDHE"
+        - "ECIES"
+        - "EdDSA"
+        - "XDH"
         - "Ed25519"
         - "Ed448"
         - "X25519"
         - "X448"
+        - "SM2"
+        - "GOST3410"
+        - "GOST R 34.10"
+        - "GOST 34.10"
+        - "Elliptic"
         - "secp"
         - "prime256v1"
         - "P-256"
@@ -78,6 +86,8 @@ mappings:
         - "Diffie"
         - "DiffieHellman"
         - "DSA"
+        - "DSS"
+        - "ElGamal"
     classify:
       vulnerable: true
       reason: "public_key_shor"
@@ -155,7 +165,8 @@ mappings:
       notes: "Symmetric/hash are not broken by Shor; review key sizes and security margins."
 
   # -------------------------
-  # 5) Already-PQC assets (mark as not vulnerable)
+  # 5) Already-PQC assets (mark as not vulnerable). Evaluated BEFORE all
+  #    classical mappings by the classifier, whatever their position here.
   # -------------------------
 
   - match:
@@ -164,9 +175,15 @@ mappings:
         - "ML-KEM"
         - "ML-DSA"
         - "SLH-DSA"
+        - "KYBER"
+        - "DILITHIUM"
+        - "SPHINCS"
+        - "FALCON"
+        - "FN-DSA"
+        - "HQC"
     classify:
       vulnerable: false
-      reason: "not-applicable"
+      reason: "post_quantum"
       priority: "P3"
       recommendedTarget: ""
       transitionMode: "not-applicable"

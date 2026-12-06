@@ -13,12 +13,10 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid/v5"
-	"github.com/mirastacklabs-ai/mirasec/internal/cache/valkeycache"
-	"github.com/mirastacklabs-ai/mirasec/internal/queue/valkey"
+	"github.com/mirastacklabs-ai/mirasec/internal/cache"
 	"github.com/mirastacklabs-ai/mirasec/internal/scan"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
-	"github.com/valkey-io/valkey-go/valkeycompat"
 )
 
 type fakeEngine struct{ called bool }
@@ -34,7 +32,7 @@ func (f *fakeEngine) ProcessScan(ctx context.Context, input any) (string, error)
 // Basic smoke test ensuring the scan endpoint accepts a request and returns 200.
 func TestMakeScanHandler_Smoke(t *testing.T) {
 	eng := &fakeEngine{}
-	pm := scan.NewProcessManager(eng, nil, nil, nil, nil)
+	pm := scan.NewProcessManager(eng, nil, nil, scan.DispatchInline)
 	pm.Start(context.Background())
 	defer func() { _ = pm.Stop(context.Background()) }()
 
@@ -92,7 +90,7 @@ func TestMakeCBOMHandler_StagesThenPersists(t *testing.T) {
 // Ensure missing projectIdentifier returns 400
 func TestMakeScanHandler_MissingProjectIdentifier(t *testing.T) {
 	eng := &fakeEngine{}
-	pm := scan.NewProcessManager(eng, nil, nil, nil, nil)
+	pm := scan.NewProcessManager(eng, nil, nil, scan.DispatchInline)
 	pm.Start(context.Background())
 	defer func() { _ = pm.Stop(context.Background()) }()
 
@@ -277,41 +275,12 @@ func (f *fakeStore) CreateOsGuess(ctx context.Context, scanID uuid.UUID, hostIP,
 	return nil
 }
 
-// fakeQueue implements valkey.QueueClient for tests
-type fakeQueue struct{}
-
-func (f *fakeQueue) Enqueue(ctx context.Context, job valkey.JobMessage) error { return nil }
-func (f *fakeQueue) Claim(ctx context.Context) (valkey.JobMessage, error) {
-	return valkey.JobMessage{}, nil
-}
-func (f *fakeQueue) Ack(ctx context.Context, msg valkey.JobMessage) error                { return nil }
-func (f *fakeQueue) Fail(ctx context.Context, msg valkey.JobMessage, reason error) error { return nil }
-func (f *fakeQueue) Client() valkeycompat.Cmdable                                        { return nil }
-func (f *fakeQueue) Publish(ctx context.Context, event models.ProgressEvent) error       { return nil }
-func (f *fakeQueue) LastEvent(ctx context.Context, scanID string) (models.ProgressEvent, error) {
-	id := uuid.NewV5(models.NamespaceUUID, "test-event")
-	st := time.Now().UTC()
-	ft := st.Add(5 * time.Second)
-	ev := models.ProgressEvent{
-		ID:        id,
-		ScanID:    uuid.NewV5(models.NamespaceUUID, scanID),
-		Timestamp: st,
-		Type:      "STATUS",
-		Payload: map[string]any{
-			"status":     "completed",
-			"startedAt":  st.Format(time.RFC3339),
-			"finishedAt": ft.Format(time.RFC3339),
-		},
-	}
-	return ev, nil
-}
-
 type fakeCache struct {
 	stagedCalled   bool
 	releasedCalled bool
 }
 
-func (f *fakeCache) Stage(ctx context.Context, project string, payload valkeycache.StagedCBOM) error {
+func (f *fakeCache) Stage(ctx context.Context, project string, payload cache.StagedCBOM) error {
 	f.stagedCalled = true
 	return nil
 }
@@ -327,38 +296,11 @@ func (f *fakeCache) StageFileLanguages(ctx context.Context, project string, mapp
 }
 
 // Implement endpoint cache helpers for compatibility with updated CacheClient
-func (f *fakeCache) SetEndpointScan(ctx context.Context, endpoint string, payload valkeycache.EndpointScan) error {
+func (f *fakeCache) SetEndpointScan(ctx context.Context, endpoint string, payload cache.EndpointScan) error {
 	return nil
 }
-func (f *fakeCache) GetEndpointScan(ctx context.Context, endpoint string) (valkeycache.EndpointScan, bool, error) {
-	return valkeycache.EndpointScan{}, false, nil
-}
-
-func TestMakeScanStatusHandler_UsesValkey(t *testing.T) {
-	store := &fakeStore{}
-	fq := &fakeQueue{}
-	// create a deterministic scan id
-	scanID := models.NewScanID("https://example.com/repo.git", "main", "HEAD")
-	req := httptest.NewRequest("GET", "/api/v1/scan/"+scanID.String(), nil)
-	w := httptest.NewRecorder()
-	h := MakeScanStatusHandler(store, fq)
-	h.ServeHTTP(w, req)
-	if w.Result().StatusCode != http.StatusOK {
-		t.Fatalf("expected 200, got %d", w.Result().StatusCode)
-	}
-	var job models.ScanJob
-	if err := json.Unmarshal(w.Body.Bytes(), &job); err != nil {
-		t.Fatalf("invalid response: %v", err)
-	}
-	if job.Status != "completed" {
-		t.Fatalf("expected status from valkey 'completed', got '%s'", job.Status)
-	}
-	if job.StartedAt == nil || job.FinishedAt == nil {
-		t.Fatalf("expected startedAt/finishedAt from valkey, got started=%v finished=%v", job.StartedAt, job.FinishedAt)
-	}
-	if job.ProjectIdentifier != "proj" {
-		t.Fatalf("expected projectIdentifier to be preserved from store, got %v", job.ProjectIdentifier)
-	}
+func (f *fakeCache) GetEndpointScan(ctx context.Context, endpoint string) (cache.EndpointScan, bool, error) {
+	return cache.EndpointScan{}, false, nil
 }
 
 func TestMakeScanStatusHandler_ReconstructedIncludesProjectIdentifier(t *testing.T) {
@@ -382,7 +324,7 @@ func TestMakeScanStatusHandler_ReconstructedIncludesProjectIdentifier(t *testing
 	}
 	req := httptest.NewRequest("GET", "/api/v1/scan/"+scanID.String(), nil)
 	w := httptest.NewRecorder()
-	h := MakeScanStatusHandler(store, nil)
+	h := MakeScanStatusHandler(store)
 	h.ServeHTTP(w, req)
 	if w.Result().StatusCode != http.StatusOK {
 		t.Fatalf("expected 200, got %d", w.Result().StatusCode)
@@ -1297,7 +1239,7 @@ func TestScanRouting_ListPathDoesNotHitStatusHandler(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/scan/list", MakeListScanJobsHandler(store))
-	mux.HandleFunc("GET /api/v1/scan/{scanId}", MakeScanStatusHandler(store, nil))
+	mux.HandleFunc("GET /api/v1/scan/{scanId}", MakeScanStatusHandler(store))
 	req := httptest.NewRequest("GET", "/api/v1/scan/list", nil)
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, req)
@@ -1317,7 +1259,7 @@ func TestScanStatusHandler_UnknownScanIDReturns404(t *testing.T) {
 	store.ListEventsFunc = func(ctx context.Context, scanID uuid.UUID, limit int) ([]models.ProgressEvent, error) {
 		return nil, nil
 	}
-	h := MakeScanStatusHandler(store, nil)
+	h := MakeScanStatusHandler(store)
 	req := httptest.NewRequest("GET", "/api/v1/scan/11111111-1111-1111-1111-111111111111", nil)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
@@ -1336,7 +1278,7 @@ func TestScanStatusHandler_ReconstructsFromEventsWhenJobMissing(t *testing.T) {
 			{Payload: map[string]any{"status": "completed", "startedAt": "2025-01-01T00:00:00Z", "finishedAt": "2025-01-01T00:01:00Z"}},
 		}, nil
 	}
-	h := MakeScanStatusHandler(store, nil)
+	h := MakeScanStatusHandler(store)
 	req := httptest.NewRequest("GET", "/api/v1/scan/11111111-1111-1111-1111-111111111111", nil)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
@@ -1401,7 +1343,7 @@ func TestStoreErrorStillReturns500(t *testing.T) {
 	store.GetScanJobFunc = func(ctx context.Context, scanID uuid.UUID) (*models.ScanJob, error) {
 		return nil, fmt.Errorf("db failure")
 	}
-	h := MakeScanStatusHandler(store, nil)
+	h := MakeScanStatusHandler(store)
 	req := httptest.NewRequest("GET", "/api/v1/scan/11111111-1111-1111-1111-111111111111", nil)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)

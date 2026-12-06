@@ -1,0 +1,135 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+
+	uuid "github.com/gofrs/uuid/v5"
+	"github.com/mirastacklabs-ai/mirasec/pkg/models"
+)
+
+// maxTop bounds ScanSummary.Top.
+const maxTop = 10
+
+// FindingRef is one vulnerable finding in a summary.
+type FindingRef struct {
+	Asset             string
+	Usage             string
+	Reason            string
+	Priority          string
+	RecommendedTarget string
+	Location          string // "file:line" or "host:port"
+}
+
+// ScanSummary is the compact result of a scan.
+type ScanSummary struct {
+	ScanID     uuid.UUID
+	CBOMID     uuid.UUID
+	ScanType   string
+	Status     string
+	Vulnerable int
+	ByPriority map[string]int
+	Top        []FindingRef // at most 10, highest priority first
+	Error      string
+}
+
+// priorityRank orders priorities: P0/critical first, unknown last.
+func priorityRank(p string) int {
+	switch strings.ToLower(strings.TrimSpace(p)) {
+	case "p0", "critical":
+		return 0
+	case "p1", "high":
+		return 1
+	case "p2", "medium":
+		return 2
+	case "p3", "low":
+		return 3
+	default:
+		return 4
+	}
+}
+
+// Summary condenses a scan's quantum findings into counts and the top findings.
+func (a *App) Summary(ctx context.Context, scanID uuid.UUID) (*ScanSummary, error) {
+	job, err := a.Status(ctx, scanID)
+	if err != nil {
+		return nil, err
+	}
+	s := &ScanSummary{ScanID: scanID, Status: job.Status, ByPriority: map[string]int{}}
+	s.ScanType, _ = job.Metadata["scanType"].(string)
+	s.Error, _ = job.Metadata["error"].(string)
+	if env, err := a.Store.GetCBOM(ctx, scanID); err == nil && env != nil {
+		s.CBOMID = env.ID
+	} else if v, _ := job.Metadata["cbomId"].(string); v != "" {
+		if id, perr := uuid.FromString(v); perr == nil {
+			s.CBOMID = id
+		}
+	}
+
+	findings, err := a.QuantumFindings(ctx, scanID)
+	if err != nil {
+		return nil, err
+	}
+	var vuln []models.QuantumFinding
+	for _, f := range findings {
+		if f.Vulnerable {
+			vuln = append(vuln, f)
+			s.ByPriority[f.Priority]++
+		}
+	}
+	s.Vulnerable = len(vuln)
+	sort.SliceStable(vuln, func(i, j int) bool { return priorityRank(vuln[i].Priority) < priorityRank(vuln[j].Priority) })
+	if len(vuln) > maxTop {
+		vuln = vuln[:maxTop]
+	}
+	if len(vuln) == 0 {
+		return s, nil
+	}
+	assets, err := a.assetsByID(ctx, scanID)
+	if err != nil {
+		return nil, err
+	}
+	fallback, _ := job.Metadata["endpoint"].(string)
+	for _, f := range vuln {
+		ref := FindingRef{Reason: f.Reason, Priority: f.Priority, RecommendedTarget: f.RecommendedTarget}
+		if as, ok := assets[f.AssetID]; ok {
+			ref.Asset, ref.Usage = as.Name, as.Usage
+			ref.Location = location(as, fallback)
+		} else {
+			ref.Location = fallback
+		}
+		s.Top = append(s.Top, ref)
+	}
+	return s, nil
+}
+
+func (a *App) assetsByID(ctx context.Context, scanID uuid.UUID) (map[uuid.UUID]models.CryptoAsset, error) {
+	out := map[uuid.UUID]models.CryptoAsset{}
+	for off := 0; ; off += pageSize {
+		page, err := a.Store.ListCryptoAssets(ctx, scanID, pageSize, off)
+		if err != nil {
+			return nil, fmt.Errorf("list crypto assets: %w", err)
+		}
+		for _, as := range page {
+			out[as.ID] = as
+		}
+		if len(page) < pageSize {
+			return out, nil
+		}
+	}
+}
+
+// location renders "file:line" from the first evidence, or the fallback
+// (the endpoint "host:port") when the asset has no source evidence.
+func location(as models.CryptoAsset, fallback string) string {
+	if len(as.Evidence) > 0 && as.Evidence[0].File != "" {
+		ev := as.Evidence[0]
+		if ev.LineStart > 0 {
+			return fmt.Sprintf("%s:%d", ev.File, ev.LineStart)
+		}
+		return ev.File
+	}
+	return fallback
+}

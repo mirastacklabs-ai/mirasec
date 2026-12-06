@@ -2,13 +2,14 @@ package signatures
 
 import (
 	"context"
+	"os"
 	"testing"
 )
 
 // Test validating endpointscan signatures on disk using the SeedSignatures loader.
 func TestSeedEndpointSignatures(t *testing.T) {
 	fs := &fakeStore{}
-	created, updated, err := SeedSignatures(context.Background(), fs, "../../signatures/endpointscan")
+	created, updated, err := SeedSignatures(context.Background(), fs, os.DirFS("../../signatures"), "endpointscan")
 	if err != nil {
 		t.Fatalf("SeedSignatures returned error: %v", err)
 	}

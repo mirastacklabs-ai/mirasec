@@ -44,3 +44,74 @@ func TestNormalizeDetectionsToCrypto_EmptyNamePreserved(t *testing.T) {
 		t.Fatalf("expected empty Name, got %q", assets[0].Name)
 	}
 }
+
+func dupDet(name, file string, line int, sigID string) models.Detection {
+	return models.Detection{
+		ID: uuid.Must(uuid.NewV4()), Language: "java", DetectorName: "codescan", ComponentName: name,
+		Evidence:   []models.Evidence{{File: file, LineStart: line, LineEnd: line, Snippet: "x"}},
+		Confidence: 0.5, Metadata: map[string]any{"signatureId": sigID},
+	}
+}
+
+// Several signatures matching one algorithm at one file:line are one asset.
+func TestNormalizeDetectionsToCrypto_DedupesSameAlgorithmAtSameLine(t *testing.T) {
+	a, b, c := dupDet("RSA", "K.java", 5, "sig-a"), dupDet("rsa", "K.java", 5, "sig-b"), dupDet("RSA", "K.java", 5, "sig-a")
+	b.Confidence = 0.9
+	assets := NormalizeDetectionsToCrypto(uuid.Nil, []models.Detection{a, b, c})
+	if len(assets) != 1 {
+		t.Fatalf("got %d assets, want 1", len(assets))
+	}
+	ids, _ := assets[0].Metadata["signatureIds"].([]string)
+	if len(ids) != 2 || ids[0] != "sig-a" || ids[1] != "sig-b" {
+		t.Fatalf("signatureIds = %v, want [sig-a sig-b]", assets[0].Metadata["signatureIds"])
+	}
+	if assets[0].Confidence != 0.9 {
+		t.Fatalf("confidence = %v, want max 0.9", assets[0].Confidence)
+	}
+	if a.Metadata["signatureIds"] != nil {
+		t.Fatal("input detection metadata was mutated")
+	}
+}
+
+func TestNormalizeDetectionsToCrypto_KeepsDistinctSites(t *testing.T) {
+	dets := []models.Detection{
+		dupDet("RSA", "K.java", 5, "s"),
+		dupDet("RSA", "K.java", 6, "s"), // other line
+		dupDet("RSA", "L.java", 5, "s"), // other file
+		dupDet("AES", "K.java", 5, "s"), // other algorithm
+		dupDet("RSA-GENERATEKEY", "K.java", 5, "s"),
+	}
+	if n := len(NormalizeDetectionsToCrypto(uuid.Nil, dets)); n != 5 {
+		t.Fatalf("got %d assets, want 5", n)
+	}
+	// detections without evidence are never merged
+	e1, e2 := dupDet("RSA", "", 0, "s"), dupDet("RSA", "", 0, "s")
+	e1.Evidence, e2.Evidence = nil, nil
+	if n := len(NormalizeDetectionsToCrypto(uuid.Nil, []models.Detection{e1, e2})); n != 2 {
+		t.Fatalf("evidence-less detections merged: %d", n)
+	}
+}
+
+func TestNormalizeDetectionsToCrypto_MergesEvidenceOfDuplicates(t *testing.T) {
+	a, b, c := dupDet("RSA", "K.java", 5, "s1"), dupDet("RSA", "K.java", 5, "s2"), dupDet("RSA", "K.java", 5, "s3")
+	a.Evidence[0].Snippet = "one"
+	b.Evidence[0].Snippet = "two"
+	c.Evidence[0].Snippet = "one" // exact duplicate of a's evidence
+	assets := NormalizeDetectionsToCrypto(uuid.Nil, []models.Detection{a, b, c})
+	if len(assets) != 1 {
+		t.Fatalf("got %d assets, want 1", len(assets))
+	}
+	if n := len(assets[0].Evidence); n != 2 {
+		t.Fatalf("evidence = %d entries, want 2: %+v", n, assets[0].Evidence)
+	}
+	if len(a.Evidence) != 1 {
+		t.Fatal("input evidence slice was mutated")
+	}
+}
+
+func TestNormalizeDetectionsToCrypto_EmptyNamesNeverMerged(t *testing.T) {
+	a, b := dupDet("", "K.java", 5, "s1"), dupDet("", "K.java", 5, "s2")
+	if n := len(NormalizeDetectionsToCrypto(uuid.Nil, []models.Detection{a, b})); n != 2 {
+		t.Fatalf("empty-name detections merged: %d assets", n)
+	}
+}

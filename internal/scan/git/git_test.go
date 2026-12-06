@@ -48,7 +48,7 @@ func TestGitService_CloneAndListFiles(t *testing.T) {
 	// perform clone
 	dest := filepath.Join(tmp, "clone")
 	gs := New()
-	if err := gs.Clone(context.Background(), src, nil, dest); err != nil {
+	if _, err := gs.Clone(context.Background(), src, nil, dest, CloneOptions{}); err != nil {
 		t.Fatalf("clone failed: %v", err)
 	}
 

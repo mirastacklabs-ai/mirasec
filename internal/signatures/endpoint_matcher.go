@@ -218,20 +218,17 @@ func MatchAndPersistCipherSignatures(ctx context.Context, st store.Store, scanID
 						if cn == val {
 							ok = true
 							note = fmt.Sprintf("cipher %s equals %s", cn, val)
-							break
 						}
 					case "contains":
 						if strings.Contains(cn, val) {
 							ok = true
 							note = fmt.Sprintf("cipher %s contains %s", cn, val)
-							break
 						}
 					case "regex":
 						re := regexp.MustCompile(val)
 						if re.MatchString(cn) {
 							ok = true
 							note = fmt.Sprintf("cipher %s matches regex", cn)
-							break
 						}
 					case "absent":
 						// handled after loop by checking ok
@@ -325,19 +322,20 @@ func MatchAndPersistCertificateSignatures(ctx context.Context, st store.Store, s
 						sz := pub.N.BitLen()
 						// val expected number
 						vn, _ := val.(float64)
-						if op == "lt" {
+						switch op {
+						case "lt":
 							ok = float64(sz) < vn
 							note = fmt.Sprintf("keySize=%d", sz)
-						} else if op == "lte" {
+						case "lte":
 							ok = float64(sz) <= vn
 							note = fmt.Sprintf("keySize=%d", sz)
-						} else if op == "gt" {
+						case "gt":
 							ok = float64(sz) > vn
 							note = fmt.Sprintf("keySize=%d", sz)
-						} else if op == "gte" {
+						case "gte":
 							ok = float64(sz) >= vn
 							note = fmt.Sprintf("keySize=%d", sz)
-						} else if op == "equals" {
+						case "equals":
 							ok = float64(sz) == vn
 							note = fmt.Sprintf("keySize=%d", sz)
 						}

@@ -13,21 +13,21 @@ The CBOM engine now uses a centralized, modern TLS handshake utility for all end
 - The handshake result can be extended with additional fields as needed for compliance or diagnostics.
 
 ### JSON Output
-- The handshake result is included in the CBOM/report JSON as an **optional, non-breaking field**: `x-mirasec-tls-handshake`.
-- The certificate chain is included as `x-mirasec-certificate-chain`.
+- The handshake result is included in the CBOM/report JSON as an **optional** `metadata.properties` entry named `mirasec:tls-handshake` (JSON-encoded value; the CycloneDX 1.6 schema allows no vendor keys at the top level).
+- The certificate chain is included as the property `mirasec:certificate-chain`.
 - These fields are only present if handshake/certificate data is available and do not affect existing UI or API consumers.
 
 ### Example
 ```json
 {
+  "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "x-mirasec-tls-handshake": {
-    "NegotiatedProtocol": "TLS1.3",
-    "CipherSuite": "TLS_AES_256_GCM_SHA384",
-    "ALPNProtocol": "h2",
-    "PeerCertificates": [ ... ]
-  },
-  "x-mirasec-certificate-chain": [ ... ]
+  "metadata": {
+    "properties": [
+      { "name": "mirasec:tls-handshake", "value": "{\"NegotiatedProtocol\":\"TLS1.3\", ...}" },
+      { "name": "mirasec:certificate-chain", "value": "[ ... ]" }
+    ]
+  }
 }
 ```
 

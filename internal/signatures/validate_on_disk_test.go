@@ -2,6 +2,7 @@ package signatures
 
 import (
 	"context"
+	"os"
 	"testing"
 )
 
@@ -12,7 +13,7 @@ import (
 func TestValidateOnDisk(t *testing.T) {
 	fs := &fakeStore{}
 	// Use the repository path where signatures are checked in.
-	_, _, err := SeedSignatures(context.Background(), fs, "../../signatures/codescan")
+	_, _, err := SeedSignatures(context.Background(), fs, os.DirFS("../../signatures"), "codescan")
 	if err != nil {
 		t.Fatalf("SeedSignatures returned error: %v", err)
 	}

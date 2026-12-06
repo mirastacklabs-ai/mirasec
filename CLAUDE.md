@@ -21,7 +21,6 @@ Don't spawn an agent for work that takes 1-3 tool calls.
 - Preflight: check prerequisites (tools, images, access) and raise every missing one in a single
   question.
 - Every brief repeats the constraints, because they don't carry across tasks:
-  - never modify the archived `miradorsec` repo;
   - never publish or push to `main` without the maintainer's OK;
   - the background-waiter rule from AGENTS.md.
 

@@ -9,16 +9,15 @@ import (
 func TestDeterminePFSPreference(t *testing.T) {
 	// Server with both a non-PFS and a PFS cipher available
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
-		MinVersion:               tls.VersionTLS12,
-		MaxVersion:               tls.VersionTLS12,
-		CipherSuites:             []uint16{tls.TLS_RSA_WITH_AES_128_CBC_SHA, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
-		PreferServerCipherSuites: true,
-		Certificates:             []tls.Certificate{generateSelfSignedCert(t)},
+		MinVersion:   tls.VersionTLS12,
+		MaxVersion:   tls.VersionTLS12,
+		CipherSuites: []uint16{tls.TLS_RSA_WITH_AES_128_CBC_SHA, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
+		Certificates: []tls.Certificate{generateSelfSignedCert(t)},
 	})
 	if err != nil {
 		t.Fatalf("failed to start TLS server: %v", err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -59,7 +58,7 @@ func TestDeterminePFSPreference_PFSPreferred(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to start TLS server: %v", err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	go func() {
 		for {
 			c, err := ln.Accept()

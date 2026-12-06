@@ -2,6 +2,9 @@ package endpoint
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -31,7 +34,7 @@ func (d *EndpointDetector) ExtractCertificateChain(endpoint string, serverName s
 		return nil, err
 	}
 	if res.Conn != nil {
-		defer res.Conn.Close()
+		defer func() { _ = res.Conn.Close() }()
 	}
 	state := res.Conn.ConnectionState()
 	if len(state.PeerCertificates) == 0 {
@@ -282,6 +285,7 @@ func (d *EndpointDetector) StoreCertificateAsset(ctx context.Context, scanID uui
 			"validChain_description":              "Whether the certificate chain is valid and trusted by the system",
 			"fingerprint":                         fingerprint,
 			"fingerprint_description":             "Unique SHA-256 hash identifier for this certificate (can be used to verify authenticity)",
+			"keySize":                             publicKeyBits(leaf.PublicKey),
 			"publicKeyAlgorithm":                  leaf.PublicKeyAlgorithm.String(),
 			"publicKeyAlgorithm_description":      "Cryptographic algorithm used for the public key (e.g., RSA, ECDSA)",
 			"signatureAlgorithm":                  leaf.SignatureAlgorithm.String(),
@@ -295,4 +299,18 @@ func (d *EndpointDetector) StoreCertificateAsset(ctx context.Context, scanID uui
 		DiscoveredAt: time.Now(),
 	}
 	return d.store.CreateCryptoAsset(ctx, asset)
+}
+
+// publicKeyBits returns the size in bits of an RSA, ECDSA or Ed25519 public
+// key, or 0 when the key type is not recognised.
+func publicKeyBits(pub any) int {
+	switch k := pub.(type) {
+	case *rsa.PublicKey:
+		return k.N.BitLen()
+	case *ecdsa.PublicKey:
+		return k.Curve.Params().BitSize
+	case ed25519.PublicKey:
+		return 256
+	}
+	return 0
 }

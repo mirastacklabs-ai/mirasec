@@ -3,11 +3,13 @@ package scanner
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -19,7 +21,6 @@ import (
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
-	"gopkg.in/yaml.v3"
 )
 
 // CodescanDetector evaluates signatures (rules) against a workspace to produce Component detections.
@@ -27,6 +28,15 @@ import (
 type CodescanDetector struct {
 	store      store.Store
 	NumWorkers int
+	// ArtifactDir receives the file->language map (mirasec_file_languages.json).
+	// It is never written into the scanned root; when empty no map is written.
+	ArtifactDir string
+	// IgnoreDirs and IgnoreExts extend the built-in ignore lists. They are set by
+	// mirasec's own configuration, never read from the scanned tree.
+	IgnoreDirs []string
+	IgnoreExts []string
+	// WalkStats describes the last Detect walk.
+	WalkStats WalkStats
 }
 
 // NewCodescanDetector creates a new detector backed by the provided store.
@@ -233,6 +243,9 @@ func detectLanguageAdvanced(path, content string) string {
 	return ""
 }
 
+// scanFileHook is called for each file a worker scans; tests inject panics here.
+var scanFileHook func(path string)
+
 // Detect walks `root` and evaluates signatures for matches. It returns detected items as models.Detection.
 // The implementation is intentionally simple: for regex patterns it searches file contents; for manifest patterns
 // it tries to match file basename or content contains indicated token. This is an MVP implementation for Task 4.
@@ -278,6 +291,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	type sigPattern struct {
 		sig       store.Signature
 		regexps   []*regexp.Regexp
+		regexIDs  []string // parallel to regexps: the pattern's own signatureId, when set
 		manifests []string
 	}
 
@@ -323,6 +337,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							continue
 						}
 						sp.regexps = append(sp.regexps, re)
+						sp.regexIDs = append(sp.regexIDs, strings.TrimSpace(p.SignatureId))
 						prometheusPatternsCompiled.WithLabelValues("codescan", "regex").Inc()
 						continue
 					}
@@ -331,6 +346,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						re, err := regexp.Compile(valStr)
 						if err == nil {
 							sp.regexps = append(sp.regexps, re)
+							sp.regexIDs = append(sp.regexIDs, strings.TrimSpace(p.SignatureId))
 							prometheusPatternsCompiled.WithLabelValues("codescan", "regex").Inc()
 						} else {
 							logging.Logger.Warnw("unsupported pattern type or invalid regex", "signature", s.ID, "type", p.Type, "value", valStr, "error", err)
@@ -356,6 +372,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							continue
 						}
 						sp.regexps = append(sp.regexps, re)
+						sp.regexIDs = append(sp.regexIDs, "")
 						prometheusPatternsCompiled.WithLabelValues("codescan", "regex").Inc()
 					}
 				}
@@ -367,26 +384,11 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	// Build a map of file -> detected language (basic extension-based detection)
 	fileLang := make(map[string]string)
 	var filePaths []string
-	// load ignore configuration (config.yaml) with sensible defaults
-	type cfgStruct struct {
-		Scan struct {
-			IgnoreDirs []string `yaml:"ignoreDirs"`
-			IgnoreExts []string `yaml:"ignoreExts"`
-		} `yaml:"scan"`
-	}
-	// default lists
+	// Ignore lists come only from mirasec itself (IgnoreDirs/IgnoreExts) and
+	// built-in defaults. The scanned tree and the process cwd are untrusted: a
+	// config.yaml there must never change what is scanned.
 	defaultDirs := []string{".git", ".github", ".gitlab", "node_modules", "vendor", "__pycache__", "dist", "target", "build"}
 	defaultExts := []string{".md", ".markdown", ".rst"}
-
-	var cfg cfgStruct
-	// try CONFIG_PATH env var first, then `config.yaml` in cwd
-	cfgPath := os.Getenv("CONFIG_PATH")
-	if cfgPath == "" {
-		cfgPath = "config.yaml"
-	}
-	if b, err := os.ReadFile(cfgPath); err == nil {
-		_ = yaml.Unmarshal(b, &cfg)
-	}
 
 	// construct lookup maps merging defaults with config values
 	ignoreDirs := make(map[string]bool)
@@ -397,44 +399,46 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	for _, e := range defaultExts {
 		ignoreExts[e] = true
 	}
-	for _, d := range cfg.Scan.IgnoreDirs {
+	for _, d := range d.IgnoreDirs {
 		if d != "" {
 			ignoreDirs[d] = true
 		}
 	}
-	for _, e := range cfg.Scan.IgnoreExts {
+	for _, e := range d.IgnoreExts {
 		if !strings.HasPrefix(e, ".") {
 			e = "." + e
 		}
 		ignoreExts[strings.ToLower(e)] = true
 	}
 
-	_ = filepath.WalkDir(root, func(path string, dentry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return nil
-		}
-		// skip directories that are known noise/metadata
-		if dentry.IsDir() {
-			base := filepath.Base(path)
-			if ignoreDirs[base] {
-				return fs.SkipDir
+	ws, walkErr := WalkSource(root, func(rel string, _ fs.DirEntry) error {
+		// extra, configurable ignore lists on top of WalkSource's built-ins
+		for _, part := range strings.Split(filepath.ToSlash(filepath.Dir(rel)), "/") {
+			if ignoreDirs[part] {
+				return nil
 			}
+		}
+		if ignoreExts[strings.ToLower(filepath.Ext(rel))] {
 			return nil
 		}
-		// skip files with noisy extensions
-		if ignoreExts[strings.ToLower(filepath.Ext(path))] {
-			return nil
-		}
+		path := filepath.Join(root, rel)
 		filePaths = append(filePaths, path)
 		fileLang[path] = detectLanguageByExtension(path)
 		return nil
 	})
-
-	// attempt to persist a small mapping file for later inspection (best-effort)
-	if jb, jerr := json.MarshalIndent(fileLang, "", "  "); jerr == nil {
-		_ = os.WriteFile(filepath.Join(root, "mirasec_file_languages.json"), jb, 0644)
+	d.WalkStats = ws
+	if walkErr != nil {
+		return nil, fmt.Errorf("walk %s: %w", root, walkErr)
 	}
 
+	writeFileLang := func() {
+		if d.ArtifactDir == "" {
+			return
+		}
+		if jb, jerr := json.MarshalIndent(fileLang, "", "  "); jerr == nil {
+			_ = os.WriteFile(filepath.Join(d.ArtifactDir, "mirasec_file_languages.json"), jb, 0o644)
+		}
+	}
 	// Build file path channel and worker pool for concurrent scanning
 	fileCh := make(chan string, 256)
 	var mu sync.Mutex
@@ -446,8 +450,25 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	// and rewrite the small mapping file for inspection (best-effort).
 
 	// worker function
+	// A panic in any worker is recovered, recorded, and stops the others; Detect
+	// then returns it as an error (stack to the log only).
+	ctx, stopAll := context.WithCancel(ctx)
+	defer stopAll()
+	var panicMu sync.Mutex
+	var panicErr error
 	worker := func(wg *sync.WaitGroup) {
 		defer wg.Done()
+		defer func() {
+			if r := recover(); r != nil {
+				logging.Logger.Errorw("codescan worker panicked", "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+				panicMu.Lock()
+				if panicErr == nil {
+					panicErr = fmt.Errorf("internal error: %v", r)
+				}
+				panicMu.Unlock()
+				stopAll()
+			}
+		}()
 		for path := range fileCh {
 			// allow cancellation
 			select {
@@ -456,6 +477,9 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 			default:
 			}
 			prometheusFilesScanned.WithLabelValues("codescan").Inc()
+			if scanFileHook != nil {
+				scanFileHook(path)
+			}
 			b, err := os.ReadFile(path)
 			if err != nil {
 				continue
@@ -469,10 +493,6 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 				if detected := detectLanguageAdvanced(path, content); detected != "" {
 					fileLangMu.Lock()
 					fileLang[path] = detected
-					// best-effort: rewrite mapping file
-					if jb, jerr := json.MarshalIndent(fileLang, "", "  "); jerr == nil {
-						_ = os.WriteFile(filepath.Join(root, "mirasec_file_languages.json"), jb, 0644)
-					}
 					fileLangMu.Unlock()
 					logging.Logger.Infow("advanced language detection used", "file", path, "language", detected)
 				} else {
@@ -537,12 +557,16 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 					continue
 				}
 				// check regexps
-				for _, re := range p.regexps {
+				for ri, re := range p.regexps {
 					// try to find a match and capture groups if present
 					idxs := re.FindStringSubmatchIndex(content)
 					if idxs != nil {
 						// idxs contains pairs of start/end positions for the full match and capture groups
 						compName := p.sig.ID
+						patternID := ""
+						if ri < len(p.regexIDs) {
+							patternID = p.regexIDs[ri]
+						}
 						// default snippet: full match
 						fullMatch := content[idxs[0]:idxs[1]]
 						snippet := fullMatch
@@ -616,6 +640,13 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							}},
 							Confidence: p.sig.Priority,
 						}
+						// a pattern that names itself (e.g. "rsa-generatekey") is a
+						// more precise algorithm name than the whole signature's id
+						// (only when no capture group already named the algorithm)
+						det.Metadata = map[string]any{"signatureId": p.sig.ID}
+						if patternID != "" && compName == p.sig.ID {
+							det.Metadata["patternId"] = patternID
+						}
 						mu.Lock()
 						dets = append(dets, det)
 						mu.Unlock()
@@ -642,17 +673,27 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 
 	// send discovered files to channel
 	go func() {
+		defer close(fileCh)
 		for _, p := range filePaths {
 			select {
 			case <-ctx.Done():
 				return
-			default:
+			case fileCh <- p:
 			}
-			fileCh <- p
 		}
-		close(fileCh)
 	}()
 	wg.Wait()
+
+	if panicErr != nil {
+		return nil, panicErr
+	}
+	// a cancelled job is a failed job: never return a partial result as success
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	// persist the mapping once, after content heuristics have settled (best-effort)
+	writeFileLang()
 
 	return dets, nil
 }

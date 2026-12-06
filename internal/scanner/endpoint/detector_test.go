@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"math/big"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -119,6 +120,7 @@ func TestEnumerateSupportedProtocolsTimeout(t *testing.T) {
 
 // minimal fake store that captures CreateCryptoAsset calls
 type fakeStoreCapture struct {
+	mu      sync.Mutex
 	created []models.CryptoAsset
 }
 
@@ -222,6 +224,8 @@ func (f *fakeStoreCapture) GetNetworkDiscoveryScanReportByReportID(ctx context.C
 }
 
 func (f *fakeStoreCapture) CreateCryptoAsset(ctx context.Context, a models.CryptoAsset) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.created = append(f.created, a)
 	return nil
 }

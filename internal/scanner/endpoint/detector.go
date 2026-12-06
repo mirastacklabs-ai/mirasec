@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid/v5"
-	"github.com/mirastacklabs-ai/mirasec/internal/cache/valkeycache"
+	"github.com/mirastacklabs-ai/mirasec/internal/cache"
 	"github.com/mirastacklabs-ai/mirasec/internal/logging"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
@@ -46,13 +46,15 @@ var (
 
 type EndpointDetector struct {
 	store          store.Store
-	cache          valkeycache.CacheClient
+	cache          cache.CacheClient
 	connPool       *TLSConnPool
 	timeout        time.Duration
 	maxRetries     int
 	userAgent      string
 	offensiveTests bool
 	concurrency    int
+	// revocationDial overrides the guarded dialer for CRL/OCSP fetches (tests only).
+	revocationDial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 func (d *EndpointDetector) SetConnPool(p *TLSConnPool) {
@@ -60,7 +62,7 @@ func (d *EndpointDetector) SetConnPool(p *TLSConnPool) {
 	SetDefaultConnPool(p)
 }
 
-func (d *EndpointDetector) SetCache(c valkeycache.CacheClient) { d.cache = c }
+func (d *EndpointDetector) SetCache(c cache.CacheClient) { d.cache = c }
 
 func NewEndpointDetector(store store.Store) *EndpointDetector {
 	return &EndpointDetector{
@@ -98,12 +100,16 @@ func (d *EndpointDetector) httpGet(ctx context.Context, url string, timeout time
 }
 
 // Add interface methods and scan logic in later phases
+// versionSSL30 is the SSLv3 wire version (0x0300). crypto/tls deprecated its
+// constant, but enumeration must still probe for SSLv3 servers.
+const versionSSL30 uint16 = 0x0300
+
 // Supported TLS protocol versions for enumeration
 var SupportedProtocols = []struct {
 	Name    string
 	Version uint16
 }{
-	{"SSLv3", tls.VersionSSL30},
+	{"SSLv3", versionSSL30},
 	{"TLS1.0", tls.VersionTLS10},
 	{"TLS1.1", tls.VersionTLS11},
 	{"TLS1.2", tls.VersionTLS12},
@@ -554,7 +560,7 @@ func (d *EndpointDetector) runSingleTargetScan(ctx context.Context, scanID uuid.
 
 	// Populate cache entry for this target when cache client available
 	if d.cache != nil {
-		payload := valkeycache.EndpointScan{Endpoint: target, GeneratedAt: time.Now().UTC()}
+		payload := cache.EndpointScan{Endpoint: target, GeneratedAt: time.Now().UTC()}
 		for _, p := range protocols {
 			if p.Supported {
 				payload.Protocols = append(payload.Protocols, p.Name)
@@ -583,7 +589,7 @@ func tlsVersionFromName(name string) uint16 {
 	case "TLS1.0":
 		return tls.VersionTLS10
 	case "SSLv3":
-		return tls.VersionSSL30
+		return versionSSL30
 	default:
 		return tls.VersionTLS12
 	}

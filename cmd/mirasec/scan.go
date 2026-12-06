@@ -1,0 +1,288 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	uuid "github.com/gofrs/uuid/v5"
+	"github.com/mirastacklabs-ai/mirasec/internal/app"
+	"github.com/mirastacklabs-ai/mirasec/internal/profile"
+	"github.com/mirastacklabs-ai/mirasec/internal/scan"
+	"github.com/mirastacklabs-ai/mirasec/pkg/models"
+)
+
+func init() {
+	register("scan", command{
+		Summary: "scan source code or a TLS endpoint and print a CBOM",
+		Run:     runScan,
+	})
+}
+
+const scanUsageFmt = `usage:
+  mirasec scan source <path|git-url> [--branch B] [flags]
+  mirasec scan endpoint <host:port> [--sni S] [flags]
+
+flags (all scans):
+  --format F        cbom (default, CycloneDX CBOM) or sarif (SARIF 2.1.0, source scans only)
+  --out FILE        write the output to FILE instead of stdout
+  --force           overwrite --out if it exists
+  --profile ID      show the deadline each finding has under a jurisdiction profile (%s)
+  --timeout D       give up after D (default 30m)
+  --data-dir DIR    database directory
+  --config FILE     config file
+
+exit codes: 0 clean, 1 vulnerable findings, 2 usage error, failure or timeout`
+
+var scanUsage = fmt.Sprintf(scanUsageFmt, strings.Join(profile.IDs(), ", "))
+
+// parseInterspersed parses flags that may appear before or after positionals.
+func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
+	var pos []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		args = fs.Args()
+		if len(args) == 0 {
+			return pos, nil
+		}
+		pos = append(pos, args[0])
+		args = args[1:]
+	}
+}
+
+func isGitURL(s string) bool {
+	return strings.Contains(s, "://") || strings.HasPrefix(s, "git@")
+}
+
+func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		_, _ = fmt.Fprintln(stderr, scanUsage)
+		return 2
+	}
+	kind, rest := args[0], args[1:]
+	if kind == "-h" || kind == "--help" {
+		_, _ = fmt.Fprintln(stdout, scanUsage)
+		return 0
+	}
+	if kind != "source" && kind != "endpoint" {
+		if kind == "network" {
+			_, _ = fmt.Fprintln(stderr, "mirasec: network scanning is not available in this version")
+		} else {
+			_, _ = fmt.Fprintf(stderr, "mirasec: unknown scan type %q\n", kind)
+		}
+		_, _ = fmt.Fprintln(stderr, scanUsage)
+		return 2
+	}
+
+	var cf commonFlags
+	fs := flag.NewFlagSet("scan "+kind, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	cf.bind(fs)
+	format := fs.String("format", "cbom", "output format: cbom or sarif (sarif: source scans only)")
+	out := fs.String("out", "", "write the output to this file instead of stdout")
+	force := fs.Bool("force", false, "overwrite --out if it exists")
+	timeout := fs.Duration("timeout", 30*time.Minute, "give up after this long")
+	branch := fs.String("branch", "", "git branch (source scans of a git URL)")
+	profID := fs.String("profile", "", "deadline profile id: "+strings.Join(profile.IDs(), ", "))
+	sni := fs.String("sni", "", "TLS server name (endpoint scans)")
+	pos, err := parseInterspersed(fs, rest)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(pos) != 1 {
+		_, _ = fmt.Fprintf(stderr, "mirasec: scan %s needs exactly one target\n%s\n", kind, scanUsage)
+		return 2
+	}
+	target := pos[0]
+	if *format != "cbom" && *format != "sarif" {
+		_, _ = fmt.Fprintf(stderr, "mirasec: unknown --format %q (want cbom or sarif)\n", *format)
+		return 2
+	}
+	if *format == "sarif" && kind != "source" {
+		_, _ = fmt.Fprintln(stderr, "mirasec: --format sarif is only available for source scans")
+		return 2
+	}
+
+	var prof *profile.Profile
+	if *profID != "" {
+		p, err := profile.Get(*profID)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "mirasec: %v\n", err)
+			return 2
+		}
+		prof = &p
+	}
+
+	if *out != "" && !*force {
+		if _, err := os.Stat(*out); err == nil {
+			_, _ = fmt.Fprintf(stderr, "mirasec: %s exists; use --force to overwrite\n", *out)
+			return 2
+		}
+	}
+	a, err := cf.newApp(ctx, scan.DispatchInline)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "mirasec: %v\n", err)
+		return 2
+	}
+	defer func() { _ = a.Close() }()
+
+	var id uuid.UUID
+	if kind == "source" {
+		req := app.SourceScanRequest{Branch: *branch}
+		if isGitURL(target) {
+			req.GitURL = target
+		} else {
+			req.Path = target
+		}
+		id, err = a.ScanSource(ctx, req)
+	} else {
+		id, err = a.ScanEndpoint(ctx, target, *sni)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "mirasec: %v\n", err)
+		return 2
+	}
+
+	job, err := a.Wait(ctx, id, *timeout, func(ev models.ProgressEvent) {
+		if ev.Type == "scan.progress" {
+			_, _ = fmt.Fprintln(stderr, progressLine(ev))
+		}
+	})
+	if err != nil {
+		a.Cancel(id)
+		_, _ = fmt.Fprintf(stderr, "mirasec: %v\n", err)
+		return 2
+	}
+	if job.Status != models.ScanStatusCompleted && job.Status != models.ScanStatusFailed {
+		a.Cancel(id)
+		_, _ = fmt.Fprintf(stderr, "mirasec: scan %s timed out after %s\n", id, *timeout)
+		return 2
+	}
+	sum, err := a.Summary(ctx, id)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "mirasec: %v\n", err)
+		return 2
+	}
+	if job.Status == models.ScanStatusFailed {
+		_, _ = fmt.Fprintf(stderr, "mirasec: scan %s failed: %s\n", id, sum.Error)
+		return 2
+	}
+
+	var doc []byte
+	if *format == "sarif" {
+		doc, err = sarifDocument(ctx, a, id, sarifRoot(target), stderr, prof)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "mirasec: %v\n", err)
+			return 2
+		}
+	} else {
+		env, err := a.CBOMForScan(ctx, id)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "mirasec: %v\n", err)
+			return 2
+		}
+		doc, err = json.MarshalIndent(env.CycloneDX, "", "  ")
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "mirasec: encode CBOM: %v\n", err)
+			return 2
+		}
+		doc = append(doc, '\n')
+	}
+	if *out != "" {
+		if err := writeFileAtomic(*out, doc); err != nil {
+			_, _ = fmt.Fprintf(stderr, "mirasec: write %s: %v\n", *out, err)
+			return 2
+		}
+	} else if _, err := stdout.Write(doc); err != nil {
+		_, _ = fmt.Fprintf(stderr, "mirasec: write stdout: %v\n", err)
+		return 2
+	}
+	writeSummaryProfile(stderr, sum, prof)
+	if sum.Vulnerable > 0 {
+		return 1
+	}
+	return 0
+}
+
+// writeFileAtomic writes via a temp file in the same directory, then renames.
+func writeFileAtomic(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".mirasec-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	_, werr := f.Write(data)
+	cerr := f.Close()
+	if err := errors.Join(werr, cerr); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Chmod(tmp, 0o644); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+func progressLine(ev models.ProgressEvent) string {
+	if m, _ := ev.Payload["message"].(string); m != "" {
+		return "progress: " + m
+	}
+	b, _ := json.Marshal(ev.Payload)
+	return "progress: " + string(b)
+}
+
+func writeSummary(w io.Writer, s *app.ScanSummary) { writeSummaryProfile(w, s, nil) }
+
+// writeSummaryProfile writes the summary; with a profile it adds one scope line
+// and a deadline per finding.
+func writeSummaryProfile(w io.Writer, s *app.ScanSummary, prof *profile.Profile) {
+	_, _ = fmt.Fprintf(w, "scan %s %s: %d vulnerable finding(s)", s.ScanID, strings.ToLower(s.Status), s.Vulnerable)
+	if len(s.ByPriority) > 0 {
+		keys := make([]string, 0, len(s.ByPriority))
+		for k := range s.ByPriority {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		parts := make([]string, 0, len(keys))
+		for _, k := range keys {
+			parts = append(parts, fmt.Sprintf("%s=%d", k, s.ByPriority[k]))
+		}
+		_, _ = fmt.Fprintf(w, " (%s)", strings.Join(parts, ", "))
+	}
+	_, _ = fmt.Fprintln(w)
+	if prof != nil {
+		_, _ = fmt.Fprintf(w, "profile %s (%s): %s\n", prof.ID, prof.Instrument, prof.Scope)
+	}
+	for _, f := range s.Top {
+		line := fmt.Sprintf("  [%s] %s at %s: %s", f.Priority, f.Asset, f.Location, f.Reason)
+		if f.RecommendedTarget != "" {
+			line += " -> " + f.RecommendedTarget
+		}
+		if prof != nil {
+			if d, inst, ok := prof.DeadlineFor(profile.Subject{Asset: f.Asset, Usage: f.Usage, Reason: f.Reason}); ok {
+				line += fmt.Sprintf("; deadline: %s (%s)", d, inst)
+			} else {
+				line += "; no deadline in " + prof.ID
+			}
+		}
+		_, _ = fmt.Fprintln(w, line)
+	}
+}

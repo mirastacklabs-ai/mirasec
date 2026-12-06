@@ -21,14 +21,12 @@ storage:
     max_open_conns: 1
     conn_max_lifetime_seconds: 0
   job_queue:
-    enabled: false
+    workers: 0
     poll_interval_ms: 500
     claim_lease_seconds: 300
     batch_size: 100
   mariadb:
     dsn: ""
-valkey:
-  url: ""
 signatures:
   base_dir: "signatures/codescan"
 quantum:
@@ -50,11 +48,10 @@ scanner:
 	t.Setenv("MIRASEC_SQLITE_WAL_MODE", "false")
 	t.Setenv("MIRASEC_SQLITE_MAX_OPEN_CONNS", "4")
 	t.Setenv("MIRASEC_MARIADB_DSN", "user:pass@tcp(localhost:3306)/db")
-	t.Setenv("MIRASEC_JOB_QUEUE_ENABLED", "true")
+	t.Setenv("MIRASEC_JOB_QUEUE_WORKERS", "3")
 	t.Setenv("MIRASEC_JOB_QUEUE_POLL_INTERVAL_MS", "250")
 	t.Setenv("MIRASEC_JOB_QUEUE_CLAIM_LEASE_SECONDS", "600")
 	t.Setenv("MIRASEC_JOB_QUEUE_BATCH_SIZE", "50")
-	t.Setenv("MIRASEC_VALKEY_URL", "redis://localhost:6379")
 	t.Setenv("MIRASEC_SIGNATURES_BASE_DIR", "sig/dir")
 
 	cfg, err := Load(path)
@@ -77,8 +74,8 @@ scanner:
 	if cfg.Storage.MariaDB.DSN != "user:pass@tcp(localhost:3306)/db" {
 		t.Errorf("MariaDB.DSN = %q", cfg.Storage.MariaDB.DSN)
 	}
-	if !cfg.Storage.JobQueue.Enabled {
-		t.Error("JobQueue.Enabled = false, want true")
+	if cfg.Storage.JobQueue.Workers != 3 {
+		t.Errorf("JobQueue.Workers = %d, want 3", cfg.Storage.JobQueue.Workers)
 	}
 	if cfg.Storage.JobQueue.PollIntervalMS != 250 {
 		t.Errorf("JobQueue.PollIntervalMS = %d, want 250", cfg.Storage.JobQueue.PollIntervalMS)
@@ -88,9 +85,6 @@ scanner:
 	}
 	if cfg.Storage.JobQueue.BatchSize != 50 {
 		t.Errorf("JobQueue.BatchSize = %d, want 50", cfg.Storage.JobQueue.BatchSize)
-	}
-	if cfg.Valkey.URL != "redis://localhost:6379" {
-		t.Errorf("Valkey.URL = %q", cfg.Valkey.URL)
 	}
 	if cfg.Signatures.BaseDir != "sig/dir" {
 		t.Errorf("Signatures.BaseDir = %q", cfg.Signatures.BaseDir)
@@ -110,8 +104,6 @@ storage:
     wal_mode: true
   mariadb:
     dsn: ""
-valkey:
-  url: ""
 signatures:
   base_dir: ""
 quantum:
@@ -128,12 +120,12 @@ scanner:
 		t.Fatalf("write config: %v", err)
 	}
 
-	t.Setenv("MIRASEC_JOB_QUEUE_ENABLED", "notabool")
+	t.Setenv("MIRASEC_SQLITE_WAL_MODE", "notabool")
 	_, err := Load(path)
 	if err == nil {
 		t.Fatal("expected error for invalid bool override")
 	}
-	if !contains(err.Error(), "invalid MIRASEC_JOB_QUEUE_ENABLED") {
+	if !contains(err.Error(), "invalid MIRASEC_SQLITE_WAL_MODE") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -186,8 +178,6 @@ storage:
     wal_mode: true
   mariadb:
     dsn: ""
-valkey:
-  url: ""
 signatures:
   base_dir: ""
 quantum:
@@ -210,5 +200,76 @@ scanner:
 	}
 	if cfg.Storage.NormalizedDriver() != "sqlite" {
 		t.Errorf("NormalizedDriver = %q, want sqlite", cfg.Storage.NormalizedDriver())
+	}
+}
+
+func TestLoad_EmptyConfigResolvesToSQLite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Storage.Driver != "sqlite" || cfg.Storage.NormalizedDriver() != "sqlite" {
+		t.Fatalf("driver = %q, want sqlite", cfg.Storage.Driver)
+	}
+	if cfg.Storage.SQLite.Path != "" {
+		t.Fatalf("sqlite path must stay unset so the app derives it from the data dir, got %q", cfg.Storage.SQLite.Path)
+	}
+	if d := Default().Storage.Driver; d != "sqlite" {
+		t.Fatalf("Default driver = %q", d)
+	}
+}
+
+func TestLoad_EmptyPathMissingFileUsesDefaultsAndEnv(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("MIRASEC_SQLITE_PATH", "/tmp/override.db")
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatalf("Load(\"\") with no config.yaml: %v", err)
+	}
+	if cfg.Storage.NormalizedDriver() != "sqlite" {
+		t.Fatalf("driver %q", cfg.Storage.Driver)
+	}
+	if cfg.Storage.SQLite.Path != "/tmp/override.db" {
+		t.Fatalf("env override not applied: %q", cfg.Storage.SQLite.Path)
+	}
+}
+
+func TestLoad_ExplicitMissingPathIsError(t *testing.T) {
+	if _, err := Load(filepath.Join(t.TempDir(), "nope.yaml")); err == nil {
+		t.Fatal("expected error for explicit missing path")
+	}
+}
+
+func TestResolve_IgnoresCwdConfigAndAppliesEnv(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("server:\n  port: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MIRASEC_SQLITE_PATH", "/tmp/x.db")
+	cfg, err := Resolve("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.Port != 8020 || cfg.Storage.SQLite.Path != "/tmp/x.db" {
+		t.Fatalf("cwd config.yaml leaked or env ignored: port=%d path=%q", cfg.Server.Port, cfg.Storage.SQLite.Path)
+	}
+}
+
+func TestResolve_FileOverDefaultsAndMissingFileErrors(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "c.yaml")
+	if err := os.WriteFile(p, []byte("server:\n  port: 9\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Resolve(p)
+	if err != nil || cfg.Server.Port != 9 || cfg.Storage.Driver != "sqlite" {
+		t.Fatalf("cfg=%+v err=%v", cfg.Server, err)
+	}
+	if _, err := Resolve(filepath.Join(t.TempDir(), "nope.yaml")); err == nil {
+		t.Fatal("missing explicit file must error")
 	}
 }

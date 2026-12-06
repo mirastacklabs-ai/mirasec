@@ -18,17 +18,17 @@ post-quantum readiness findings. It ships as one Go binary: `mirasec mcp` (stdio
 ## Toolchain: containers only
 Nothing is installed on the host. Go, golangci-lint, gitleaks, nmap and Node run in Docker.
 ```bash
-docker run --rm -v "$PWD":/src -v mirasec-gomod:/go/pkg/mod -w /src golang:1.25 go test ./...
+docker run --rm -v "$PWD":/src -v mirasec-gomod:/go/pkg/mod -w /src golang:1.26.11 go test ./...
 docker run --rm -v "$PWD":/src -v mirasec-gomod:/go/pkg/mod -w /src golangci/golangci-lint:latest golangci-lint run ./...
 docker run --rm -v "$PWD":/src -w /src zricethezav/gitleaks:latest dir /src
 ```
 Once the Makefile wraps these, use `make test`, `make lint` and `make secrets` instead.
 
 ## Code standards
-- Go 1.25, `gofmt` and `golangci-lint` clean.
+- Go 1.26.11, `gofmt` and `golangci-lint` clean.
 - Tests never touch real data stores or the network: use an in-memory or temp SQLite store and
   local TLS test servers. Tests needing nmap or the network sit behind the `integration` build tag.
-- Stable IDs are UUIDv5 (`github.com/gofrs/uuid/v5`).
+- Stable (content-derived) IDs are UUIDv5; submission and event IDs are UUIDv7 (`github.com/gofrs/uuid/v5`).
 - Dependencies: prefer Apache-2.0. Flag anything else in the PR and record it in `docs/licenses.md`.
 - No secrets in committed files. Local secrets go in a gitignored `.env.local`.
 - Stage files by name, never `git add .` or `git add -A`.
@@ -39,7 +39,6 @@ Once the Makefile wraps these, use `make test`, `make lint` and `make secrets` i
 - Ask the maintainer before any outward-facing or destructive action: pushing to `main`,
   force-push, publishing (npm, container registry, MCP registry), changing repo visibility,
   deleting branches, tags or releases.
-- The archived `miradorsec` repository is read-only. Never modify it.
 
 ## Clean workspace
 When work stops, everything is committed and pushed, with no stray branches or worktrees, no build

@@ -2,8 +2,12 @@ package scanner
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -243,5 +247,114 @@ func TestDetector_FiltersEndpointScanSignatures(t *testing.T) {
 	}
 	if !foundJavaDetection {
 		t.Error("expected to find detection from java source code signature")
+	}
+}
+
+// TestDetector_CancelledContextDoesNotLeakFeeder verifies a cancelled job
+// returns promptly and the file-feeder goroutine terminates (closes fileCh).
+func TestDetector_CancelledContextDoesNotLeakFeeder(t *testing.T) {
+	tmp := t.TempDir()
+	for i := 0; i < 600; i++ {
+		_ = os.WriteFile(filepath.Join(tmp, fmt.Sprintf("f%d.txt", i)), []byte("PASSWORD=x"), 0644)
+	}
+	fake := &fakeStoreForDetector{sigs: []store.Signature{{ID: "sig-pass", PatternsJSON: "PASSWORD=\\w+", Priority: 0.8}}}
+	d := NewCodescanDetector(fake)
+	d.NumWorkers = 1
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	before := runtime.NumGoroutine()
+	done := make(chan struct{})
+	go func() { _, _ = d.Detect(ctx, tmp); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Detect hung on a cancelled context")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for runtime.NumGoroutine() > before && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if n := runtime.NumGoroutine(); n > before {
+		t.Fatalf("goroutine leak after cancelled Detect: before=%d after=%d", before, n)
+	}
+}
+
+// Q05: a cancelled context is an error, never a partial success.
+func TestDetector_CancelledContextReturnsError(t *testing.T) {
+	tmp := t.TempDir()
+	for i := 0; i < 50; i++ {
+		_ = os.WriteFile(filepath.Join(tmp, fmt.Sprintf("f%d.txt", i)), []byte("PASSWORD=x"), 0644)
+	}
+	fake := &fakeStoreForDetector{sigs: []store.Signature{{ID: "sig-pass", PatternsJSON: "PASSWORD=\\w+", Priority: 0.8}}}
+	d := NewCodescanDetector(fake)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := d.Detect(ctx, tmp); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Detect on cancelled ctx err = %v, want context.Canceled", err)
+	}
+}
+
+// A CryptoPP::RSA match is named by its captured class, so it classifies as RSA.
+func TestDetector_CryptoPPClassNamedByCapture(t *testing.T) {
+	tmp := t.TempDir()
+	_ = os.WriteFile(filepath.Join(tmp, "a.cpp"), []byte("CryptoPP::RSA::PrivateKey k;\n"), 0644)
+	fake := &fakeStoreForDetector{sigs: []store.Signature{{ID: "cpp-crypto-symbols", Language: "cpp",
+		PatternsJSON: `[{"type":"regex","value":"\\bCryptoPP::(AES|RSA|AutoSeededRandomPool|GCM)\\b","signatureId":"cryptopp-classes"}]`, Priority: 0.8}}}
+	dets, err := NewCodescanDetector(fake).Detect(context.Background(), tmp)
+	if err != nil || len(dets) == 0 {
+		t.Fatalf("dets=%d err=%v", len(dets), err)
+	}
+	_, findings := ProduceCryptoAssetsAndFindings(uuid.Nil, dets, "")
+	if !findings[0].Vulnerable {
+		t.Fatalf("CryptoPP::RSA must classify vulnerable (component %q)", dets[0].ComponentName)
+	}
+}
+
+// A panic while scanning one file must surface as an error, not kill the process.
+func TestDetector_WorkerPanicBecomesError(t *testing.T) {
+	tmp := t.TempDir()
+	for i := 0; i < 20; i++ {
+		_ = os.WriteFile(filepath.Join(tmp, fmt.Sprintf("f%d.txt", i)), []byte("PASSWORD=x"), 0644)
+	}
+	scanFileHook = func(string) { panic("detector bug") }
+	defer func() { scanFileHook = nil }()
+	fake := &fakeStoreForDetector{sigs: []store.Signature{{ID: "sig-pass", PatternsJSON: "PASSWORD=\\w+", Priority: 0.8}}}
+	_, err := NewCodescanDetector(fake).Detect(context.Background(), tmp)
+	if err == nil || !strings.Contains(err.Error(), "detector bug") {
+		t.Fatalf("err = %v, want panic message", err)
+	}
+}
+
+// A08: a config.yaml inside the scanned tree (the process cwd in MCP/Action
+// mode) or named by CONFIG_PATH must never change what is scanned.
+func TestDetector_IgnoresConfigFromScannedTree(t *testing.T) {
+	tmp := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(tmp, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(tmp, "src", "a.txt"), []byte("PASSWORD=x"), 0o644)
+	cfg := "scan:\n  ignoreDirs: [src]\n  ignoreExts: [txt]\n"
+	_ = os.WriteFile(filepath.Join(tmp, "config.yaml"), []byte(cfg), 0o644)
+	t.Setenv("CONFIG_PATH", filepath.Join(tmp, "config.yaml"))
+	old, _ := os.Getwd()
+	if err := os.Chdir(tmp); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(old) }()
+
+	fake := &fakeStoreForDetector{sigs: []store.Signature{{ID: "sig-pass", PatternsJSON: "PASSWORD=\\w+", Priority: 0.8}}}
+	dets, err := NewCodescanDetector(fake).Detect(context.Background(), tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dets) != 1 {
+		t.Fatalf("scanned-tree config.yaml changed the scan: %d detections, want 1", len(dets))
+	}
+
+	// ignore lists injected by mirasec itself still work
+	d := NewCodescanDetector(fake)
+	d.IgnoreDirs = []string{"src"}
+	if dets, _ = d.Detect(context.Background(), tmp); len(dets) != 0 {
+		t.Fatalf("injected IgnoreDirs ignored: %d detections", len(dets))
 	}
 }

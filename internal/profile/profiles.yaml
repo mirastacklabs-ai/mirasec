@@ -1,0 +1,169 @@
+# Jurisdiction deadline profiles. Every date and quote is copied from the
+# issuer's own page, retrieved 2026-12-06 (see docs/deadlines.md). Not legal advice.
+profiles:
+  - id: nist-ir8547
+    name: NIST IR 8547
+    jurisdiction: US (NIST standards and guidelines)
+    instrument: NIST IR 8547
+    scope: Deprecate/disallow within NIST standards and guidelines.
+    deadline:
+      key-establishment: ke-disallow
+      signatures: sig-disallow
+      unknown: ke-disallow
+    milestones:
+      - id: ke-disallow
+        label: Key establishment disallowed
+        date: after 2035 (disallowed; deprecated after 2030)
+        category: key-establishment
+        quote: Disallowed after 2035
+        source: https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf
+        retrieved: "2026-12-06"
+      - id: ke-deprecate
+        label: Key establishment deprecated
+        date: after 2030
+        category: key-establishment
+        quote: Deprecated after 2030
+        source: https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf
+        retrieved: "2026-12-06"
+      - id: sig-disallow
+        label: Digital signatures disallowed
+        date: after 2035 (disallowed; deprecated after 2030)
+        category: signatures
+        quote: Disallowed after 2035
+        source: https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf
+        retrieved: "2026-12-06"
+      - id: sig-deprecate
+        label: Digital signatures deprecated
+        date: after 2030
+        category: signatures
+        quote: Deprecated after 2030
+        source: https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf
+        retrieved: "2026-12-06"
+      - id: scope
+        label: Scope statement
+        date: 2030 / 2035
+        category: info
+        quote: NIST will deprecate quantum-vulnerable public-key cryptography after 2030 and disallow its use under NIST standards and guidelines after 2035.
+        source: https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf
+        retrieved: "2026-12-06"
+
+  - id: us-eo14412
+    name: US Executive Order 14412
+    jurisdiction: US federal (HVAs and high impact systems, excluding NSS)
+    instrument: Executive Order 14412
+    scope: Applies to US federal HVAs and high impact systems (excl. NSS).
+    deadline:
+      key-establishment: ke
+      signatures: sig
+      unknown: ke
+    milestones:
+      - id: ke
+        label: PQC for key establishment
+        date: "2030-12-31"
+        category: key-establishment
+        quote: "transition all HVAs and high impact systems to use PQC for key establishment by December 31, 2030;"
+        source: https://www.whitehouse.gov/presidential-actions/2026/06/securing-the-nation-against-advanced-cryptographic-attacks/
+        retrieved: "2026-12-06"
+      - id: sig
+        label: PQC for digital signatures
+        date: "2031-12-31"
+        category: signatures
+        quote: "transition all HVAs and high impact systems to use PQC for digital signatures by December 31, 2031;"
+        source: https://www.whitehouse.gov/presidential-actions/2026/06/securing-the-nation-against-advanced-cryptographic-attacks/
+        retrieved: "2026-12-06"
+      - id: cbom
+        label: CISA CBOM minimum-elements guidance
+        date: within 270 days of 2026-06-22
+        category: info
+        quote: "Within 270 days of the date of this order, the Secretary of Homeland Security, through the Director of CISA, and in coordination with the Director of NIST, shall release public guidance describing the agencies' considered view as to the minimum elements for a cryptographic bill of materials."
+        source: https://www.whitehouse.gov/presidential-actions/2026/06/securing-the-nation-against-advanced-cryptographic-attacks/
+        retrieved: "2026-12-06"
+
+  - id: uk-ncsc
+    name: UK NCSC PQC migration timelines
+    jurisdiction: United Kingdom
+    instrument: UK NCSC PQC migration timelines
+    scope: UK NCSC guidance, not law. The per-finding date is the complete-migration date; earlier milestones are discovery by 2028 and highest-priority migrations by 2031. See docs/deadlines.md.
+    deadline:
+      key-establishment: complete
+      signatures: complete
+      unknown: complete
+    milestones:
+      - id: complete
+        label: Complete migration
+        date: "2035"
+        category: all-public-key
+        quote: Complete migration to PQC of all your systems, services and products
+        source: https://www.ncsc.gov.uk/guidance/pqc-migration-timelines
+        retrieved: "2026-12-06"
+      - id: discovery
+        label: Discovery and plan
+        date: "2028"
+        category: info
+        quote: "Carry out a full discovery exercise (assessing your estate to understand which services and infrastructure that depend on cryptography need to be upgraded to PQC)"
+        source: https://www.ncsc.gov.uk/guidance/pqc-migration-timelines
+        retrieved: "2026-12-06"
+      - id: priority
+        label: Highest-priority migrations
+        date: "2031"
+        category: info
+        quote: Carry out your early, highest-priority PQC migration activities
+        source: https://www.ncsc.gov.uk/guidance/pqc-migration-timelines
+        retrieved: "2026-12-06"
+
+  - id: eu
+    name: EU NIS Cooperation Group coordinated roadmap
+    jurisdiction: European Union
+    instrument: EU NIS Cooperation Group coordinated roadmap
+    scope: The per-finding date is the critical-infrastructure date (end of 2030); the press release sets no general completion date. An earlier milestone is to start transitioning by end of 2026. See docs/deadlines.md.
+    deadline:
+      key-establishment: critical
+      signatures: critical
+      unknown: critical
+    milestones:
+      - id: critical
+        label: Critical infrastructure transitioned
+        date: "2030-12-31"
+        category: all-public-key
+        quote: "At the same time, the protection of critical infrastructures should be transitioned to PQC as soon as possible, no later than by the end of 2030."
+        source: https://digital-strategy.ec.europa.eu/en/news/eu-reinforces-its-cybersecurity-post-quantum-cryptography
+        retrieved: "2026-12-06"
+      - id: start
+        label: Start transitioning
+        date: end of 2026
+        category: info
+        quote: "All Member States should start transitioning to post-quantum cryptography by the end of 2026."
+        source: https://digital-strategy.ec.europa.eu/en/news/eu-reinforces-its-cybersecurity-post-quantum-cryptography
+        retrieved: "2026-12-06"
+
+  - id: ca-cccs
+    name: CCCS ITSM.40.001 (Government of Canada)
+    jurisdiction: Canada (Government of Canada)
+    instrument: CCCS ITSM.40.001
+    scope: Applies to non-classified Government of Canada IT systems. The per-finding date is the completion date for remaining systems; earlier milestones are the departmental plan (April 2026) and high-priority systems (end of 2031). See docs/deadlines.md.
+    deadline:
+      key-establishment: remaining
+      signatures: remaining
+      unknown: remaining
+    milestones:
+      - id: remaining
+        label: Remaining systems migrated
+        date: "2035-12-31"
+        category: all-public-key
+        quote: "End of 2035: Completion of PQC migration of remaining systems"
+        source: https://www.cyber.gc.ca/en/guidance/roadmap-migration-post-quantum-cryptography-government-canada-itsm40001
+        retrieved: "2026-12-06"
+      - id: high-priority
+        label: High-priority systems migrated
+        date: end of 2031
+        category: info
+        quote: "End of 2031: Completion of PQC migration of high priority systems"
+        source: https://www.cyber.gc.ca/en/guidance/roadmap-migration-post-quantum-cryptography-government-canada-itsm40001
+        retrieved: "2026-12-06"
+      - id: plan
+        label: Initial departmental plan
+        date: April 2026
+        category: info
+        quote: "April 2026: Develop an initial departmental PQC migration plan"
+        source: https://www.cyber.gc.ca/en/guidance/roadmap-migration-post-quantum-cryptography-government-canada-itsm40001
+        retrieved: "2026-12-06"
