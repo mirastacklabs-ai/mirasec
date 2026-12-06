@@ -671,6 +671,11 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	}()
 	wg.Wait()
 
+	// a cancelled job is a failed job: never return a partial result as success
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
 	// persist the mapping once, after content heuristics have settled (best-effort)
 	writeFileLang()
 

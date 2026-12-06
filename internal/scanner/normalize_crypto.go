@@ -2,7 +2,6 @@ package scanner
 
 import (
 	"context"
-	"github.com/mirastacklabs-ai/mirasec/signatures"
 	"strings"
 	"time"
 
@@ -85,10 +84,10 @@ func ProduceCryptoAssetsAndFindings(scanID uuid.UUID, dets []models.Detection, p
 		if pol, err := quantum.LoadPolicyFromFile(policyPath); err == nil {
 			policy = pol
 		} else {
-			policy = embeddedPolicy()
+			policy = quantum.LoadDefaultPolicy()
 		}
 	} else {
-		policy = embeddedPolicy()
+		policy = quantum.LoadDefaultPolicy()
 	}
 	classifier := quantum.NewClassifier(policy)
 
@@ -97,14 +96,4 @@ func ProduceCryptoAssetsAndFindings(scanID uuid.UUID, dets []models.Detection, p
 		findings = append(findings, q)
 	}
 	return assets, findings
-}
-
-// embeddedPolicy loads standards/quantum-policy.yaml from the embedded signatures,
-// falling back to the built-in default policy if it cannot be parsed.
-func embeddedPolicy() quantum.Policy {
-	pol, err := quantum.LoadPolicyFromFS(signatures.FS, "standards/quantum-policy.yaml")
-	if err != nil {
-		return quantum.LoadDefaultPolicy()
-	}
-	return pol
 }

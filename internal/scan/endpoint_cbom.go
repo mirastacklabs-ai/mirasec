@@ -120,6 +120,10 @@ func (pm *ProcessManager) buildEndpointCBOM(ctx context.Context, job models.Scan
 	input["projectIdentifier"] = job.ProjectIdentifier
 	cbomID, err := b.ProcessEndpoints(ctx, job.ID, job.ProjectIdentifier, []map[string]any{input})
 	if err != nil {
+		if cbomID != "" {
+			// CBOM stored but its id could not be recorded in the job metadata
+			logging.Logger.Errorw("endpoint cbom stored but id not recorded", "scanId", job.ID.String(), "cbomId", cbomID, "error", err)
+		}
 		return fmt.Errorf("endpoint cbom: %w", err)
 	}
 	// the engine records cbomId and cbomObjectId in the job metadata itself

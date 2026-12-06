@@ -2,6 +2,7 @@ package cbom
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -116,4 +117,25 @@ func TestProcessEndpointScan_PersistsCryptAssets(t *testing.T) {
 	// check UpdateScanMetadata was called (no return value so just ensure no panic)
 	_ = eng
 
+}
+
+type failMetaStore struct{ *fakeStoreCapture }
+
+func (failMetaStore) UpdateScanMetadata(ctx context.Context, scanID uuid.UUID, m map[string]any) error {
+	return errors.New("meta write failed")
+}
+
+// Q09: when the cbomId metadata write fails after StoreCBOM, the id is still returned.
+func TestProcessEndpoints_MetadataFailureStillReturnsID(t *testing.T) {
+	fake := &fakeStoreCapture{}
+	eng := &CBOMEngine{store: failMetaStore{fake}}
+	scanID := uuid.NewV5(uuid.NamespaceDNS, "endpoint-meta-fail")
+	input := map[string]any{"scanId": scanID.String(), "endpoint": "example.com:443", "protocols": []string{"TLS1.3"}}
+	id, err := eng.ProcessEndpoints(context.Background(), scanID, "proj", []map[string]any{input})
+	if err == nil {
+		t.Fatal("expected the metadata error")
+	}
+	if len(fake.cboms) != 1 || id != fake.cboms[0].ID.String() {
+		t.Fatalf("id=%q want stored cbom id (stored=%d)", id, len(fake.cboms))
+	}
 }
