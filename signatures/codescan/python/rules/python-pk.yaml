@@ -1,0 +1,396 @@
+signatureId: python-public-key
+version: "0.1.2"
+language: python
+description: Python public-key APIs (cryptography, pycryptodome, pyOpenSSL, josepy, paramiko); one site per line
+tags: [public-key, crypto, python]
+prefilter: [generate_private_key, PrivateKey, ec., padding., PKCS1v15, ECDSA, load_pem, load_der, load_ssh, x509, RSA, ECC, DSA, DSS, ElGamal, pkcs1_15, PKCS1_, pss, crypto., jose, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, EdDSA, paramiko, secp, prime256v1, brainpool, dh., rsa.]
+patterns:
+  - signatureId: py-dsa-generate-private-key
+    type: regex
+    value: '\bdsa\.generate_private_key\s*\('
+    name: DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-dh-generate-private-key
+    type: regex
+    value: '\bdh\.generate_parameters\s*\(|\bdh\.generate_private_key\s*\('
+    name: DH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-bare-generate-private-key
+    type: regex
+    value: '[=(,]\s*generate_private_key\s*\(|\breturn\s+generate_private_key\s*\('
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: py-ed-x-private-key
+    type: regex
+    value: '\b(Ed25519|Ed448|X25519|X448)PrivateKey\.(?:generate|from_private_bytes)\s*\('
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-ec-curve
+    type: regex
+    value: '\bec\.(SECP[0-9]+[RK]1|BrainpoolP[0-9]+R1)\b'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-ec-ecdsa-class
+    type: regex
+    value: '\bec\.ECDSA\s*\(|(?:^|[^.\w])ECDSA\s*\('
+    name: ECDSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-ec-ecdh-class
+    type: regex
+    value: '\bec\.ECDH\s*\('
+    name: ECDH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-padding-pss
+    type: regex
+    value: '\bpadding\.PSS\s*\('
+    name: RSA-PSS
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-padding-oaep
+    type: regex
+    value: '\bpadding\.OAEP\s*\('
+    name: RSA-OAEP
+    usage: encryption
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-padding-pkcs1v15
+    type: regex
+    value: '\bpadding\.PKCS1v15\s*\(|(?:^|[^.\w])PKCS1v15\s*\('
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-load-private-key
+    type: regex
+    value: '\bload_(?:pem|der|ssh)_private_key\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-load-public-key
+    type: regex
+    value: '\bload_(?:pem|der|ssh)_public_key\s*\('
+    name: PUBLIC-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-x509-builder
+    type: regex
+    value: '\bx509\.(?:CertificateBuilder|CertificateSigningRequestBuilder)\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-x509-load
+    type: regex
+    value: '\bload_(?:pem|der)_x509_(?:certificate|csr)\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-rsa-numbers
+    type: regex
+    value: '\brsa\.RSA(?:Public|Private)Numbers\s*\('
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-dh-numbers
+    type: regex
+    value: '\bdh\.DHParameterNumbers\s*\('
+    name: DH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-pycryptodome-rsa
+    type: regex
+    value: '\bRSA\.(?:generate|construct|import_key|importKey)\s*\('
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-pycryptodome-ecc
+    type: regex
+    value: '\bECC\.(?:generate|construct|import_key)\s*\('
+    name: EC
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-pycryptodome-dsa
+    type: regex
+    value: '\bDSA\.(?:generate|construct|import_key|importKey)\s*\(|\bDSS\.new\s*\('
+    name: DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-pycryptodome-elgamal
+    type: regex
+    value: '\bElGamal\.(?:generate|construct)\s*\('
+    name: ElGamal
+    usage: encryption
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-pycryptodome-pkcs1-sign
+    type: regex
+    value: '\b(?:pkcs1_15|PKCS1_v1_5)\.new\s*\('
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-pycryptodome-pss
+    type: regex
+    value: '\bpss\.new\s*\('
+    name: RSA-PSS
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-pycryptodome-oaep
+    type: regex
+    value: '\bPKCS1_OAEP\.new\s*\('
+    name: RSA-OAEP
+    usage: encryption
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-pyopenssl-key-type
+    type: regex
+    value: '\bcrypto\.TYPE_(RSA)\b'
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-pyopenssl-key-type-dsa
+    type: regex
+    value: '\bcrypto\.TYPE_DSA\b'
+    name: DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-pyopenssl-key-type-ec
+    type: regex
+    value: '\bcrypto\.TYPE_EC\b'
+    name: EC
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-pyopenssl-load-privatekey
+    type: regex
+    value: '\bcrypto\.load_privatekey\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-pyopenssl-load-certificate
+    type: regex
+    value: '\bcrypto\.load_certificate(?:_request)?\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-jose-josepy-const
+    type: regex
+    value: '\bjose(?:py)?\.((?:RS|PS|ES)(?:256|384|512))\b'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-jose-bare-const
+    type: regex
+    value: '[=(\[]\s*((?:RS|PS|ES)(?:256|384|512))\b'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: py-jose-jwk-key
+    type: regex
+    value: '\bjose(?:py)?\.JWK(RSA|EC)\s*[(.]'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-jose-jwk-load
+    type: regex
+    value: '\bjose(?:py)?\.JWK\.(?:load|json_loads)\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: py-jose-quoted-alg
+    type: regex
+    value: '["\x27]((?:RS|PS)(?:256|384|512)|ES256K|ES(?:256|384|512))["\x27]'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: py-jose-quoted-eddsa
+    type: regex
+    value: '["\x27]EdDSA["\x27]'
+    name: EdDSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: py-paramiko-rsa
+    type: regex
+    value: '\bparamiko\.RSAKey\s*[.(]'
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-paramiko-ecdsa
+    type: regex
+    value: '\bparamiko\.ECDSAKey\s*[.(]'
+    name: ECDSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-paramiko-ed25519
+    type: regex
+    value: '\bparamiko\.Ed25519Key\s*[.(]'
+    name: Ed25519
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-paramiko-dsa
+    type: regex
+    value: '\bparamiko\.DSSKey\s*[.(]'
+    name: DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-curve-literal
+    type: regex
+    value: '(?:(?:[=,:]|\bor\b|\belse\b)[ \t]*|\[\s*)["\x27](secp(?:256|384|521)[rk]1|prime256v1|brainpoolP(?:256|384|512)r1)["\x27]'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
