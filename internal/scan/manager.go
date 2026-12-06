@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -412,7 +413,15 @@ func (pm *ProcessManager) recordError(ctx context.Context, id uuid.UUID, reason 
 }
 
 // execute routes a job to the runner registered for its scan type.
-func (pm *ProcessManager) execute(ctx context.Context, job models.ScanJob, scanType string) error {
+// A panic in the runner fails the job with the panic message; the stack goes to
+// the log only.
+func (pm *ProcessManager) execute(ctx context.Context, job models.ScanJob, scanType string) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			logging.Logger.Errorw("scan job panicked", "scanId", job.ID.String(), "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+			err = fmt.Errorf("internal error: %v", r)
+		}
+	}()
 	if scanType == "" {
 		scanType = ScanTypeSourceCode
 	}

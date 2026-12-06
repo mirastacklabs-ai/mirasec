@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -239,6 +240,9 @@ func detectLanguageAdvanced(path, content string) string {
 	return ""
 }
 
+// scanFileHook is called for each file a worker scans; tests inject panics here.
+var scanFileHook func(path string)
+
 // Detect walks `root` and evaluates signatures for matches. It returns detected items as models.Detection.
 // The implementation is intentionally simple: for regex patterns it searches file contents; for manifest patterns
 // it tries to match file basename or content contains indicated token. This is an MVP implementation for Task 4.
@@ -458,8 +462,25 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	// and rewrite the small mapping file for inspection (best-effort).
 
 	// worker function
+	// A panic in any worker is recovered, recorded, and stops the others; Detect
+	// then returns it as an error (stack to the log only).
+	ctx, stopAll := context.WithCancel(ctx)
+	defer stopAll()
+	var panicMu sync.Mutex
+	var panicErr error
 	worker := func(wg *sync.WaitGroup) {
 		defer wg.Done()
+		defer func() {
+			if r := recover(); r != nil {
+				logging.Logger.Errorw("codescan worker panicked", "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+				panicMu.Lock()
+				if panicErr == nil {
+					panicErr = fmt.Errorf("internal error: %v", r)
+				}
+				panicMu.Unlock()
+				stopAll()
+			}
+		}()
 		for path := range fileCh {
 			// allow cancellation
 			select {
@@ -468,6 +489,9 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 			default:
 			}
 			prometheusFilesScanned.WithLabelValues("codescan").Inc()
+			if scanFileHook != nil {
+				scanFileHook(path)
+			}
 			b, err := os.ReadFile(path)
 			if err != nil {
 				continue
@@ -671,6 +695,9 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	}()
 	wg.Wait()
 
+	if panicErr != nil {
+		return nil, panicErr
+	}
 	// a cancelled job is a failed job: never return a partial result as success
 	if err := ctx.Err(); err != nil {
 		return nil, err

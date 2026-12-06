@@ -2,13 +2,16 @@ package scan
 
 import (
 	"context"
+	"fmt"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"time"
 
 	"github.com/mirastacklabs-ai/mirasec/internal/config"
 	"github.com/mirastacklabs-ai/mirasec/internal/logging"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
+	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 )
 
 // RunScanWorkers polls the SQL-backed scan_jobs table for pending queue jobs and
@@ -68,11 +71,23 @@ func workerLoop(ctx context.Context, q store.ScanJobQueue, pm *ProcessManager, c
 				break
 			}
 			logging.Logger.Infow("scan worker claimed job", "scanId", job.ID.String())
-			if err := pm.RunClaimedJob(ctx, *job); err != nil {
+			if err := runClaimedSafely(ctx, pm, *job); err != nil {
 				logging.Logger.Errorw("scan worker job failed", "scanId", job.ID.String(), "error", err)
 			}
 		}
 	}
+}
+
+// runClaimedSafely keeps a panic outside the job runner (which execute already
+// recovers) from killing the worker loop and the process.
+func runClaimedSafely(ctx context.Context, pm *ProcessManager, job models.ScanJob) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			logging.Logger.Errorw("scan worker panicked", "scanId", job.ID.String(), "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+			err = fmt.Errorf("internal error: %v", r)
+		}
+	}()
+	return pm.RunClaimedJob(ctx, job)
 }
 
 func leaseLoop(ctx context.Context, q store.ScanJobQueue, cfg config.JobQueueConfig) {

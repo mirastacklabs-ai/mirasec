@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -306,5 +307,20 @@ func TestDetector_CryptoPPClassNamedByCapture(t *testing.T) {
 	_, findings := ProduceCryptoAssetsAndFindings(uuid.Nil, dets, "")
 	if !findings[0].Vulnerable {
 		t.Fatalf("CryptoPP::RSA must classify vulnerable (component %q)", dets[0].ComponentName)
+	}
+}
+
+// A panic while scanning one file must surface as an error, not kill the process.
+func TestDetector_WorkerPanicBecomesError(t *testing.T) {
+	tmp := t.TempDir()
+	for i := 0; i < 20; i++ {
+		_ = os.WriteFile(filepath.Join(tmp, fmt.Sprintf("f%d.txt", i)), []byte("PASSWORD=x"), 0644)
+	}
+	scanFileHook = func(string) { panic("detector bug") }
+	defer func() { scanFileHook = nil }()
+	fake := &fakeStoreForDetector{sigs: []store.Signature{{ID: "sig-pass", PatternsJSON: "PASSWORD=\\w+", Priority: 0.8}}}
+	_, err := NewCodescanDetector(fake).Detect(context.Background(), tmp)
+	if err == nil || !strings.Contains(err.Error(), "detector bug") {
+		t.Fatalf("err = %v, want panic message", err)
 	}
 }
