@@ -175,11 +175,19 @@ func TestUpdateStatusPublishesToValkeyAndAppendsEvent(t *testing.T) {
 	}
 }
 
-func TestRequestScan_RequiresProjectIdentifier(t *testing.T) {
-	pm := NewProcessManager(nil, nil, nil, nil, nil)
-	_, _, err := pm.RequestScan(context.Background(), ScanRequest{GitURL: "https://example.com/repo.git"})
-	if err == nil {
-		t.Fatalf("expected error when projectIdentifier missing")
+func TestRequestScan_DefaultsProjectIdentifierFromRepoName(t *testing.T) {
+	var lastJob models.ScanJob
+	fs := &fakeStoreForTest{createHook: func(job models.ScanJob) error {
+		lastJob = job
+		return nil
+	}}
+	pm := NewProcessManager(nil, fs, nil, nil, nil)
+	pm.SetDurableQueueDispatch(true)
+	if _, _, err := pm.RequestScan(context.Background(), ScanRequest{GitURL: "https://example.com/org/repo.git"}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if lastJob.ProjectIdentifier != "repo" {
+		t.Fatalf("projectIdentifier = %q, want repo", lastJob.ProjectIdentifier)
 	}
 }
 
@@ -644,5 +652,16 @@ func TestRunClaimedJob_ExecutesEngine(t *testing.T) {
 	}
 	if !foundRunning {
 		t.Errorf("statusHistory = %v, want RUNNING at some point", statusHistory)
+	}
+}
+
+func TestRequestScan_RequiresExactlyOneSource(t *testing.T) {
+	pm := NewProcessManager(nil, &spyStore{}, nil, nil, nil)
+	ctx := context.Background()
+	if _, _, err := pm.RequestScan(ctx, ScanRequest{ProjectIdentifier: "p", GitURL: "https://x/y.git", Path: "/tmp/y"}); err == nil || err.Error() != "exactly one of gitUrl or path is required" {
+		t.Fatalf("both set: err = %v", err)
+	}
+	if _, _, err := pm.RequestScan(ctx, ScanRequest{ProjectIdentifier: "p"}); err == nil || err.Error() != "exactly one of gitUrl or path is required" {
+		t.Fatalf("neither set: err = %v", err)
 	}
 }

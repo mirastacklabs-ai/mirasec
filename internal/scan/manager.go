@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +24,7 @@ import (
 type ScanRequest struct {
 	ProjectIdentifier string         `json:"projectIdentifier"`
 	GitURL            string         `json:"gitUrl"`
+	Path              string         `json:"path,omitempty"`
 	Branch            string         `json:"branch,omitempty"`
 	Revision          string         `json:"revision,omitempty"`
 	RequestedBy       string         `json:"requestedBy,omitempty"`
@@ -112,13 +115,30 @@ func (pm *ProcessManager) Start(ctx context.Context) {
 
 // RequestScan persists the job metadata and enqueues or executes the work.
 func (pm *ProcessManager) RequestScan(ctx context.Context, req ScanRequest) (uuid.UUID, uuid.UUID, error) {
-	if strings.TrimSpace(req.GitURL) == "" {
-		return uuid.Nil, uuid.Nil, fmt.Errorf("gitUrl is required")
+	hasURL := strings.TrimSpace(req.GitURL) != ""
+	hasPath := strings.TrimSpace(req.Path) != ""
+	if hasURL == hasPath {
+		return uuid.Nil, uuid.Nil, fmt.Errorf("exactly one of gitUrl or path is required")
+	}
+	source := req.GitURL
+	if hasPath {
+		abs, err := filepath.Abs(req.Path)
+		if err != nil {
+			return uuid.Nil, uuid.Nil, fmt.Errorf("invalid path: %w", err)
+		}
+		if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
+			return uuid.Nil, uuid.Nil, fmt.Errorf("path %q is not a readable directory", req.Path)
+		}
+		req.Path = abs
+		source = abs
+	}
+	if strings.TrimSpace(req.ProjectIdentifier) == "" {
+		req.ProjectIdentifier = strings.TrimSuffix(filepath.Base(strings.TrimRight(source, "/")), ".git")
 	}
 	if strings.TrimSpace(req.ProjectIdentifier) == "" {
 		return uuid.Nil, uuid.Nil, fmt.Errorf("projectIdentifier is required")
 	}
-	if req.Branch == "" {
+	if hasURL && req.Branch == "" {
 		req.Branch = "main"
 	}
 	// Include the API request timestamp and project identifier as part of
@@ -126,7 +146,7 @@ func (pm *ProcessManager) RequestScan(ctx context.Context, req ScanRequest) (uui
 	// are uniquely identified by gitUrl + projectIdentifier + submission time.
 	ts := time.Now().UTC()
 	logging.Logger.Debugw("requesting source scan", "gitUrl", req.GitURL, "projectIdentifier", req.ProjectIdentifier, "requestedBy", req.RequestedBy, "branch", req.Branch, "revision", req.Revision)
-	scanID := models.NewScanIDFromSubmission(req.GitURL, req.ProjectIdentifier, ts)
+	scanID := models.NewScanIDFromSubmission(source, req.ProjectIdentifier, ts)
 	// Provisional CBOM ID (will be replaced by real CBOM id after generation)
 	cbomName := fmt.Sprintf("cbom:provisional:%s:%s", scanID.String(), ts)
 	cbomID := uuid.NewV5(models.NamespaceUUID, cbomName)
@@ -138,6 +158,9 @@ func (pm *ProcessManager) RequestScan(ctx context.Context, req ScanRequest) (uui
 	// mark as a source code (CBOM) scan so downstream workers and status
 	// routing can distinguish scan types.
 	req.Metadata["scanType"] = "sourcecode"
+	if hasPath {
+		req.Metadata["path"] = req.Path
+	}
 
 	job := models.ScanJob{
 		ID:                scanID,
@@ -558,7 +581,12 @@ func (pm *ProcessManager) jobFromMessage(msg valkey.JobMessage) (models.ScanJob,
 }
 
 func (pm *ProcessManager) engineInput(job models.ScanJob) map[string]any {
-	input := map[string]any{"repo": job.GitURL, "scanId": job.ID.String()}
+	input := map[string]any{"scanId": job.ID.String()}
+	if p, ok := job.Metadata["path"].(string); ok && p != "" && job.GitURL == "" {
+		input["path"] = p
+	} else {
+		input["repo"] = job.GitURL
+	}
 	if job.Branch != "" {
 		input["branch"] = job.Branch
 	}

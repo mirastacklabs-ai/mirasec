@@ -33,6 +33,13 @@ func NormalizeDetectionsToCrypto(scanID uuid.UUID, dets []models.Detection) []mo
 				name = n
 			}
 		}
+		// prefer the matching pattern's own id (e.g. "rsa-generatekey") over the
+		// coarse signature id so the quantum policy can match on the algorithm
+		if d.Metadata != nil {
+			if pid, ok := d.Metadata["patternId"].(string); ok && pid != "" {
+				name = pid
+			}
+		}
 		// normalize to an uppercase canonical form for matching in classifier
 		normName := strings.ToUpper(name)
 

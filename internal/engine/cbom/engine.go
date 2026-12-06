@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	gogit "github.com/go-git/go-git/v5"
 	uuid "github.com/gofrs/uuid/v5"
 	"github.com/mirastacklabs-ai/mirasec/internal/cache/valkeycache"
 	"github.com/mirastacklabs-ai/mirasec/internal/engine"
@@ -93,6 +94,9 @@ func (c *CBOMEngine) ProcessScan(ctx context.Context, input any) (string, error)
 				return c.processRepo(ctx, m)
 			}
 		}
+		if p, ok := m["path"].(string); ok && p != "" {
+			return c.processRepo(ctx, m)
+		}
 	}
 	id := fmt.Sprintf("cbom-scan:%v", input)
 	return id, nil
@@ -136,10 +140,20 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 			repoURL = s
 		}
 	}
+	// A local path is scanned in place: no clone, no temp copy, no writes.
+	localPath := ""
+	if pv, ok := input["path"].(string); ok && pv != "" {
+		abs, err := filepath.Abs(pv)
+		if err != nil {
+			return "", err
+		}
+		localPath = abs
+		repoURL = ""
+	}
 	// create a temp workdir that embeds the repository name for easier tracing
 	// derive a simple repo name from the repo URL and sanitize it
 	repoName := "repo"
-	if repoURL != "" {
+	if repoURL != "" && localPath == "" {
 		repoName = strings.TrimSuffix(filepath.Base(repoURL), ".git")
 		// sanitize to avoid path characters
 		reSan := regexp.MustCompile(`[^a-zA-Z0-9._-]`)
@@ -148,16 +162,36 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 			repoName = "repo"
 		}
 	}
-	tmp, err := os.MkdirTemp("", fmt.Sprintf("cbom-clone-%s-", repoName))
+	var tmp string
+	if localPath != "" {
+		fi, err := os.Stat(localPath)
+		if err != nil {
+			return "", err
+		}
+		if !fi.IsDir() {
+			return "", fmt.Errorf("path %q is not a directory", localPath)
+		}
+		tmp = localPath
+		logging.Logger.Infow("processing local path", "path", localPath)
+	} else {
+		var err error
+		tmp, err = os.MkdirTemp("", fmt.Sprintf("cbom-clone-%s-", repoName))
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = os.RemoveAll(tmp) }()
+		gs := gitpkg.New()
+		if err := gs.Clone(ctx, repoURL, nil, tmp); err != nil {
+			return "", err
+		}
+		logging.Logger.Infow("processing repo", "repo", repoURL, "workdir", tmp)
+	}
+	// Artifacts (the file->language map) never go into the scanned root.
+	artifactDir, err := os.MkdirTemp("", "mirasec-artifacts-")
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	gs := gitpkg.New()
-	if err := gs.Clone(ctx, repoURL, nil, tmp); err != nil {
-		return "", err
-	}
-	logging.Logger.Infow("processing repo", "repo", repoURL, "workdir", tmp)
+	defer func() { _ = os.RemoveAll(artifactDir) }()
 	components, err := c.scanner.Detect(ctx, tmp)
 	if err != nil {
 		return "", err
@@ -171,8 +205,16 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		}
 	}
 
+	// Run codescan detector to produce detections. Persist detections only when
+	// a store is configured; but always run the detector so we can derive
+	// cryptographic evidence even when persistence is disabled.
+	var dets []models.Detection
+	// scanID was parsed earlier (if provided) for deterministic bom-ref generation
+	cd := scanner.NewCodescanDetector(c.store)
+	cd.ArtifactDir = artifactDir
+	dets, derr := cd.Detect(ctx, tmp)
 	// Attempt to load the file->language mapping produced by the codescan detector
-	fileLangPath := filepath.Join(tmp, "mirasec_file_languages.json")
+	fileLangPath := filepath.Join(artifactDir, "mirasec_file_languages.json")
 	fileLang := map[string]string{}
 	if b, err := os.ReadFile(fileLangPath); err == nil {
 		_ = json.Unmarshal(b, &fileLang)
@@ -185,13 +227,6 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		}
 	}
 
-	// Run codescan detector to produce detections. Persist detections only when
-	// a store is configured; but always run the detector so we can derive
-	// cryptographic evidence even when persistence is disabled.
-	var dets []models.Detection
-	// scanID was parsed earlier (if provided) for deterministic bom-ref generation
-	cd := scanner.NewCodescanDetector(c.store)
-	dets, derr := cd.Detect(ctx, tmp)
 	if derr != nil {
 		logging.Logger.Errorw("codescan detector error", "error", derr)
 	} else {
@@ -665,6 +700,15 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 	if len(fileLang) > 0 {
 		bom["x-mirasec-file-languages"] = fileLang
 	}
+	if localPath != "" {
+		props := []map[string]any{{"name": "mirasec:source.path", "value": localPath}}
+		if r, err := gogit.PlainOpen(localPath); err == nil {
+			if head, err := r.Head(); err == nil {
+				props = append(props, map[string]any{"name": "mirasec:source.commit", "value": head.Hash().String()})
+			}
+		}
+		bom["metadata"] = map[string]any{"properties": props}
+	}
 	if len(cryptAssets) > 0 {
 		bom["x-mirasec-cryptographic-assets"] = cryptAssets
 	}
@@ -714,8 +758,9 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 			}
 			// If storing the CBOM succeeded, attempt to remove the temporary
 			// clone directory used for the scan to avoid leaving artifacts.
+			// A local path is the user's own folder and is never removed.
 			if err == nil {
-				if tmp != "" {
+				if tmp != "" && localPath == "" {
 					if remErr := os.RemoveAll(tmp); remErr != nil {
 						logging.Logger.Errorw("failed to remove tmp clone dir", "dir", tmp, "error", remErr)
 					} else {
@@ -728,7 +773,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 				// Only update scan metadata if the ScanJob exists; avoid creating orphan scan records.
 				if sj, err := c.store.GetScanJob(ctx, scanID); err == nil && sj != nil {
 					// include gitUrl (when available) in scan metadata and CBOM metadata for traceability
-					meta := map[string]any{"quantumReadiness": qr}
+					meta := map[string]any{"quantumReadiness": qr, "walkStats": cd.WalkStats}
 					if repoURL != "" {
 						meta["gitUrl"] = repoURL
 					}
