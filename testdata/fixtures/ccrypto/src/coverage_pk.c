@@ -48,6 +48,7 @@ void openssl_pk_coverage(RSA *rsa, EVP_PKEY *pkey, EVP_PKEY_CTX *ctx, BIO *bio, 
     PEM_read_bio_PUBKEY_ex(bio, NULL, NULL, NULL, NULL, NULL); // mirasec:expect PUBLIC-KEY
     d2i_PrivateKey_ex(EVP_PKEY_NONE, NULL, NULL, 0, NULL, NULL); // mirasec:expect PRIVATE-KEY
     d2i_PUBKEY_ex(NULL, NULL, 0, NULL, NULL); // mirasec:expect PUBLIC-KEY
+    PEM_write_bio_PrivateKey_traditional(bio, pkey, NULL, NULL, 0, NULL, NULL); // mirasec:expect PRIVATE-KEY
     EVP_RSA_gen(3072); // mirasec:expect RSA
     EVP_EC_gen("P-256"); // mirasec:expect EC,TLS-KEX-CLASSICAL
     // RSA_generate_key_ex(rsa, 2048, NULL, NULL);

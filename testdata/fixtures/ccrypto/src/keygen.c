@@ -21,7 +21,6 @@ int make_keys(DH *dh, const unsigned char *msg, size_t len)
     EVP_PKEY_CTX *k4 = EVP_PKEY_CTX_new_from_name(NULL, "X448", NULL); // mirasec:expect X448,TLS-KEX-CLASSICAL (known limit: the bare group-name literal rule also fires)
     EVP_MD_CTX *md = EVP_MD_CTX_new();
     EVP_DigestSignInit(md, NULL, EVP_sha256(), NULL, NULL); // mirasec:expect PRIVATE-KEY
-    fprintf(stderr, "EVP_DigestSignInit failed\n");
     DH_free(dh);
     RSA_free(rsa);
     return bits;

@@ -1,13 +1,13 @@
 signatureId: cpp-pk-libs
 version: "0.1.2"
 language: cpp
-description: "Public-key construction and key-generation sites of Crypto++ and Botan (C++ only). Declarations, parameters, fields and template arguments are not sites. Known limit: `using namespace CryptoPP;` unqualified names are not matched."
+description: "Public-key construction and key-generation sites of Crypto++ and Botan (C++ only). Declarations, parameters, fields and template arguments are not sites. Known limits: `using namespace CryptoPP;` unqualified names are not matched; a function declaration whose parameters are a single bare identifier looks like a construction."
 tags: [crypto,cpp,public-key]
 prefilter: ["CryptoPP::", "Botan::"]
 patterns:
   - signatureId: cryptopp-rsa
     type: regex
-    value: '\bCryptoPP::(?:Invertible)?RSAFunction\s+\w+\s*[({]\s*[^)}\s]|\bCryptoPP::InvertibleRSAFunction\s+\w+\s*;(?:\s|//[^\n]*|/\*[^*]*\*/)*\w+\s*\.\s*(?:Initialize|GenerateRandom\w*|GenerateKeyPair)\s*\(|\bCryptoPP::RSA::(?:Private|Public)Key\s+\w+\s*[({]\s*[^)}\s]|\bCryptoPP::RSA(?:ES|SS)(?:_\w+|(?:<[^;(){}]*>)?)(?:::\w+)?\s+\w+\s*[({]\s*[^)}\s]'
+    value: '\bCryptoPP::(?:Invertible)?RSAFunction\s+\w+\s*(?:\(\s*[\w.:>*&"-]+(?:\([^()]*\))?\s*[,)]|\{\s*[^)}\s])|\bCryptoPP::InvertibleRSAFunction\s+\w+\s*;(?:\s|//[^\n]*|/\*[^*]*\*/)*\w+\s*\.\s*(?:Initialize|GenerateRandom\w*|GenerateKeyPair)\s*\(|\bCryptoPP::RSA::(?:Private|Public)Key\s+\w+\s*(?:\(\s*[\w.:>*&"-]+(?:\([^()]*\))?\s*[,)]|\{\s*[^)}\s])|\bCryptoPP::RSA::(?:Private|Public)Key\s+\w+\s*;(?:\s|//[^\n]*|/\*[^*]*\*/)*\w+\s*\.\s*(?:Initialize|GenerateRandom\w*|GenerateKeyPair)\s*\(|\bCryptoPP::RSA(?:ES|SS)(?:_\w+|(?:<[^;(){}]*>)?)(?:::\w+)?\s+\w+\s*(?:\(\s*[\w.:>*&"-]+(?:\([^()]*\))?\s*[,)]|\{\s*[^)}\s])'
     name: RSA
     assetType: algorithm
     scope: file
@@ -17,7 +17,7 @@ patterns:
 
   - signatureId: cryptopp-ecdsa
     type: regex
-    value: '\bCryptoPP::ECDSA(?:<[^;(){}]*>)?::(?:Signer|Verifier|PrivateKey|PublicKey)\s+\w+\s*[({]\s*[^)}\s]|\bCryptoPP::ECDSA(?:<[^;(){}]*>)?::PrivateKey\s+\w+\s*;(?:\s|//[^\n]*|/\*[^*]*\*/)*\w+\s*\.\s*(?:Initialize|GenerateRandom\w*|GenerateKeyPair)\s*\('
+    value: '\bCryptoPP::ECDSA(?:<[^;(){}]*>)?::(?:Signer|Verifier|PrivateKey|PublicKey)\s+\w+\s*(?:\(\s*[\w.:>*&"-]+(?:\([^()]*\))?\s*[,)]|\{\s*[^)}\s])|\bCryptoPP::ECDSA(?:<[^;(){}]*>)?::PrivateKey\s+\w+\s*;(?:\s|//[^\n]*|/\*[^*]*\*/)*\w+\s*\.\s*(?:Initialize|GenerateRandom\w*|GenerateKeyPair)\s*\('
     name: ECDSA
     assetType: algorithm
     usage: signature
@@ -28,7 +28,7 @@ patterns:
 
   - signatureId: cryptopp-ecdh
     type: regex
-    value: '\bCryptoPP::ECDH(?:<[^;(){}]*>)?::Domain\s+\w+\s*[({]\s*[^)}\s]|\bCryptoPP::ECDH(?:<[^;(){}]*>)?::Domain\s+\w+\s*;(?:\s|//[^\n]*|/\*[^*]*\*/)*\w+\s*\.\s*(?:Initialize|GenerateRandom\w*|GenerateKeyPair)\s*\('
+    value: '\bCryptoPP::ECDH(?:<[^;(){}]*>)?::Domain\s+\w+\s*(?:\(\s*[\w.:>*&"-]+(?:\([^()]*\))?\s*[,)]|\{\s*[^)}\s])|\bCryptoPP::ECDH(?:<[^;(){}]*>)?::Domain\s+\w+\s*;(?:\s|//[^\n]*|/\*[^*]*\*/)*\w+\s*\.\s*(?:Initialize|GenerateRandom\w*|GenerateKeyPair)\s*\('
     name: ECDH
     assetType: algorithm
     usage: key_exchange
@@ -39,7 +39,7 @@ patterns:
 
   - signatureId: cryptopp-dh
     type: regex
-    value: '\bCryptoPP::DH\s+\w+\s*[({]\s*[^)}\s]|\bCryptoPP::DH\s+\w+\s*;(?:\s|//[^\n]*|/\*[^*]*\*/)*\w+\s*\.\s*(?:Initialize|GenerateRandom\w*|GenerateKeyPair)\s*\('
+    value: '\bCryptoPP::DH\s+\w+\s*(?:\(\s*[\w.:>*&"-]+(?:\([^()]*\))?\s*[,)]|\{\s*[^)}\s])|\bCryptoPP::DH\s+\w+\s*;(?:\s|//[^\n]*|/\*[^*]*\*/)*\w+\s*\.\s*(?:Initialize|GenerateRandom\w*|GenerateKeyPair)\s*\('
     name: DH
     assetType: algorithm
     usage: key_exchange
@@ -50,7 +50,7 @@ patterns:
 
   - signatureId: cryptopp-ed25519
     type: regex
-    value: '\bCryptoPP::ed25519(?:Signer|Verifier|PrivateKey|PublicKey)\s+\w+\s*[({]\s*[^)}\s]'
+    value: '\bCryptoPP::ed25519(?:Signer|Verifier|PrivateKey|PublicKey)\s+\w+\s*(?:\(\s*[\w.:>*&"-]+(?:\([^()]*\))?\s*[,)]|\{\s*[^)}\s])'
     name: Ed25519
     assetType: algorithm
     usage: signature
@@ -61,7 +61,7 @@ patterns:
 
   - signatureId: cryptopp-x25519
     type: regex
-    value: '\bCryptoPP::x25519\s+\w+\s*[({]\s*[^)}\s]'
+    value: '\bCryptoPP::x25519\s+\w+\s*(?:\(\s*[\w.:>*&"-]+(?:\([^()]*\))?\s*[,)]|\{\s*[^)}\s])'
     name: X25519
     assetType: algorithm
     usage: key_exchange
@@ -72,7 +72,7 @@ patterns:
 
   - signatureId: botan-rsa
     type: regex
-    value: '\bBotan::RSA_(?:Private|Public)Key(?:\s+\w+)?\s*[({]\s*[^)}\s]|\bmake_(?:unique|shared)<\s*Botan::RSA_(?:Private|Public)Key\s*>\s*\(\s*[^)\s]'
+    value: '\bBotan::RSA_(?:Private|Public)Key(?:\s+\w+)?\s*(?:\(\s*[\w.:>*&"-]+(?:\([^()]*\))?\s*[,)]|\{\s*[^)}\s])|\bmake_(?:unique|shared)<\s*Botan::RSA_(?:Private|Public)Key\s*>\s*\(\s*[^)\s]'
     name: RSA
     assetType: algorithm
     scope: file
@@ -82,7 +82,7 @@ patterns:
 
   - signatureId: botan-ecdsa
     type: regex
-    value: '\bBotan::ECDSA_(?:Private|Public)Key(?:\s+\w+)?\s*[({]\s*[^)}\s]|\bmake_(?:unique|shared)<\s*Botan::ECDSA_(?:Private|Public)Key\s*>\s*\(\s*[^)\s]'
+    value: '\bBotan::ECDSA_(?:Private|Public)Key(?:\s+\w+)?\s*(?:\(\s*[\w.:>*&"-]+(?:\([^()]*\))?\s*[,)]|\{\s*[^)}\s])|\bmake_(?:unique|shared)<\s*Botan::ECDSA_(?:Private|Public)Key\s*>\s*\(\s*[^)\s]'
     name: ECDSA
     assetType: algorithm
     usage: signature
@@ -93,7 +93,7 @@ patterns:
 
   - signatureId: botan-ecdh
     type: regex
-    value: '\bBotan::ECDH_(?:Private|Public)Key(?:\s+\w+)?\s*[({]\s*[^)}\s]|\bmake_(?:unique|shared)<\s*Botan::ECDH_(?:Private|Public)Key\s*>\s*\(\s*[^)\s]'
+    value: '\bBotan::ECDH_(?:Private|Public)Key(?:\s+\w+)?\s*(?:\(\s*[\w.:>*&"-]+(?:\([^()]*\))?\s*[,)]|\{\s*[^)}\s])|\bmake_(?:unique|shared)<\s*Botan::ECDH_(?:Private|Public)Key\s*>\s*\(\s*[^)\s]'
     name: ECDH
     assetType: algorithm
     usage: key_exchange
@@ -104,7 +104,7 @@ patterns:
 
   - signatureId: botan-dh
     type: regex
-    value: '\bBotan::DH_(?:Private|Public)Key(?:\s+\w+)?\s*[({]\s*[^)}\s]|\bmake_(?:unique|shared)<\s*Botan::DH_(?:Private|Public)Key\s*>\s*\(\s*[^)\s]'
+    value: '\bBotan::DH_(?:Private|Public)Key(?:\s+\w+)?\s*(?:\(\s*[\w.:>*&"-]+(?:\([^()]*\))?\s*[,)]|\{\s*[^)}\s])|\bmake_(?:unique|shared)<\s*Botan::DH_(?:Private|Public)Key\s*>\s*\(\s*[^)\s]'
     name: DH
     assetType: algorithm
     usage: key_exchange
@@ -115,7 +115,7 @@ patterns:
 
   - signatureId: botan-ed25519
     type: regex
-    value: '\bBotan::Ed25519_(?:Private|Public)Key(?:\s+\w+)?\s*[({]\s*[^)}\s]|\bmake_(?:unique|shared)<\s*Botan::Ed25519_(?:Private|Public)Key\s*>\s*\(\s*[^)\s]'
+    value: '\bBotan::Ed25519_(?:Private|Public)Key(?:\s+\w+)?\s*(?:\(\s*[\w.:>*&"-]+(?:\([^()]*\))?\s*[,)]|\{\s*[^)}\s])|\bmake_(?:unique|shared)<\s*Botan::Ed25519_(?:Private|Public)Key\s*>\s*\(\s*[^)\s]'
     name: Ed25519
     assetType: algorithm
     usage: signature
@@ -126,7 +126,7 @@ patterns:
 
   - signatureId: botan-x25519
     type: regex
-    value: '\bBotan::X25519_(?:Private|Public)Key(?:\s+\w+)?\s*[({]\s*[^)}\s]|\bmake_(?:unique|shared)<\s*Botan::X25519_(?:Private|Public)Key\s*>\s*\(\s*[^)\s]'
+    value: '\bBotan::X25519_(?:Private|Public)Key(?:\s+\w+)?\s*(?:\(\s*[\w.:>*&"-]+(?:\([^()]*\))?\s*[,)]|\{\s*[^)}\s])|\bmake_(?:unique|shared)<\s*Botan::X25519_(?:Private|Public)Key\s*>\s*\(\s*[^)\s]'
     name: X25519
     assetType: algorithm
     usage: key_exchange

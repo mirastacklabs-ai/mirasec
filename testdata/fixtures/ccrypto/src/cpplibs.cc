@@ -3,6 +3,9 @@
 
 void cpp_params(const CryptoPP::RSA::PublicKey &pub, Botan::RSA_PrivateKey &priv, const CryptoPP::ECDSA<CryptoPP::ECP, CryptoPP::SHA256>::PublicKey *ec);
 
+CryptoPP::RSA::PrivateKey load_key(const std::string &path);
+Botan::RSA_PrivateKey load_botan(const std::string &path) const;
+
 void cpp_libs(Botan::RandomNumberGenerator &rng)
 {
     /* declarations without construction arguments are not sites */
@@ -17,6 +20,9 @@ void cpp_libs(Botan::RandomNumberGenerator &rng)
     CryptoPP::DH dh(p, q, g); // mirasec:expect DH
     CryptoPP::ed25519Signer edSigner(privKey); // mirasec:expect Ed25519
     CryptoPP::x25519 xKex(prng); // mirasec:expect X25519
+    CryptoPP::RSA::PrivateKey rsaGen; // mirasec:expect RSA
+    rsaGen.GenerateRandomWithKeySize(prng, 3072);
+    auto botanMake = std::make_unique<Botan::ECDSA_PrivateKey>(rng, group); // mirasec:expect ECDSA
     Botan::RSA_PrivateKey botanRsa(rng, 2048); // mirasec:expect RSA
     Botan::ECDSA_PrivateKey botanEc(rng, group); // mirasec:expect ECDSA
     Botan::ECDH_PrivateKey botanEcdh(rng, group); // mirasec:expect ECDH

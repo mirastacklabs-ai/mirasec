@@ -465,7 +465,7 @@ patterns:
 
   - signatureId: openssl-pk-pem-private-key
     type: regex
-    value: '\bPEM_(?:read|write)_(?:bio_)?PrivateKey(?:_ex)?\s*\(|\b(?:d2i|i2d)_(?:Auto)?PrivateKey(?:_ex)?(?:_bio|_fp)?\s*\('
+    value: '\bPEM_(?:read|write)_(?:bio_)?PrivateKey(?:_ex|_traditional)?\s*\(|\b(?:d2i|i2d)_(?:Auto)?PrivateKey(?:_ex)?(?:_bio|_fp)?\s*\('
     name: PRIVATE-KEY
     assetType: key
     scope: file
