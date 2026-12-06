@@ -1,0 +1,12 @@
+{
+  "name": "mirasec",
+  "owner": {"name": "Mirastack Labs"},
+  "plugins": [
+    {
+      "name": "mirasec",
+      "source": "./plugin",
+      "description": "Quantum-readiness scanner: CBOMs for code, TLS endpoints and networks",
+      "version": "0.1.0"
+    }
+  ]
+}
