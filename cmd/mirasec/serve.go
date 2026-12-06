@@ -92,6 +92,8 @@ func runServe(ctx context.Context, args []string, _, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	cf.bind(fs)
 	addr := fs.String("addr", "", "listen address (default 127.0.0.1:$MIRASEC_PORT, else server.port from config, else 127.0.0.1:8020)")
+	var allowedHosts stringList
+	fs.Var(&allowedHosts, "allowed-host", "extra Host header name to accept (repeatable); on a non-loopback --addr only the bind host and these are accepted")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -113,7 +115,7 @@ func runServe(ctx context.Context, args []string, _, stderr io.Writer) int {
 	// Close stops the scan workers and waits for running jobs (pm.Stop)
 	// before the process exits.
 	defer func() { _ = a.Close() }()
-	if err := serveHTTP(ctx, a, resolveServeAddr(*addr, a.Config.Server.Port), stderr, nil); err != nil {
+	if err := serveHTTP(ctx, a, resolveServeAddr(*addr, a.Config.Server.Port), []string(allowedHosts), stderr, nil); err != nil {
 		_, _ = fmt.Fprintf(stderr, "mirasec serve: %v\n", err)
 		return 1
 	}
@@ -122,7 +124,7 @@ func runServe(ctx context.Context, args []string, _, stderr io.Writer) int {
 
 // serveHTTP listens on addr and serves until ctx ends, then shuts down
 // gracefully. ready, if non-nil, receives the bound address.
-func serveHTTP(ctx context.Context, a *app.App, addr string, stderr io.Writer, ready chan<- net.Addr) error {
+func serveHTTP(ctx context.Context, a *app.App, addr string, allowedHosts []string, stderr io.Writer, ready chan<- net.Addr) error {
 	if host, _, err := net.SplitHostPort(addr); err != nil || !isLoopbackHost(host) {
 		_, _ = fmt.Fprintf(stderr, "WARNING: mirasec serve has no authentication; exposing on %s\n", addr)
 	}
@@ -135,7 +137,7 @@ func serveHTTP(ctx context.Context, a *app.App, addr string, stderr io.Writer, r
 	}
 	_, _ = fmt.Fprintf(stderr, "mirasec serve listening on %s\n", ln.Addr())
 	srv := &http.Server{
-		Handler:           newServeMux(a),
+		Handler:           newGuardedHandler(a, addr, allowedHosts),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,                                 // no WriteTimeout: it would kill SSE streams (they set per-write deadlines)
 		BaseContext:       func(net.Listener) context.Context { return ctx }, // ends SSE streams on shutdown
@@ -228,4 +230,13 @@ func newServeMux(a *app.App) http.Handler {
 		http.NotFound(w, r)
 	})
 	return limitBodies(mux)
+}
+
+// stringList is a repeatable string flag.
+type stringList []string
+
+func (l *stringList) String() string { return strings.Join(*l, ",") }
+func (l *stringList) Set(v string) error {
+	*l = append(*l, v)
+	return nil
 }

@@ -40,3 +40,11 @@ func TestScanHandler_RejectsNonRemoteGitURL(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateGitURL_RejectsUserinfo(t *testing.T) {
+	for _, g := range []string{"https://user:token@github.com/a/b.git", "https://token@github.com/a/b.git", "ssh://user:pw@host/a/b.git"} {
+		if validGitURL(g) {
+			t.Errorf("%q accepted", g)
+		}
+	}
+}

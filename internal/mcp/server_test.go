@@ -24,19 +24,20 @@ import (
 
 // fakeBackend records calls and returns canned data.
 type fakeBackend struct {
-	mu        sync.Mutex
-	srcReq    app.SourceScanRequest
-	srcErr    error
-	timeout   time.Duration
-	cancelled []uuid.UUID
-	status    string
-	events    []models.ProgressEvent
-	blockWait bool
-	cbom      *models.CBOMEnvelope
-	waitErr   error
-	listType  string
-	listLimit int
-	panicOn   bool
+	mu         sync.Mutex
+	srcReq     app.SourceScanRequest
+	srcErr     error
+	timeout    time.Duration
+	cancelled  []uuid.UUID
+	status     string
+	events     []models.ProgressEvent
+	blockWait  bool
+	cbom       *models.CBOMEnvelope
+	waitErr    error
+	listType   string
+	listLimit  int
+	panicOn    bool
+	startDelay time.Duration
 }
 
 var fakeID = uuid.Must(uuid.NewV4())
@@ -47,6 +48,7 @@ func (f *fakeBackend) ScanSource(_ context.Context, r app.SourceScanRequest) (uu
 	if f.panicOn {
 		panic("boom")
 	}
+	time.Sleep(f.startDelay)
 	f.srcReq = r
 	return fakeID, f.srcErr
 }
@@ -626,7 +628,7 @@ func TestGetCBOM_OutputPath(t *testing.T) {
 func TestWriteCBOMFile(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "a.json")
-	got, err := WriteCBOMFile(p, false, []byte("one"))
+	got, err := WriteCBOMFile(p, false, []byte(cdxOne))
 	if err != nil || got != p {
 		t.Fatalf("new file: %q %v", got, err)
 	}
@@ -636,7 +638,7 @@ func TestWriteCBOMFile(t *testing.T) {
 	if _, err := WriteCBOMFile(p, false, []byte("two")); err == nil || !strings.Contains(err.Error(), "file exists: "+p+" (pass overwrite: true to replace it)") {
 		t.Errorf("exists error: %v", err)
 	}
-	if b, _ := os.ReadFile(p); string(b) != "one" {
+	if b, _ := os.ReadFile(p); string(b) != cdxOne {
 		t.Errorf("file changed: %s", b)
 	}
 	if _, err := WriteCBOMFile(p, true, []byte("three")); err != nil {
@@ -725,13 +727,13 @@ func TestGetCBOM_ScanAndCBOMBothGiven(t *testing.T) {
 func TestWriteCBOMFile_SymlinkSuffixAtomic(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "real.json")
-	_ = os.WriteFile(target, []byte("keep"), 0o644)
+	_ = os.WriteFile(target, []byte(cdxOne), 0o644)
 	link := filepath.Join(dir, "link.json")
 	if err := os.Symlink(target, link); err == nil {
 		if _, err := WriteCBOMFile(link, true, []byte("x")); err == nil || !strings.Contains(err.Error(), "regular file") {
 			t.Errorf("symlink overwrite must be refused: %v", err)
 		}
-		if b, _ := os.ReadFile(target); string(b) != "keep" {
+		if b, _ := os.ReadFile(target); string(b) != cdxOne {
 			t.Error("symlink target changed")
 		}
 	}
@@ -755,13 +757,13 @@ func TestWriteCBOMFile_SymlinkSuffixAtomic(t *testing.T) {
 	if os.Getuid() != 0 && os.PathSeparator == '/' {
 		ro := t.TempDir()
 		p := filepath.Join(ro, "a.json")
-		_ = os.WriteFile(p, []byte("old"), 0o644)
+		_ = os.WriteFile(p, []byte(cdxOne), 0o644)
 		_ = os.Chmod(ro, 0o555)
 		defer func() { _ = os.Chmod(ro, 0o755) }()
 		if _, err := WriteCBOMFile(p, true, []byte("new")); err == nil {
 			t.Error("expected failure in read-only dir")
 		}
-		if b, _ := os.ReadFile(p); string(b) != "old" {
+		if b, _ := os.ReadFile(p); string(b) != cdxOne {
 			t.Errorf("old file lost: %s", b)
 		}
 	}
@@ -861,4 +863,93 @@ func TestWaitSeconds_HugeFloat(t *testing.T) {
 
 func (f *fakeBackend) Assets(context.Context, uuid.UUID) (map[uuid.UUID]models.CryptoAsset, error) {
 	return map[uuid.UUID]models.CryptoAsset{}, nil
+}
+
+const cdxOne = `{"bomFormat":"CycloneDX","specVersion":"1.6"}`
+
+func TestWriteCBOMFile_OverwriteOnlyCycloneDX(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"package.json":   `{"name":"x","dependencies":{}}`,
+		"notjson.json":   `hello`,
+		"other-bom.json": `{"bomFormat":"SPDX"}`,
+		"empty.json":     ``,
+	} {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := WriteCBOMFile(p, true, []byte(cdxOne)); err == nil || !strings.Contains(err.Error(), "CycloneDX") {
+			t.Errorf("%s: overwrite must be refused (CycloneDX): %v", name, err)
+		}
+		if b, _ := os.ReadFile(p); string(b) != content {
+			t.Errorf("%s was modified", name)
+		}
+	}
+	// a real CycloneDX file may be replaced
+	p := filepath.Join(dir, "ok.cdx.json")
+	_ = os.WriteFile(p, []byte(cdxOne), 0o644)
+	if _, err := WriteCBOMFile(p, true, []byte(`{"bomFormat":"CycloneDX","n":2}`)); err != nil {
+		t.Errorf("cdx overwrite: %v", err)
+	}
+}
+
+func TestGetCBOM_InlineCap(t *testing.T) {
+	env := sampleCBOM()
+	comps := env.CycloneDX["components"].([]any)
+	for len(comps) < 40000 {
+		comps = append(comps, comps[0])
+	}
+	env.CycloneDX["components"] = comps
+	c := newClient(t, &fakeBackend{cbom: env})
+	res := c.call("get_cbom", map[string]any{"scanId": fakeID.String()})
+	if res["isError"] == true {
+		t.Fatal(text(t, res))
+	}
+	total := 0
+	for _, x := range res["content"].([]any) {
+		m := x.(map[string]any)
+		if m["type"] == "resource" {
+			t.Error("oversized CBOM must not be embedded inline")
+		}
+		b, _ := json.Marshal(m)
+		total += len(b)
+	}
+	if total > 100*1024 {
+		t.Errorf("result %d bytes, want small summary", total)
+	}
+	if !strings.Contains(text(t, res), "outputPath") {
+		t.Error("message must tell the caller to use outputPath")
+	}
+}
+
+func TestScanSource_RejectsGitURLUserinfo(t *testing.T) {
+	for _, u := range []string{"https://user:token@github.com/x/y.git", "https://token@github.com/x/y.git", "ssh://user:pw@host/x.git"} {
+		f := &fakeBackend{}
+		res := newClient(t, f).call("scan_source", map[string]any{"gitUrl": u})
+		if res["isError"] != true || !strings.Contains(text(t, res), "credentials") {
+			t.Errorf("%s must be rejected: %v", u, res)
+		}
+		if f.srcReq.GitURL != "" {
+			t.Errorf("%s reached the backend", u)
+		}
+	}
+	for _, u := range []string{"git@github.com:x/y.git", "https://github.com/x/y.git", "ssh://git@github.com/x/y.git"} {
+		f := &fakeBackend{}
+		res := newClient(t, f).call("scan_source", map[string]any{"gitUrl": u})
+		if res["isError"] == true {
+			t.Errorf("%s must be accepted: %s", u, text(t, res))
+		}
+	}
+}
+
+func TestScanSource_WaitBudgetIncludesInit(t *testing.T) {
+	old := totalBudget
+	totalBudget = 2 * time.Second
+	defer func() { totalBudget = old }()
+	f := &fakeBackend{startDelay: 800 * time.Millisecond}
+	newClient(t, f).call("scan_source", map[string]any{"wait_seconds": 50})
+	if f.timeout > 1300*time.Millisecond || f.timeout < time.Second {
+		t.Errorf("wait budget %v: want about 1.2s (2s total minus 0.8s init)", f.timeout)
+	}
 }

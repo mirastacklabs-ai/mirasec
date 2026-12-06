@@ -1,8 +1,10 @@
 package mcp
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -26,7 +28,7 @@ func expandPath(p string) (string, error) {
 // WriteCBOMFile writes data to path (mode 0644) and returns the absolute
 // path. The path must end in .json (.cdx.json included). It never replaces an
 // existing file unless overwrite is true, and then only a regular file (no
-// symlinks), atomically through a temp file in the same directory. It refuses
+// symlinks) that already holds a CycloneDX BOM, atomically through a temp file in the same directory. It refuses
 // directories and missing parent directories.
 func WriteCBOMFile(path string, overwrite bool, data []byte) (string, error) {
 	abs, err := expandPath(path)
@@ -50,6 +52,9 @@ func WriteCBOMFile(path string, overwrite bool, data []byte) (string, error) {
 		}
 		if !fi.Mode().IsRegular() {
 			return "", fmt.Errorf("refusing to overwrite %s: not a regular file (symlink or special file)", abs)
+		}
+		if err := requireCycloneDX(abs); err != nil {
+			return "", err
 		}
 		return abs, writeAtomic(dir, abs, data)
 	}
@@ -92,6 +97,24 @@ func writeAtomic(dir, dst string, data []byte) error {
 	if werr != nil {
 		_ = os.Remove(name)
 		return fmt.Errorf("write %s: %w", dst, werr)
+	}
+	return nil
+}
+
+// requireCycloneDX refuses to overwrite a file that is not a CycloneDX BOM
+// (package.json, ~/.claude.json and the like): the file must parse as JSON
+// with "bomFormat": "CycloneDX".
+func requireCycloneDX(abs string) error {
+	f, err := os.Open(abs) // #nosec G304 -- Lstat-checked regular file chosen by the caller
+	if err != nil {
+		return fmt.Errorf("refusing to overwrite %s: %w", abs, err)
+	}
+	defer func() { _ = f.Close() }()
+	var head struct {
+		BomFormat string `json:"bomFormat"`
+	}
+	if err := json.NewDecoder(io.LimitReader(f, 256<<20)).Decode(&head); err != nil || head.BomFormat != "CycloneDX" {
+		return fmt.Errorf("refusing to overwrite %s: it is not a CycloneDX CBOM (no \"bomFormat\": \"CycloneDX\"); choose another outputPath", abs)
 	}
 	return nil
 }

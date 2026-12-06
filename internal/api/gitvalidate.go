@@ -25,5 +25,10 @@ func validGitURL(s string) bool {
 	if err != nil || u.Host == "" {
 		return false
 	}
+	if u.User != nil { // user:token@host would be logged, stored and listed
+		if _, hasPW := u.User.Password(); hasPW || u.Scheme == "https" {
+			return false
+		}
+	}
 	return u.Scheme == "https" || u.Scheme == "ssh"
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -39,6 +40,7 @@ const (
 	defaultWait  = 25 // seconds; many clients cut tool calls near 60 s
 	maxWait      = 50
 	maxTextBytes = 32 * 1024 // cap of the get_cbom text summary
+	maxInline    = 1 << 20   // above this the CBOM is not embedded; use outputPath
 	maxRows      = 200       // cap of list-style outputs
 	cbomMIME     = "application/vnd.cyclonedx+json"
 )
@@ -62,6 +64,9 @@ func schema(required []string, props map[string]prop) map[string]any {
 }
 
 var waitProp = integer("Seconds to wait for the scan to finish (default 25, max 50). If it is still running the call returns its scanId with status running; then poll get_scan_status.", 1, maxWait)
+
+// totalBudget caps one scan call end to end (lazy init + start + wait); clients cut tool calls near 60 s.
+var totalBudget = maxWait * time.Second
 
 type toolDef struct {
 	Name        string         `json:"name"`
@@ -88,8 +93,8 @@ func toolDefs() []toolDef {
 			})},
 		{"get_scan_status", "Get the status and summary of a scan by scanId. Use it to poll a scan that scan_source or scan_endpoint reported as running. It returns the status, counts, and top findings.",
 			schema([]string{"scanId"}, map[string]prop{"scanId": str("Scan ID (UUID) returned by a scan tool.")})},
-		{"get_cbom", "Get the cryptographic bill of materials (CycloneDX JSON) of a finished scan. Without outputPath it returns a text summary plus the full document as an embedded resource; with outputPath it writes the file and returns its path and size. " +
-			"An existing file is never replaced unless overwrite is true.",
+		{"get_cbom", "Get the cryptographic bill of materials (CycloneDX JSON) of a finished scan. Without outputPath it returns a text summary plus the document as an embedded resource (over 1 MiB, use outputPath); with outputPath it writes the file and returns its path and size. " +
+			"An existing file is replaced only with overwrite true, and only if it is already a CycloneDX BOM.",
 			schema(nil, map[string]prop{
 				"scanId":     str("Scan ID (UUID). Give scanId or cbomId."),
 				"cbomId":     str("CBOM ID (UUID) from a scan summary. Give scanId or cbomId."),
@@ -237,6 +242,7 @@ func jsonResult(v any) *result {
 // --- dispatch --------------------------------------------------------------
 
 func (s *Server) callTool(ctx context.Context, params json.RawMessage) (any, *rpcError) {
+	started := time.Now()
 	var p struct {
 		Name      string          `json:"name"`
 		Arguments json.RawMessage `json:"arguments"`
@@ -264,9 +270,9 @@ func (s *Server) callTool(ctx context.Context, params json.RawMessage) (any, *rp
 	var res *result
 	switch p.Name {
 	case "scan_source":
-		res = s.scanSource(ctx, a, progress)
+		res = s.scanSource(ctx, a, progress, started)
 	case "scan_endpoint":
-		res = s.scanEndpoint(ctx, a, progress)
+		res = s.scanEndpoint(ctx, a, progress, started)
 	case "get_scan_status":
 		res = s.getScanStatus(ctx, a)
 	case "get_cbom":
@@ -296,7 +302,7 @@ func eventMessage(ev models.ProgressEvent) string {
 
 // --- scan tools ------------------------------------------------------------
 
-func (s *Server) scanSource(ctx context.Context, a args, progress func(models.ProgressEvent)) *result {
+func (s *Server) scanSource(ctx context.Context, a args, progress func(models.ProgressEvent), started time.Time) *result {
 	path, err := a.str("path")
 	if err != nil {
 		return toolError("%v", err)
@@ -346,10 +352,10 @@ func (s *Server) scanSource(ctx context.Context, a args, progress func(models.Pr
 	if err != nil {
 		return toolError("start scan: %v", err)
 	}
-	return s.awaitScan(ctx, id, wait, progress)
+	return s.awaitScan(ctx, id, wait, progress, started)
 }
 
-func (s *Server) scanEndpoint(ctx context.Context, a args, progress func(models.ProgressEvent)) *result {
+func (s *Server) scanEndpoint(ctx context.Context, a args, progress func(models.ProgressEvent), started time.Time) *result {
 	target, err := a.str("target")
 	if err != nil {
 		return toolError("%v", err)
@@ -374,12 +380,18 @@ func (s *Server) scanEndpoint(ctx context.Context, a args, progress func(models.
 	if err != nil {
 		return toolError("start scan: %v", err)
 	}
-	return s.awaitScan(ctx, id, wait, progress)
+	return s.awaitScan(ctx, id, wait, progress, started)
 }
 
 // awaitScan waits up to wait for the scan, then returns its summary or, if it
 // is still going, a running marker the model can poll with get_scan_status.
-func (s *Server) awaitScan(ctx context.Context, id uuid.UUID, wait time.Duration, progress func(models.ProgressEvent)) *result {
+func (s *Server) awaitScan(ctx context.Context, id uuid.UUID, wait time.Duration, progress func(models.ProgressEvent), started time.Time) *result {
+	// Time spent so far (lazy backend init, scan start) counts against the call budget.
+	if left := totalBudget - time.Since(started).Truncate(50*time.Millisecond); wait > left {
+		if wait = left; wait < time.Second {
+			wait = time.Second
+		}
+	}
 	job, err := s.b.Wait(ctx, id, wait, progress)
 	if ctx.Err() != nil { // client cancelled or shutting down
 		s.b.Cancel(id)
@@ -413,11 +425,34 @@ func validateGitURL(u string) error {
 	if badChars(u) {
 		return fmt.Errorf("gitUrl must not contain whitespace or control characters")
 	}
+	if err := rejectURLCredentials(u); err != nil {
+		return err
+	}
 	if strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "ssh://") ||
 		(strings.HasPrefix(u, "git@") && strings.Contains(u, ":")) {
 		return nil
 	}
 	return fmt.Errorf("gitUrl must start with https://, ssh:// or git@host:path (use path for local folders)")
+}
+
+// rejectURLCredentials refuses https:// URLs with any userinfo and ssh://
+// URLs with a password: tokens would be logged, stored and listed. The plain
+// ssh user (ssh://git@host/..) and scp-style git@host:path stay allowed.
+func rejectURLCredentials(raw string) error {
+	if !strings.HasPrefix(raw, "https://") && !strings.HasPrefix(raw, "ssh://") {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("gitUrl is not a valid URL")
+	}
+	if u.User == nil {
+		return nil
+	}
+	if _, hasPW := u.User.Password(); hasPW || u.Scheme == "https" {
+		return fmt.Errorf("gitUrl must not contain credentials (user:token@); use an SSH agent or a credential helper")
+	}
+	return nil
 }
 
 func validateBranch(b string) error {
@@ -572,6 +607,10 @@ func (s *Server) getCBOM(ctx context.Context, a args) *result {
 			return toolError("%v", err)
 		}
 		return jsonResult(map[string]any{"path": path, "bytes": len(data), "cbomId": env.ID.String()})
+	}
+	if len(data) > maxInline {
+		note := fmt.Sprintf("The full CBOM is %d bytes, too large to return inline (limit %d). Call get_cbom again with outputPath to write it to a file.", len(data), maxInline)
+		return &result{Content: []any{textItem{"text", cbomSummary(env) + "\n" + note}}}
 	}
 	r := &result{Content: []any{
 		textItem{"text", cbomSummary(env)},
