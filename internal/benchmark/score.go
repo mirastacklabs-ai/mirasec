@@ -5,6 +5,8 @@ import (
 	"path"
 	"sort"
 	"strings"
+
+	"github.com/mirastacklabs-ai/mirasec/internal/scanner"
 )
 
 // MaxScanSeconds is the per-repo wall-time gate (15 min).
@@ -99,6 +101,9 @@ func Score(gt GroundTruth, findings []FindingSite, exitCode, secs int, opts ...O
 	var fs []FindingSite
 	for _, f := range findings {
 		if inExt(f.Path, exts) {
+			if f.Scope == "" {
+				f.Scope = scanner.Scope(f.Path)
+			}
 			fs = append(fs, f)
 		}
 	}
@@ -130,22 +135,25 @@ func Score(gt GroundTruth, findings []FindingSite, exitCode, secs int, opts ...O
 	for i := range findOf {
 		findOf[i] = -1
 	}
-	for d := 0; d <= 1; d++ {
-		for fi, f := range fs {
-			if siteOf[fi] >= 0 {
-				continue
-			}
-			best := -1
-			for _, si := range byPath[f.Path] {
-				if findOf[si] >= 0 || abs(sites[si].Line-f.Line) != d {
+	// two phases: vulnerable finding-sites (exact, then +-1), then the rest
+	for _, vulnPhase := range []bool{true, false} {
+		for d := 0; d <= 1; d++ {
+			for fi, f := range fs {
+				if siteOf[fi] >= 0 || f.Vulnerable != vulnPhase {
 					continue
 				}
-				if best < 0 || sites[si].Line < sites[best].Line {
-					best = si
+				best := -1
+				for _, si := range byPath[f.Path] {
+					if findOf[si] >= 0 || abs(sites[si].Line-f.Line) != d {
+						continue
+					}
+					if best < 0 || sites[si].Line < sites[best].Line {
+						best = si
+					}
 				}
-			}
-			if best >= 0 {
-				siteOf[fi], findOf[best] = best, fi
+				if best >= 0 {
+					siteOf[fi], findOf[best] = best, fi
+				}
 			}
 		}
 	}
@@ -263,6 +271,7 @@ func (r Result) Gates() []GateResult {
 	add := func(name string, pass bool, f string, a ...any) {
 		g = append(g, GateResult{Name: name, Pass: pass, Detail: fmt.Sprintf(f, a...)})
 	}
+	add("exit", r.ExitCode == 0 || r.ExitCode == 1 || r.ExitCode == 3, "exit %d (valid: 0, 1, 3)", r.ExitCode)
 	add("gt-valid", r.GTError == "", "%s", orStr(r.GTError, "ok"))
 	add("recall", r.Matched*100 >= 95*r.GateSites, "%d/%d = %.3f (need >= 0.95)", r.Matched, r.GateSites, r.Recall)
 	add("precision", r.TP*100 >= 90*(r.TP+r.FP) && len(r.UnlabelledFPs) == 0,

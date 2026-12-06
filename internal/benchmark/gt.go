@@ -159,7 +159,11 @@ func (g GroundTruth) Validate() error {
 		}
 	}
 	seen := map[string]bool{}
+	gated := 0
 	for _, s := range g.Sites {
+		if s.QuantumVulnerable && s.Scope == scanner.ScopeMain {
+			gated++
+		}
 		id := fmt.Sprintf("%s:%d", s.Path, s.Line)
 		if s.Path == "" || strings.Contains(s.Path, `\`) || strings.HasPrefix(s.Path, "/") {
 			add("site %s: path must be repo-relative with forward slashes", id)
@@ -196,6 +200,9 @@ func (g GroundTruth) Validate() error {
 				add("site %s: scope %q != scanner.Scope %q", id, s.Scope, scanner.Scope(s.Path))
 			}
 		}
+	}
+	if gated == 0 {
+		add("no main-scope quantumVulnerable site: an empty or truncated ground truth would pass every gate")
 	}
 	return errors.Join(errs...)
 }
