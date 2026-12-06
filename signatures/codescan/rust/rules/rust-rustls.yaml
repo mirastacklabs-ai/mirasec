@@ -70,7 +70,7 @@ patterns:
 
   - signatureId: rustls-kx-groups-field
     type: regex
-    value: '\bkx_groups\s*:\s*(?:Cow::\w+\(\s*)?(vec!\[[^\]]*\]|&?\[[^\]]*\]|[\w:.]+(?:\([^)]*\))?\s*[,}\n])'
+    value: '\bkx_groups\s*:\s*(?:Cow::\w+\(\s*)?(vec!\[[^\]]*\]|&?\[[^\]]*\]|[a-z_][\w:.]*(?:\([^)]*\))?\s*\)*\s*[,}\n])'
     role: tls-groups
     scope: file
     evidence:

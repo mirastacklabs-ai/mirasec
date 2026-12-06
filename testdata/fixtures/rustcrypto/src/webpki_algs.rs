@@ -18,3 +18,10 @@ pub fn dynamic(base: CryptoProvider, groups: Vec<&'static dyn SupportedKxGroup>)
 pub struct Holder {
     pub kx_groups: Vec<&'static dyn SupportedKxGroup>,
 }
+
+pub fn named(base: CryptoProvider) -> CryptoProvider {
+    CryptoProvider {
+        kx_groups: Cow::Borrowed(DEFAULT_KX_GROUPS),
+        ..base
+    }
+}
