@@ -151,8 +151,8 @@ jobs:
               npm publish "$1" --access public --provenance --tag "$tag"
             fi
           }
-          for f in npm-dist/mirastacklabs-mirasec-*.tgz; do publish "$f"; done
-          for f in npm-dist/mirasec-*.tgz; do publish "$f"; done
+          for f in ./npm-dist/mirastacklabs-mirasec-*.tgz; do publish "$f"; done
+          for f in ./npm-dist/mirasec-*.tgz; do publish "$f"; done
 
   docker:
     needs: [ci, goreleaser]
