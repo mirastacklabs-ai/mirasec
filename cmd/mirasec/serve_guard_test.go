@@ -1,0 +1,107 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/mirastacklabs-ai/mirasec/internal/scan"
+)
+
+func guardedHandler(t *testing.T, addr string, extra ...string) http.Handler {
+	t.Helper()
+	c := commonFlags{DataDir: t.TempDir()}
+	a, err := c.newApp(context.Background(), scan.DispatchQueue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	return newGuardedHandler(a, addr, extra)
+}
+
+func do(h http.Handler, method, path, host string, hdr map[string]string, body string) int {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Host = host
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	return rr.Code
+}
+
+func TestGuard_CSRFTextPlainPostRejected(t *testing.T) {
+	h := guardedHandler(t, "127.0.0.1:8020")
+	hdr := map[string]string{"Origin": "http://evil.example", "Content-Type": "text/plain"}
+	if c := do(h, "POST", "/api/v1/scan", "127.0.0.1:8020", hdr, `{"gitUrl":"https://evil/x.git"}`); c != 403 {
+		t.Errorf("cross-origin POST = %d, want 403", c)
+	}
+	// same-origin-looking but wrong content type
+	if c := do(h, "POST", "/api/v1/scan", "127.0.0.1:8020", map[string]string{"Content-Type": "text/plain"}, `{}`); c != 415 {
+		t.Errorf("text/plain POST = %d, want 415", c)
+	}
+	if c := do(h, "POST", "/api/v1/scan", "127.0.0.1:8020", nil, `{}`); c != 415 {
+		t.Errorf("no content-type POST = %d, want 415", c)
+	}
+	if c := do(h, "DELETE", "/api/v1/signatures/codescan/x", "127.0.0.1:8020", map[string]string{"Content-Type": "text/plain"}, ``); c != 415 {
+		t.Errorf("text/plain DELETE = %d, want 415", c)
+	}
+}
+
+func TestGuard_DNSRebindingHostRejected(t *testing.T) {
+	h := guardedHandler(t, "127.0.0.1:8020")
+	for _, host := range []string{"evil.example", "evil.example:8020", "127.0.0.1.evil.example"} {
+		if c := do(h, "GET", "/api/v1/scan/list", host, nil, ""); c != 421 {
+			t.Errorf("Host %q = %d, want 421", host, c)
+		}
+	}
+}
+
+func TestGuard_LegitimateRequestsAccepted(t *testing.T) {
+	h := guardedHandler(t, "127.0.0.1:8020")
+	for _, host := range []string{"127.0.0.1:8020", "localhost:8020", "localhost", "[::1]:8020", "LOCALHOST:1"} {
+		if c := do(h, "GET", "/api/v1/scan/list", host, nil, ""); c != 200 {
+			t.Errorf("curl-style GET Host %q = %d", host, c)
+		}
+	}
+	// curl-style JSON POST (no Origin)
+	if c := do(h, "POST", "/api/v1/scan", "127.0.0.1:8020", map[string]string{"Content-Type": "application/json; charset=utf-8"}, `{}`); c == 403 || c == 415 || c == 421 {
+		t.Errorf("curl-style JSON POST = %d", c)
+	}
+	// same-origin browser request
+	if c := do(h, "GET", "/api/v1/scan/list", "127.0.0.1:8020", map[string]string{"Origin": "http://127.0.0.1:8020"}, ""); c != 200 {
+		t.Errorf("same-origin GET = %d", c)
+	}
+	// SSE GET route reaches the handler (400 = bad id, not a guard rejection)
+	if c := do(h, "GET", "/api/v1/scan/not-a-uuid/events", "localhost:8020", nil, ""); c != 400 {
+		t.Errorf("SSE GET = %d", c)
+	}
+}
+
+func TestGuard_CrossOriginGetRejected(t *testing.T) {
+	h := guardedHandler(t, "127.0.0.1:8020")
+	if c := do(h, "GET", "/api/v1/scan/list", "127.0.0.1:8020", map[string]string{"Origin": "http://evil.example"}, ""); c != 403 {
+		t.Errorf("cross-origin GET = %d, want 403", c)
+	}
+	if c := do(h, "GET", "/api/v1/scan/list", "127.0.0.1:8020", map[string]string{"Origin": "null"}, ""); c != 403 {
+		t.Errorf("null origin GET = %d, want 403", c)
+	}
+}
+
+func TestGuard_NonLoopbackUsesAllowedHosts(t *testing.T) {
+	h := guardedHandler(t, "0.0.0.0:8020", "mirasec.internal", "10.0.0.5")
+	if c := do(h, "GET", "/api/v1/scan/list", "mirasec.internal:8020", nil, ""); c != 200 {
+		t.Errorf("allowed host = %d", c)
+	}
+	if c := do(h, "GET", "/api/v1/scan/list", "10.0.0.5:8020", nil, ""); c != 200 {
+		t.Errorf("allowed ip host = %d", c)
+	}
+	if c := do(h, "GET", "/api/v1/scan/list", "localhost:8020", nil, ""); c != 421 {
+		t.Errorf("localhost on non-loopback bind = %d, want 421", c)
+	}
+	if c := do(h, "GET", "/api/v1/scan/list", "evil.example", nil, ""); c != 421 {
+		t.Errorf("evil host = %d, want 421", c)
+	}
+}

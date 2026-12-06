@@ -28,7 +28,7 @@ func TestServe_DefaultLoopback(t *testing.T) {
 	}
 	defer func() { _ = a.Close() }()
 	done := make(chan error, 1)
-	go func() { done <- serveHTTP(ctx, a, "0.0.0.0:0", &errb, nil) }()
+	go func() { done <- serveHTTP(ctx, a, "0.0.0.0:0", nil, &errb, nil) }()
 	time.Sleep(300 * time.Millisecond)
 	cancel()
 	if err := <-done; err != nil {
@@ -50,7 +50,7 @@ func TestServe_NoWarningOnLoopback(t *testing.T) {
 	defer func() { _ = a.Close() }()
 	ready := make(chan net.Addr, 1)
 	done := make(chan error, 1)
-	go func() { done <- serveHTTP(ctx, a, "127.0.0.1:0", &errb, ready) }()
+	go func() { done <- serveHTTP(ctx, a, "127.0.0.1:0", nil, &errb, ready) }()
 	addr := <-ready
 	resp, err := http.Get("http://" + addr.String() + "/api")
 	if err != nil {
@@ -174,7 +174,7 @@ func TestServe_ShutdownClosesOpenSSEStreams(t *testing.T) {
 	defer func() { _ = a.Close() }()
 	ready := make(chan net.Addr, 1)
 	done := make(chan error, 1)
-	go func() { done <- serveHTTP(ctx, a, "127.0.0.1:0", io.Discard, ready) }()
+	go func() { done <- serveHTTP(ctx, a, "127.0.0.1:0", nil, io.Discard, ready) }()
 	addr := <-ready
 	resp, err := http.Get("http://" + addr.String() + "/api/v1/scan/00000000-0000-0000-0000-000000000001/events")
 	if err != nil {

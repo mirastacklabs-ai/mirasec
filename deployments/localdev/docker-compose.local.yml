@@ -6,7 +6,8 @@ services:
       dockerfile: Dockerfile
     container_name: mirasec-app
     # The image defaults to `mcp`; run the HTTP API, bound to all interfaces inside the container.
-    command: ["serve", "--addr", "0.0.0.0:8020"]
+    # A non-loopback bind accepts only the listed Host names (DNS-rebinding guard), so name the ones you use.
+    command: ["serve", "--addr", "0.0.0.0:8020", "--allowed-host", "localhost", "--allowed-host", "127.0.0.1"]
     environment:
       CONFIG_PATH: /app/config.yaml
       LOG_LEVEL: "debug"
@@ -18,15 +19,9 @@ services:
       timeout: 5s
       retries: 10
       start_period: 15s
-    networks:
-      - localdev_mirasec-net
     restart: on-failure
     logging:
       driver: "json-file"
       options:
         max-size: "10m"
         max-file: "3"
-
-networks:
-  localdev_mirasec-net:
-    external: true

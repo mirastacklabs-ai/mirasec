@@ -266,7 +266,7 @@ npx -y mirasec scan source . --out cbom.json   # a non-zero exit fails the CI st
 Other commands:
 
 - `mirasec mcp [--data-dir DIR]`: the stdio MCP server.
-- `mirasec serve [--config FILE] [--addr 127.0.0.1:8020]`: the HTTP API. It binds to `127.0.0.1` by default and has no authentication; it warns if you bind a non-loopback address.
+- `mirasec serve [--config FILE] [--addr 127.0.0.1:8020] [--allowed-host NAME]...`: the HTTP API. It binds to `127.0.0.1` by default and has no authentication; it warns if you bind a non-loopback address. See Limitations for the request guard and `--allowed-host`.
 - `mirasec version`: version, commit and build date.
 
 Scan data is stored in SQLite under the data directory. The directory is chosen in this order: `--data-dir`, `$MIRASEC_DATA_DIR`, `${CLAUDE_PLUGIN_DATA}`, then the user cache directory plus `mirasec`. MariaDB is opt-in (config file only) and experimental in v0.1.
@@ -328,6 +328,9 @@ The full CBOM for this fixture is in [docs/examples/cbom-cryptoapp.json](docs/ex
 - Live progress events are per process. With several `serve` instances sharing one MariaDB database, an instance that did not run the scan reads its events from the database.
 - `mirasec serve` has no authentication. It binds to `127.0.0.1` by default and warns on any other address. Only bind it elsewhere on a network you trust.
 - `serve` accepts only `https://`, `ssh://` and `git@` git URLs, but it can still reach internal hosts such as `https://localhost`. Who may call the API, and so which hosts it may reach, is the operator's responsibility.
+- `serve` guards every route against browser attacks (CSRF and DNS rebinding). The `Host` header must be `localhost`, `127.0.0.1` or `[::1]` on a loopback bind (421 otherwise). On a non-loopback bind only the bind host and the names you pass with `--allowed-host` (repeatable) are accepted, so behind a proxy or in Docker add every name clients use. A request with an `Origin` header that is not same-origin is refused (403). `POST`, `PUT`, `PATCH` and `DELETE` need `Content-Type: application/json` (415). `curl` and other non-browser clients are unaffected as long as they send that header. Server-Sent Events (`GET .../events`) work as before.
+- git URLs with credentials (`https://user:token@host/...`) are rejected, so tokens never reach logs or the scan list. `ssh://` and `git@host:path` URLs use the SSH agent of the user running mirasec, so a caller of `serve` (or an MCP client) can clone anything those keys reach. Treat `serve` as a tool for trusted callers only.
+- Queue mode of `serve` (several instances on one MariaDB) is at-least-once: after a crash or a stalled lease a scan can run again, and a job can be picked up by two workers in rare races. Results are idempotent per scan id, but a scan can be repeated.
 - MariaDB storage is opt-in and experimental in v0.1. SQLite is the default and the tested path.
 - Network scanning (CIDR ranges, port discovery) arrives in v0.2. See the [roadmap](docs/roadmap.md).
 
