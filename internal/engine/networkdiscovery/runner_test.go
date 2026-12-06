@@ -3,7 +3,6 @@ package networkdiscovery
 import (
 	"context"
 	"fmt"
-	"io/ioutil"
 	"os"
 	"testing"
 	"time"
@@ -22,12 +21,12 @@ func TestRunCmdAndParse_ParsesHost(t *testing.T) {
     </ports>
   </host>
 </nmaprun>`
-	tmp, err := ioutil.TempFile("", "nmap-*.xml")
+	tmp, err := os.CreateTemp("", "nmap-*.xml")
 	if err != nil {
 		t.Fatalf("temp file: %v", err)
 	}
 	fname := tmp.Name()
-	defer os.Remove(fname)
+	defer func() { _ = os.Remove(fname) }()
 	if _, err := tmp.Write([]byte(content)); err != nil {
 		t.Fatalf("write tmp: %v", err)
 	}

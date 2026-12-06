@@ -43,7 +43,7 @@ func (d *EndpointDetector) CheckOCSPStapling(endpoint string) (*OCSPResult, erro
 		return nil, err
 	}
 	if handshakeRes.Conn != nil {
-		defer handshakeRes.Conn.Close()
+		defer func() { _ = handshakeRes.Conn.Close() }()
 	}
 	state := handshakeRes.Conn.ConnectionState()
 	ocspRes := &OCSPResult{}
@@ -164,11 +164,11 @@ func (d *EndpointDetector) CheckCRLDistributionPoints(ctx context.Context, leaf 
 		}
 		r.Fetched = true
 		// Attempt parse as CRL
-		crl, err := x509.ParseDERCRL(body)
+		crl, err := x509.ParseRevocationList(body)
 		if err != nil {
 			// if PEM, try to decode
 			if pemBlock, _ := pem.Decode(body); pemBlock != nil {
-				crl, err = x509.ParseDERCRL(pemBlock.Bytes)
+				crl, err = x509.ParseRevocationList(pemBlock.Bytes)
 			}
 		}
 		if err != nil {
@@ -177,7 +177,7 @@ func (d *EndpointDetector) CheckCRLDistributionPoints(ctx context.Context, leaf 
 			continue
 		}
 		// check revoked list
-		for _, rc := range crl.TBSCertList.RevokedCertificates {
+		for _, rc := range crl.RevokedCertificateEntries {
 			if leaf.SerialNumber.Cmp(rc.SerialNumber) == 0 {
 				r.Revoked = true
 				r.Detail = fmt.Sprintf("revoked on %v", rc.RevocationTime)

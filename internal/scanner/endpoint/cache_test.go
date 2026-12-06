@@ -108,7 +108,7 @@ func TestRunEndpointScan_ConcurrentPopulate(t *testing.T) {
 	d.SetCache(fc)
 	// start a TLS server supporting both ciphers to exercise detection
 	ln := startTestTLSServer(t)
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	addr := ln.Addr().String()
 	scanID := uuid.NewV5(models.NamespaceUUID, "cache-populate-concurrent-test")
 	var wg sync.WaitGroup

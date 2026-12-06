@@ -154,7 +154,7 @@ func (d *EndpointDetector) CollectAndStoreHeaders(ctx context.Context, scanID uu
 	if err != nil {
 		return HeaderAnalysis{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	analysis := AnalyzeHeaders(resp.Header)
 

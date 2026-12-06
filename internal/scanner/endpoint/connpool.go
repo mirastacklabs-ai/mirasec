@@ -180,9 +180,6 @@ func poolKey(endpoint string, cfg *tls.Config) string {
 	if cfg != nil && cfg.ServerName != "" {
 		sn = cfg.ServerName
 	}
-	iskip := false
-	if cfg != nil && cfg.InsecureSkipVerify {
-		iskip = true
-	}
+	iskip := cfg != nil && cfg.InsecureSkipVerify
 	return fmt.Sprintf("%s|v%d-%d|sn=%s|iskip=%t", endpoint, min, max, sn, iskip)
 }

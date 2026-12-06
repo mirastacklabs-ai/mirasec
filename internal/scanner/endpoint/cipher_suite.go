@@ -59,7 +59,7 @@ func TestCipher(endpoint string, protocol uint16, cipher uint16, timeout time.Du
 		return false, err.Error()
 	}
 	if res.Conn != nil {
-		defer res.Conn.Close()
+		defer func() { _ = res.Conn.Close() }()
 	}
 	if res.Conn != nil && res.Conn.ConnectionState().CipherSuite != cipher {
 		return false, fmt.Sprintf("negotiated cipher 0x%x does not match requested 0x%x", res.Conn.ConnectionState().CipherSuite, cipher)
@@ -87,7 +87,7 @@ func DetectServerPreferredCipher(endpoint string, protocol uint16, candidateCiph
 		return 0, "", err
 	}
 	if res.Conn != nil {
-		defer res.Conn.Close()
+		defer func() { _ = res.Conn.Close() }()
 		return res.Conn.ConnectionState().CipherSuite, "", nil
 	}
 	return 0, "no connection", nil

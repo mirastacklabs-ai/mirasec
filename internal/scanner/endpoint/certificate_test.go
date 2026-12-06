@@ -20,7 +20,7 @@ func TestExtractAndStoreCertificateSelfSigned(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to start TLS server: %v", err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	go func() {
 		for {
 			c, err := ln.Accept()
