@@ -88,8 +88,9 @@ func isTestFile(base string) bool {
 		return strings.HasPrefix(stem, "test_") || strings.HasSuffix(stem, "_test") ||
 			strings.HasSuffix(stem, "_unittest")
 	case "rs":
-		return strings.HasPrefix(stem, "test_") || strings.HasSuffix(stem, "_test") ||
-			strings.HasSuffix(stem, "_tests")
+		// test.rs / tests.rs are the bodies of `#[cfg(test)] mod test;` modules
+		return stem == "test" || stem == "tests" || strings.HasPrefix(stem, "test_") ||
+			strings.HasSuffix(stem, "_test") || strings.HasSuffix(stem, "_tests")
 	case "js", "jsx", "ts", "tsx", "mjs", "cjs":
 		if strings.HasSuffix(stem, ".test") || strings.HasSuffix(stem, ".spec") {
 			return true

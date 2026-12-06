@@ -23,6 +23,10 @@ func TestScope(t *testing.T) {
 		{"connect-tests/src/main.rs", "test"},
 		{"rustls/src/msgs/handshake_test.rs", "test"},
 		{"rustls-post-quantum/src/lib.rs", "main"},
+		{"rustls/src/server/test.rs", "test"},
+		{"rustls/src/client/test.rs", "test"},
+		{"rustls-aws-lc-rs/src/hpke/tests.rs", "test"},
+		{"rustls/src/latest.rs", "main"},
 		{"rustls/src/webpki/anchors.rs", "main"},
 		// certbot
 		{"certbot/src/certbot/_internal/tests/x.py", "test"},
