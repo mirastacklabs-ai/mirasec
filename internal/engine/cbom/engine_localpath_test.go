@@ -138,14 +138,18 @@ func TestEngine_LocalPath_ProducesCBOMWithoutClone(t *testing.T) {
 	if props["mirasec:walk.files"] == "" || props["mirasec:walk.skippedLarge"] == "" || props["mirasec:walk.skippedDirs"] == "" {
 		t.Fatalf("walk stats missing from BOM properties: %v", props)
 	}
-	var langs map[string]any
-	_ = json.Unmarshal([]byte(props["mirasec:file-languages"]), &langs)
-	if len(langs) > 0 {
-		for k := range langs {
-			if filepath.IsAbs(k) || strings.Contains(k, root) {
-				t.Fatalf("file-language key not relative to the scan root: %q", k)
-			}
-		}
+	if _, old := props["mirasec:file-languages"]; old {
+		t.Fatal("mirasec:file-languages must be replaced by mirasec:languages")
+	}
+	var langs map[string]int
+	if err := json.Unmarshal([]byte(props["mirasec:languages"]), &langs); err != nil {
+		t.Fatalf("mirasec:languages: %v (%q)", err, props["mirasec:languages"])
+	}
+	if want := (map[string]int{"go": 2, "java": 3, "python": 1}); fmt.Sprint(langs) != fmt.Sprint(want) {
+		t.Fatalf("mirasec:languages = %v, want %v", langs, want)
+	}
+	if props["mirasec:walk.truncatedMatches"] != "0" {
+		t.Fatalf("mirasec:walk.truncatedMatches = %q", props["mirasec:walk.truncatedMatches"])
 	}
 	qf, err := st.ListQuantumFindings(context.Background(), scanID, 1000, 0)
 	if err != nil {
@@ -177,9 +181,6 @@ func TestEngine_LocalPath_ProducesCBOMWithoutClone(t *testing.T) {
 				t.Fatalf("evidence path not relative to root: %q", ev.File)
 			}
 		}
-	}
-	if _, ok := props["mirasec:file-languages"]; !ok {
-		t.Fatal("expected file-language mapping in BOM")
 	}
 	job, _ := st.GetScanJob(context.Background(), scanID)
 	if job == nil || job.Metadata["walkStats"] == nil {
@@ -327,5 +328,47 @@ func TestEngine_LocalPath_ArtifactDirRemovedAfterError(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(tmp); len(left) != 0 {
 		t.Fatalf("artifact dir left behind after error: %v", left)
+	}
+}
+
+func TestEngine_LocalPath_ComponentsAreAlgorithmsWithOccurrences(t *testing.T) {
+	scanID := uuid.NewV5(uuid.NamespaceDNS, "local-comps")
+	st := newSeededStore(t, scanID)
+	root, _ := filepath.Abs(fixtureCryptoApp)
+	_, bom := runLocal(t, st, scanID, root)
+	sigs, err := st.ListSignatures(context.Background(), "", 1000, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sigIDs := map[string]bool{}
+	for _, s := range sigs {
+		sigIDs[strings.ToLower(s.ID)] = true
+	}
+	comps, _ := bom["components"].([]any)
+	if len(comps) == 0 {
+		t.Fatal("no components")
+	}
+	withOcc, manifest := 0, 0
+	for _, c := range comps {
+		m := c.(map[string]any)
+		name, _ := m["name"].(string)
+		if m["purl"] == "pkg:golang/example.com/cryptoapp" && m["bom-ref"] != nil {
+			manifest++
+		}
+		if strings.ContainsAny(name, "( \t") || sigIDs[strings.ToLower(name)] {
+			t.Errorf("component named like a signature or call site: %q", name)
+		}
+		if _, has := m["description"]; has {
+			t.Errorf("component %q has a description", name)
+		}
+		if ev, ok := m["evidence"].(map[string]any); ok && len(ev["occurrences"].([]any)) > 0 {
+			withOcc++
+		}
+	}
+	if withOcc == 0 {
+		t.Fatal("no component carries evidence.occurrences")
+	}
+	if manifest != 1 {
+		t.Fatalf("go.mod component with purl and bom-ref: %d, want 1", manifest)
 	}
 }
