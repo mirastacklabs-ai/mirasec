@@ -1,0 +1,83 @@
+name: node-jsonwebtoken
+repo: auth0/node-jsonwebtoken
+commit: b924272f29192e12926b5414546f7c5bfcc9579d
+license: MIT
+extensions: [.js, .mjs, .cjs, .ts]
+expect:
+  exitCode: 1
+dirs:
+  main: [".", lib]
+  test: [test]
+  vendored: []
+  generated: []
+method:
+  apiList: "v012-plan §E Node/TS (lane N) list"
+  greps:
+    - 'generateKeyPair(Sync)?\s*\('
+    - 'create(Sign|Verify)\s*\('
+    - 'crypto\.(sign|verify)\s*\('
+    - 'createECDH|createDiffieHellman|getDiffieHellman|publicEncrypt|privateDecrypt|privateEncrypt|publicDecrypt'
+    - 'create(Private|Public)Key\s*\('
+    - 'asymmetricKeyType'
+    - '["'']?(RS|PS|ES)(256|384|512|256K)["'']?'
+    - 'RSA|ECDSA|Ed25519|EdDSA|ecdhCurve|tls\.'
+    - 'jws\.(sign|verify|createSign|createVerify|decode)'
+  candidates: 70
+decisions:
+  - id: d-import
+    match: 'destructured require("crypto") of createPublicKey / createPrivateKey'
+    verdict: not-a-site
+    why: import line (B.3)
+  - id: d-alg-prefix
+    match: 'regex or startsWith on alg prefixes (RS|PS|ES), signature-length checks'
+    verdict: not-a-site
+    why: partial prefix, not a literal naming an algorithm; no selection of a concrete algorithm
+  - id: d-jws-wrapper
+    match: 'jws.sign / jws.verify / jws.decode'
+    verdict: not-a-site
+    why: library wrapper, not a listed API; the algorithm names are reported at their literals
+  - id: d-keytype-read
+    match: 'key.asymmetricKeyType read into a variable'
+    verdict: not-a-site
+    why: property read without an algorithm literal
+  - id: d-hmac
+    match: 'HS256..HS512, createSecretKey'
+    verdict: not-a-site
+    why: symmetric
+  - id: d-jose-list
+    match: 'array or table of RS/PS/ES literals'
+    verdict: site
+    why: quoted JOSE algorithm literals selecting algorithms
+sites:
+  - {path: verify.js, line: 11, asset: "RS256, RS384, RS512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-list, note: accepted public-key algorithm list}
+  - {path: verify.js, line: 12, asset: "ES256, ES384, ES512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-list, note: accepted EC algorithm list}
+  - {path: verify.js, line: 13, asset: "RS256, RS384, RS512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-list, note: RSA algorithm list}
+  - {path: verify.js, line: 17, asset: "PS256, PS384, PS512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-list, note: PS names appended to the public-key list}
+  - {path: verify.js, line: 18, asset: "PS256, PS384, PS512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-list, note: PS names appended to the RSA list}
+  - {path: verify.js, line: 122, asset: PUBLIC-KEY, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: createPublicKey call loads the verification key}
+  - {path: verify.js, line: 135, asset: "RSA, RSA-PSS", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: key type literals rsa / rsa-pss compared with asymmetricKeyType}
+  - {path: verify.js, line: 137, asset: EC, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: key type literal ec compared with asymmetricKeyType}
+  - {path: sign.js, line: 14, asset: "RS256, RS384, RS512, ES256, ES384, ES512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-list, note: supported algorithm list}
+  - {path: sign.js, line: 16, asset: "PS256, PS384, PS512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-list, note: PS names spliced into the supported list}
+  - {path: sign.js, line: 116, asset: PRIVATE-KEY, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: createPrivateKey call loads the signing key}
+  - {path: sign.js, line: 232, asset: PRIVATE-KEY, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: jws.createSign opens a signing stream (createSign API)}
+  - {path: lib/validateAsymmetricKey.js, line: 5, asset: "EC, ES256, ES384, ES512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-list, note: allowed algorithms for ec keys}
+  - {path: lib/validateAsymmetricKey.js, line: 6, asset: "RSA, RS256, PS256, RS384, PS384, RS512, PS512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-list, note: allowed algorithms for rsa keys}
+  - {path: lib/validateAsymmetricKey.js, line: 7, asset: "RSA-PSS, PS256, PS384, PS512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-list, note: allowed algorithms for rsa-pss keys}
+  - {path: lib/validateAsymmetricKey.js, line: 11, asset: prime256v1, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: curve literal for ES256}
+  - {path: lib/validateAsymmetricKey.js, line: 12, asset: secp384r1, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: curve literal for ES384}
+  - {path: lib/validateAsymmetricKey.js, line: 13, asset: secp521r1, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: curve literal for ES512}
+  - {path: lib/validateAsymmetricKey.js, line: 41, asset: EC, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: switch case on key type literal ec}
+  - {path: lib/validateAsymmetricKey.js, line: 50, asset: RSA-PSS, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: switch case on key type literal rsa-pss}
+rejected:
+  - {path: verify.js, line: 9, why: destructured require of createPublicKey (import)}
+  - {path: sign.js, line: 12, why: destructured require of createPrivateKey (import)}
+  - {path: sign.js, line: 128, why: prefix regex RS|PS|ES, no literal algorithm}
+  - {path: sign.js, line: 133, why: startsWith ES prefix check}
+  - {path: sign.js, line: 240, why: prefix regex RS|PS, signature length check}
+  - {path: sign.js, line: 248, why: prefix regex RS|PS, signature length check}
+  - {path: sign.js, line: 246, why: jws.sign wrapper call}
+  - {path: verify.js, line: 165, why: jws.verify wrapper call}
+  - {path: lib/validateAsymmetricKey.js, line: 19, why: asymmetricKeyType property read}
+  - {path: lib/validateAsymmetricKey.js, line: 56, why: RSA-PSS inside an error message}
+falsePositives: []
