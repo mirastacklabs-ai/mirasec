@@ -18,6 +18,30 @@ mappings:
   # 1) Public-key algorithms (quantum-vulnerable via Shor)
   # -------------------------
 
+  # JOSE/JWT signature algorithm names (RS256, ES256, PS256, ...) configured by name.
+  # P1, not P0: the crypto call itself sits in the JWT library, so these rank below a
+  # direct JCA call. EdDSA is covered by the ECC family below.
+  - match:
+      assetType: "algorithm"
+      anyNamePrefix:
+        - "RS256"
+        - "RS384"
+        - "RS512"
+        - "PS256"
+        - "PS384"
+        - "PS512"
+        - "ES256"
+        - "ES256K"
+        - "ES384"
+        - "ES512"
+    classify:
+      vulnerable: true
+      reason: "public_key_shor"
+      priority: "P1"
+      recommendedTargetByUsage:
+        signature: "ML-DSA-65"
+      notes: "JOSE/JWT signature algorithm configured by name; migrate the JWT signer to ML-DSA when the JOSE PQC registrations land."
+
   # RSA family (common variants across languages / libraries)
   - match:
       assetType: "algorithm"

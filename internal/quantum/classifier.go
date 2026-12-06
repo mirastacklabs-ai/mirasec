@@ -332,6 +332,10 @@ func fallbackPolicy() Policy {
 		m.Classify.Notes = "Replace classical public-key crypto with PQC or hybrid modes."
 		return m
 	}
+	// JOSE/JWT algorithm names: vulnerable, but P1 (the crypto call is in the JWT library)
+	jose := vuln("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES256K", "ES384", "ES512")
+	jose.Classify.Priority = "P1"
+	jose.Classify.RecommendedTargetByUsage = map[string]string{"signature": "ML-DSA-65"}
 	rsa := vuln("RSA", "RSASSA", "RSAES", "PKCS1", "OAEP", "PSS", "SHA1withRSA", "SHA256withRSA", "SHA384withRSA", "SHA512withRSA")
 	ecc := vuln("EC", "ECC", "ECDSA", "ECDH", "ECDHE", "ECIES", "EdDSA", "Ed25519", "Ed448", "XDH", "X25519", "X448", "SM2", "GOST3410", "GOST R 34.10", "GOST 34.10", "Elliptic", "secp", "prime256v1", "P-256", "P-384", "P-521", "curve25519")
 	dh := vuln("DH", "DHE", "Diffie", "DiffieHellman", "DSA", "DSS", "ElGamal")
@@ -357,7 +361,7 @@ func fallbackPolicy() Policy {
 
 	pqc := builtinPQCMapping()
 
-	p.Mappings = []Mapping{rsa, ecc, dh, proto, cert, key, sym, pqc}
+	p.Mappings = []Mapping{jose, rsa, ecc, dh, proto, cert, key, sym, pqc}
 	return p
 }
 

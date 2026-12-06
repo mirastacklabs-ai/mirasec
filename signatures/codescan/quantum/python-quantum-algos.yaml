@@ -7,6 +7,7 @@ patterns:
   - signatureId: hashlib-sha1-usage
     type: regex
     value: 'hashlib\.sha1\s*\(|hashlib\.new\s*\(\s*"?sha-?1"?\s*\)'
+    name: SHA-1
     scope: file
     evidence:
       snippetLines: 2
@@ -14,7 +15,8 @@ patterns:
 
   - signatureId: cryptography-rsa-usage
     type: regex
-    value: 'cryptography\.hazmat\.primitives\.asymmetric\.rsa|from\s+cryptography\.hazmat\.primitives\.asymmetric\s+import\s+rsa'
+    value: 'cryptography\.hazmat\.primitives\.asymmetric\.rsa|from\s+cryptography\.hazmat\.primitives\.asymmetric\s+import\s+[^\n]*\brsa\b'
+    name: RSA
     scope: file
     evidence:
       snippetLines: 3
@@ -22,10 +24,29 @@ patterns:
 
   - signatureId: cryptography-ecdsa-usage
     type: regex
-    value: 'cryptography\.hazmat\.primitives\.asymmetric\.ec|from\s+cryptography\.hazmat\.primitives\.asymmetric\s+import\s+ec'
+    value: 'cryptography\.hazmat\.primitives\.asymmetric\.ec|from\s+cryptography\.hazmat\.primitives\.asymmetric\s+import\s+[^\n]*\bec\b'
+    name: EC
     scope: file
     evidence:
       snippetLines: 3
+    confidence: 0.9
+
+  - signatureId: rsa-generate-private-key
+    type: regex
+    value: '\brsa\.generate_private_key\s*\('
+    name: RSA
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: ec-generate-private-key
+    type: regex
+    value: '\bec\.generate_private_key\s*\('
+    name: EC
+    scope: file
+    evidence:
+      snippetLines: 2
     confidence: 0.9
 
 componentMapping:

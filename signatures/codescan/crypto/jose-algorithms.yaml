@@ -1,0 +1,13 @@
+signatureId: jose-algorithms
+version: 1.0.0
+language: java
+description: JOSE/JWT signature algorithm names configured as exact quoted literals (RS256, ES256, PS256, ...). Applies to JVM files only. The crypto call itself is made by the JWT library, so the policy ranks these P1.
+tags: [crypto,jose,jwt,quantum]
+patterns:
+  - signatureId: jose-alg-literal
+    type: regex
+    value: '"(RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512|EdDSA)"'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6

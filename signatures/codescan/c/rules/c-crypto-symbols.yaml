@@ -47,6 +47,7 @@ patterns:
   - signatureId: aes-set-key
     type: regex
     value: '\bAES_set_encrypt_key\s*\('
+    name: AES
     scope: file
     evidence:
       snippetLines: 2

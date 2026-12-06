@@ -15,6 +15,7 @@ patterns:
   - signatureId: crypto-cipher-aes-new
     type: regex
     value: 'Crypto\.Cipher\.AES\.new\s*\(|from\s+Crypto\.Cipher\s+import\s+AES'
+    name: AES
     scope: file
     evidence:
       snippetLines: 3

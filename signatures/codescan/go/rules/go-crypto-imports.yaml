@@ -23,6 +23,7 @@ patterns:
   - signatureId: aes-newcipher
     type: regex
     value: 'aes\.NewCipher\s*\('
+    name: AES
     scope: file
     evidence:
       snippetLines: 3
@@ -31,6 +32,7 @@ patterns:
   - signatureId: cipher-newgcm
     type: regex
     value: 'cipher\.NewGCM\s*\('
+    name: GCM
     scope: file
     evidence:
       snippetLines: 3
@@ -39,6 +41,7 @@ patterns:
   - signatureId: rsa-encrypt-oaep
     type: regex
     value: 'rsa\.EncryptOAEP\s*\('
+    name: RSA-OAEP
     scope: file
     evidence:
       snippetLines: 3

@@ -1,13 +1,12 @@
 signatureId: java-crypto-methods
-version: 1.0.0
+version: 1.1.0
 language: java
-description: Curated regex signatures for common Java crypto API usages (Cipher, MessageDigest, KeyPairGenerator, Mac, SecureRandom) and bouncy castle engine names
+description: Curated regex signatures for common Java crypto API usages (Cipher, MessageDigest, KeyPairGenerator, Mac, Signature, KeyFactory, KeyAgreement, KeyGenerator, SecureRandom, ECGenParameterSpec) and bouncy castle engine names. The same rules apply to Kotlin, Scala and Groovy files.
 tags: [crypto,java,methods]
 patterns:
   - signatureId: cipher-getinstance
     type: regex
-    # capture algorithm as group 1, and rest-of-line (call site) as group 2
-    value: 'Cipher\.getInstance\s*\(\s*"([A-Za-z0-9_\-/]+)"\s*\)\s*([^;\n]*)'
+    value: '\bCipher\.getInstance\s*\(\s*"([^"\n]+)"'
     scope: file
     evidence:
       snippetLines: 3
@@ -15,8 +14,7 @@ patterns:
 
   - signatureId: messagedigest-getinstance
     type: regex
-    # capture algorithm and call site
-    value: 'MessageDigest\.getInstance\s*\(\s*"([A-Za-z0-9_\-]+)"\s*\)\s*([^;\n]*)'
+    value: '\bMessageDigest\.getInstance\s*\(\s*"([^"\n]+)"'
     scope: file
     evidence:
       snippetLines: 3
@@ -24,7 +22,7 @@ patterns:
 
   - signatureId: keypairgenerator-getinstance
     type: regex
-    value: 'KeyPairGenerator\.getInstance\s*\(\s*"([A-Za-z0-9_\-]+)"\s*\)\s*([^;\n]*)'
+    value: '\bKeyPairGenerator\.getInstance\s*\(\s*"([^"\n]+)"'
     scope: file
     evidence:
       snippetLines: 3
@@ -32,17 +30,65 @@ patterns:
 
   - signatureId: mac-getinstance
     type: regex
-    value: 'Mac\.getInstance\s*\(\s*"([A-Za-z0-9_\-/]+)"\s*\)\s*([^;\n]*)'
+    value: '\bMac\.getInstance\s*\(\s*"([^"\n]+)"'
     scope: file
     evidence:
       snippetLines: 3
     confidence: 0.9
 
-  - signatureId: securerandom-instance
+  - signatureId: signature-getinstance
     type: regex
-    # capture the constructor or getInstance call with optional parameters
-    value: '(new\s+SecureRandom\s*\([^\n]*\))|SecureRandom\.getInstance\s*\([^\n]*\)'
+    value: '\bSignature\.getInstance\s*\(\s*"([^"\n]+)"'
     scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.95
+
+  - signatureId: keyfactory-getinstance
+    type: regex
+    value: '\bKeyFactory\.getInstance\s*\(\s*"([^"\n]+)"'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.9
+
+  - signatureId: keyagreement-getinstance
+    type: regex
+    value: '\bKeyAgreement\.getInstance\s*\(\s*"([^"\n]+)"'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.9
+
+  - signatureId: keygenerator-getinstance
+    type: regex
+    value: '\bKeyGenerator\.getInstance\s*\(\s*"([^"\n]+)"'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.9
+
+  - signatureId: ecgenparameterspec
+    type: regex
+    value: '\bnew\s+ECGenParameterSpec\s*\(\s*"([^"\n]+)"'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: securerandom-getinstance
+    type: regex
+    value: '\bSecureRandom\.getInstance(?:Strong)?\s*\(\s*"([^"\n]+)"'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: securerandom-new
+    type: regex
+    value: '\bnew\s+SecureRandom\s*\('
+    scope: file
+    name: SecureRandom
     evidence:
       snippetLines: 2
     confidence: 0.8

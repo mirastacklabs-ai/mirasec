@@ -29,6 +29,9 @@ import (
 	sigfs "github.com/mirastacklabs-ai/mirasec/signatures"
 )
 
+// retiredSignatureIDs are codescan signatures removed from the embedded set.
+var retiredSignatureIDs = []string{"manifest-gradle-gav"}
+
 // pageSize is the page used when draining paged store listings.
 const pageSize = 500
 
@@ -110,6 +113,14 @@ func New(ctx context.Context, opts Options) (*App, error) {
 			logging.Logger.Errorw("seed signatures; continuing", "error", serr, "path", base)
 		} else {
 			logging.Logger.Infow("seeded signatures", "created", created, "updated", updated, "path", base)
+		}
+	}
+	if sigDir == "" {
+		// signatures retired from the embedded set must not survive in data dirs of older versions
+		for _, id := range retiredSignatureIDs {
+			if err := st.DeleteSignature(ctx, id); err != nil {
+				logging.Logger.Warnw("delete retired signature", "id", id, "error", err)
+			}
 		}
 	}
 	if err := signatures.LoadQuantumSignatures(ctx, st); err != nil {
