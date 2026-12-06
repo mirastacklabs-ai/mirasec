@@ -98,12 +98,16 @@ func (d *EndpointDetector) httpGet(ctx context.Context, url string, timeout time
 }
 
 // Add interface methods and scan logic in later phases
+// versionSSL30 is the SSLv3 wire version (0x0300). crypto/tls deprecated its
+// constant, but enumeration must still probe for SSLv3 servers.
+const versionSSL30 uint16 = 0x0300
+
 // Supported TLS protocol versions for enumeration
 var SupportedProtocols = []struct {
 	Name    string
 	Version uint16
 }{
-	{"SSLv3", tls.VersionSSL30},
+	{"SSLv3", versionSSL30},
 	{"TLS1.0", tls.VersionTLS10},
 	{"TLS1.1", tls.VersionTLS11},
 	{"TLS1.2", tls.VersionTLS12},
@@ -583,7 +587,7 @@ func tlsVersionFromName(name string) uint16 {
 	case "TLS1.0":
 		return tls.VersionTLS10
 	case "SSLv3":
-		return tls.VersionSSL30
+		return versionSSL30
 	default:
 		return tls.VersionTLS12
 	}

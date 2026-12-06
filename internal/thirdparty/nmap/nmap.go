@@ -144,7 +144,7 @@ func (s *Scanner) Run() (result *Run, warnings *[]string, err error) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			io.Copy(io.Discard, stdoutDuplicate)
+			_, _ = io.Copy(io.Discard, stdoutDuplicate)
 		}()
 	}
 

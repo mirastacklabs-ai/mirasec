@@ -34,7 +34,7 @@ func (d *EndpointDetector) ExtractCertificateChain(endpoint string, serverName s
 		return nil, err
 	}
 	if res.Conn != nil {
-		defer res.Conn.Close()
+		defer func() { _ = res.Conn.Close() }()
 	}
 	state := res.Conn.ConnectionState()
 	if len(state.PeerCertificates) == 0 {

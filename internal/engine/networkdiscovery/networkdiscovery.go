@@ -86,7 +86,7 @@ func (s *NmapScanner) Scan(ctx context.Context, subnet string, opts ScanOptions,
 	if _, ipNet, err := net.ParseCIDR(subnet); err == nil && ipNet != nil {
 		// Phase 1: fast host discovery (-sn) to find live hosts
 		logging.Logger.Infow("starting host discovery (ping sweep)", "subnet", subnet)
-		discScanner, derr := nmap.NewScanner(ctx, nmap.WithTargets(subnet), nmap.WithCustomArguments("-sn", "--host-timeout", "5s"))
+		discScanner, derr := nmap.NewScanner(ctx, nmap.WithTargets(subnet), nmap.WithPingScan(), nmap.WithHostTimeout(5*time.Second))
 		if derr != nil {
 			logging.Logger.Errorw("failed to create nmap discovery scanner", "error", derr)
 			return nil, fmt.Errorf("host discovery setup failed: %w", derr)

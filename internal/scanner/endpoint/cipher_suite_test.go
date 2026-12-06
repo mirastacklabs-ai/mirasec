@@ -27,7 +27,7 @@ func TestTestCipher_SuccessAndFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to start TLS server: %v", err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	// run accept loop in background
 	go func() {
 		for {
@@ -49,7 +49,7 @@ func TestTestCipher_SuccessAndFailure(t *testing.T) {
 		t.Fatalf("expected cipher to be supported, detail: %s", detail)
 	}
 	// Failure case: request different cipher
-	supported, detail = TestCipher(addr, tls.VersionTLS12, tls.TLS_RSA_WITH_AES_128_CBC_SHA, 2*time.Second, "")
+	supported, _ = TestCipher(addr, tls.VersionTLS12, tls.TLS_RSA_WITH_AES_128_CBC_SHA, 2*time.Second, "")
 	if supported {
 		t.Fatalf("expected cipher to be unsupported (or not negotiated), but succeeded")
 	}

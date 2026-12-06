@@ -14,7 +14,7 @@ func TestTLSConnPool_ReusesConnections(t *testing.T) {
 	defer p.Close()
 	// start a TLS server
 	ln := startTestTLSServer(t)
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	addr := ln.Addr().String()
 	cfg := &tls.Config{InsecureSkipVerify: true}
 	// First acquire (dials)
@@ -44,7 +44,7 @@ func TestTLSConnPool_ExpiresIdle(t *testing.T) {
 	p := NewTLSConnPool(2, 10*time.Millisecond)
 	defer p.Close()
 	ln := startTestTLSServer(t)
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	addr := ln.Addr().String()
 	cfg := &tls.Config{InsecureSkipVerify: true}
 	c1, err := p.Acquire(context.Background(), addr, cfg, 2*time.Second)
@@ -73,7 +73,7 @@ func TestDetector_UsesConnPool(t *testing.T) {
 	d := NewEndpointDetector(&fakeStoreCapture{})
 	d.SetConnPool(p)
 	ln := startTestTLSServer(t)
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	addr := ln.Addr().String()
 	sid := uuid.NewV5(uuid.Nil, "detector-pool-test")
 	if err := d.RunEndpointScan(context.Background(), sid, addr); err != nil {
