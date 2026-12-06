@@ -2,15 +2,20 @@ package signatures_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io/fs"
-	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/mirastacklabs-ai/mirasec/internal/profile"
 	"github.com/mirastacklabs-ai/mirasec/internal/quantum"
+	"github.com/mirastacklabs-ai/mirasec/internal/signatures"
+	"github.com/mirastacklabs-ai/mirasec/internal/store"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 	sigfs "github.com/mirastacklabs-ai/mirasec/signatures"
+	"github.com/xeipuuv/gojsonschema"
 	"gopkg.in/yaml.v3"
 )
 
@@ -96,7 +101,18 @@ func TestPolicyVocabulary_TLSNotes(t *testing.T) {
 	}
 }
 
-// Every literal pattern name in an embedded rule must classify to a policy row.
+// legacyNonAlgorithmNames are pattern names in embedded packs that are not
+// public-key algorithms (library inventory, RNGs, AEAD ciphers) and that the
+// policy intentionally leaves unclassified. Keep this list to genuinely
+// non-algorithm names: a public-key name without a policy row is a bug.
+var legacyNonAlgorithmNames = map[string]string{
+	"SecureRandom":     "RNG, not public-key",
+	"AEAD":             "symmetric AEAD marker in the rust deps pack",
+	"org.bouncycastle": "library inventory name",
+}
+
+// Every literal pattern name of every embedded pack must classify to a policy
+// row, except the commented legacy names above.
 func TestEmbeddedRuleNamesClassify(t *testing.T) {
 	c := quantum.NewClassifier(quantum.LoadDefaultPolicy())
 	n := 0
@@ -109,7 +125,6 @@ func TestEmbeddedRuleNamesClassify(t *testing.T) {
 			return err
 		}
 		var doc struct {
-			Tags     []string `yaml:"tags"`
 			Patterns []struct {
 				Name      string `yaml:"name"`
 				AssetType string `yaml:"assetType"`
@@ -118,15 +133,15 @@ func TestEmbeddedRuleNamesClassify(t *testing.T) {
 			} `yaml:"patterns"`
 		}
 		if err := yaml.Unmarshal(b, &doc); err != nil {
-			return err
-		}
-		// Packs without the public-key tag (inventory of libraries, RNGs, ...)
-		// keep names the policy intentionally leaves unclassified.
-		if !slices.Contains(doc.Tags, "public-key") {
-			return nil
+			return fmt.Errorf("%s: %w", p, err)
 		}
 		for _, pt := range doc.Patterns {
+			// role patterns take their name from the TLS post-pass
 			if pt.Name == "" || pt.Role != "" {
+				continue
+			}
+			n++
+			if _, ok := legacyNonAlgorithmNames[pt.Name]; ok {
 				continue
 			}
 			at := pt.AssetType
@@ -134,7 +149,6 @@ func TestEmbeddedRuleNamesClassify(t *testing.T) {
 				at = "algorithm"
 			}
 			f := c.Classify(context.Background(), models.CryptoAsset{AssetType: at, Name: strings.ToUpper(pt.Name), Usage: pt.Usage})
-			n++
 			if f.Reason == "no_policy_match" {
 				t.Errorf("%s: %s %q has no policy row", p, at, pt.Name)
 			}
@@ -144,5 +158,102 @@ func TestEmbeddedRuleNamesClassify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if n == 0 {
+		t.Fatal("no named patterns checked: the walk or the yaml shape is wrong")
+	}
 	t.Logf("checked %d named patterns", n)
+}
+
+// Every embedded rule file parses and validates against rules.schema.json; a
+// file that does not would be skipped silently by the lenient loader.
+func TestEmbeddedRuleFilesParseAndValidate(t *testing.T) {
+	sb, err := sigfs.FS.ReadFile("codescan/rules.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema, err := gojsonschema.NewSchema(gojsonschema.NewBytesLoader(sb))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := 0
+	err = fs.WalkDir(sigfs.FS, "codescan", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".yaml") {
+			return err
+		}
+		files++
+		b, err := fs.ReadFile(sigfs.FS, p)
+		if err != nil {
+			return err
+		}
+		var doc map[string]any
+		if err := yaml.Unmarshal(b, &doc); err != nil {
+			t.Errorf("%s: does not parse: %v", p, err)
+			return nil
+		}
+		jb, err := json.Marshal(doc)
+		if err != nil {
+			t.Errorf("%s: %v", p, err)
+			return nil
+		}
+		res, err := schema.Validate(gojsonschema.NewBytesLoader(jb))
+		if err != nil {
+			t.Errorf("%s: %v", p, err)
+			return nil
+		}
+		for _, e := range res.Errors() {
+			t.Errorf("%s: schema: %s", p, e)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files == 0 {
+		t.Fatal("no embedded rule files found")
+	}
+}
+
+type countingStore struct{ created int }
+
+func (c *countingStore) CreateSignature(ctx context.Context, s store.Signature) error {
+	c.created++
+	return nil
+}
+func (c *countingStore) UpdateSignature(ctx context.Context, s store.Signature) error { return nil }
+func (c *countingStore) GetSignature(ctx context.Context, id string) (*store.Signature, error) {
+	return nil, nil
+}
+
+// The embedded seed path fails on a broken file; the lenient path skips it.
+func TestSeedEmbeddedSignatures_FailsOnBrokenFile(t *testing.T) {
+	sb, _ := sigfs.FS.ReadFile("codescan/rules.schema.json")
+	good := "signatureId: ok\nlanguage: go\npatterns:\n  - signatureId: p\n    type: regex\n    value: x\n"
+	cases := map[string]string{
+		"bad-yaml.yaml":  "signatureId: x\ndescription: unquoted: colon\nlanguage: go\n",
+		"no-schema.yaml": "signatureId: y\nlanguage: go\nunknownKey: 1\npatterns:\n  - signatureId: p\n    type: regex\n    value: x\n",
+		"no-id.yaml":     "language: go\npatterns:\n  - signatureId: p\n    type: regex\n    value: x\n",
+	}
+	for name, body := range cases {
+		fsys := fstest.MapFS{
+			"codescan/rules.schema.json": {Data: sb},
+			"codescan/ok.yaml":           {Data: []byte(good)},
+			"codescan/" + name:           {Data: []byte(body)},
+		}
+		if _, _, err := signatures.SeedEmbeddedSignatures(context.Background(), &countingStore{}, fsys, "codescan"); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: strict seed error = %v, want an error naming the file", name, err)
+		}
+		cs := &countingStore{}
+		if _, _, err := signatures.SeedSignatures(context.Background(), cs, fsys, "codescan"); err != nil || cs.created != 1 {
+			t.Errorf("%s: lenient seed: err %v created %d, want skip + 1 created", name, err, cs.created)
+		}
+	}
+}
+
+func TestSeedEmbeddedSignatures_EmbeddedSetLoads(t *testing.T) {
+	for _, base := range []string{"codescan", "endpointscan"} {
+		cs := &countingStore{}
+		if _, _, err := signatures.SeedEmbeddedSignatures(context.Background(), cs, sigfs.FS, base); err != nil || cs.created == 0 {
+			t.Fatalf("%s: err %v created %d", base, err, cs.created)
+		}
+	}
 }

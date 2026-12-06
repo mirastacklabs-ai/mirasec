@@ -6,7 +6,7 @@
   "properties": {
     "signatureId": {"type":"string","pattern":"^[a-z0-9\\-]+$","description":"Unique Signature signatureId kebab-case"},
     "version": {"type":"string"},
-    "language": {"type":"string","description":"Target language or 'generic'"},
+    "language": {"type":"string","description":"Target language or 'generic'. A 'generic' signature applies ONLY to files of unknown language (no mapped extension); it never applies to files of a known language. Families: c and cpp share rules, javascript and typescript share rules, java rules also apply to kotlin, scala and groovy."},
     "description": {"type":"string"},
     "tags": {"type":"array","items":{"type":"string"}},
     "prefilter": {"type":"array","items":{"type":"string","minLength":1},"description":"Literal substrings; a file containing none of them skips this signature's regex patterns"},
