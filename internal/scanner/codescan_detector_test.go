@@ -692,3 +692,37 @@ func TestDetector_ManifestHitStillEvaluatesRegexPatterns(t *testing.T) {
 		t.Fatalf("hints=%d named=%d, want 1 and 1: %+v", hints, named, dets)
 	}
 }
+
+func TestDetector_V012PatternFieldsInMetadata(t *testing.T) {
+	sig := store.Signature{ID: "f", Language: "java",
+		PatternsJSON: `[{"type":"regex","value":"\\bFOO\\.make\\(\"([A-Z]+)\"","usage":"signature","heuristic":true,"confidence":0.6}]`}
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{"A.java": "FOO.make(\"RSA\");\n"})
+	if len(dets) != 1 {
+		t.Fatalf("dets=%+v", dets)
+	}
+	m := dets[0].Metadata
+	if m["usage"] != "signature" || m["heuristic"] != true || dets[0].Confidence != 0.6 {
+		t.Fatalf("metadata/confidence: %+v %v", m, dets[0].Confidence)
+	}
+}
+
+func TestDetector_PrefilterSkipsFilesWithoutLiteral(t *testing.T) {
+	sig := store.Signature{ID: "f", Language: "java",
+		RuleJSON:     `{"prefilter":["FOO"]}`,
+		PatternsJSON: `[{"type":"regex","value":"\\bBAR\\(\"([A-Z]+)\""}]`}
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{
+		"A.java": "BAR(\"RSA\");\n",
+		"B.java": "// FOO\nBAR(\"EC\");\n",
+	})
+	if len(dets) != 1 || dets[0].ComponentName != "EC" {
+		t.Fatalf("want only B.java's EC, got %+v", dets)
+	}
+}
+
+func TestDetector_CaptureCollapsesWhitespace(t *testing.T) {
+	sig := store.Signature{ID: "f", Language: "java", PatternsJSON: `[{"type":"regex","value":"X\\(([A-Z][^)]*)\\)"}]`}
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{"A.java": "X(A\n   B\t C)\n"})
+	if len(dets) != 1 || dets[0].ComponentName != "A B C" {
+		t.Fatalf("got %+v", dets)
+	}
+}

@@ -314,11 +314,12 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 		sig       store.Signature
 		regexps   []compiledPattern
 		manifests []string
+		prefilter []string // literal substrings; none present in a file => regex patterns skipped
 	}
 
 	var patterns []sigPattern
 	for _, s := range sigs {
-		sp := sigPattern{sig: s}
+		sp := sigPattern{sig: s, prefilter: signaturePrefilter(s)}
 		if s.PatternsJSON != "" {
 			// Try to parse PatternsJSON as a JSON array of pattern objects (recommended)
 			var parsed []struct {
@@ -329,6 +330,9 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 				Confidence  *float64    `json:"confidence"`
 				Name        string      `json:"name"`
 				AssetType   string      `json:"assetType"`
+				Usage       string      `json:"usage"`
+				Heuristic   bool        `json:"heuristic"`
+				Role        string      `json:"role"`
 			}
 			if err := json.Unmarshal([]byte(s.PatternsJSON), &parsed); err == nil {
 				for _, p := range parsed {
@@ -360,7 +364,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							prometheusCompileErrors.WithLabelValues("codescan", "regex").Inc()
 							continue
 						}
-						sp.regexps = append(sp.regexps, compiledPattern{re: re, id: strings.TrimSpace(p.SignatureId), name: strings.TrimSpace(p.Name), assetType: strings.TrimSpace(p.AssetType), confidence: patternConfidence(p.Confidence)})
+						sp.regexps = append(sp.regexps, compiledPattern{re: re, id: strings.TrimSpace(p.SignatureId), name: strings.TrimSpace(p.Name), assetType: strings.TrimSpace(p.AssetType), usage: strings.ToLower(strings.TrimSpace(p.Usage)), heuristic: p.Heuristic, role: strings.TrimSpace(p.Role), confidence: patternConfidence(p.Confidence)})
 						prometheusPatternsCompiled.WithLabelValues("codescan", "regex").Inc()
 						continue
 					}
@@ -368,7 +372,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 					if valStr != "" {
 						re, err := regexp.Compile(valStr)
 						if err == nil {
-							sp.regexps = append(sp.regexps, compiledPattern{re: re, id: strings.TrimSpace(p.SignatureId), name: strings.TrimSpace(p.Name), assetType: strings.TrimSpace(p.AssetType), confidence: patternConfidence(p.Confidence)})
+							sp.regexps = append(sp.regexps, compiledPattern{re: re, id: strings.TrimSpace(p.SignatureId), name: strings.TrimSpace(p.Name), assetType: strings.TrimSpace(p.AssetType), usage: strings.ToLower(strings.TrimSpace(p.Usage)), heuristic: p.Heuristic, role: strings.TrimSpace(p.Role), confidence: patternConfidence(p.Confidence)})
 							prometheusPatternsCompiled.WithLabelValues("codescan", "regex").Inc()
 						} else {
 							logging.Logger.Warnw("unsupported pattern type or invalid regex", "signature", s.ID, "type", p.Type, "value", valStr, "error", err)
@@ -580,6 +584,9 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						break
 					}
 				}
+				if len(p.regexps) > 0 && !hasAnyLiteral(content, p.prefilter) {
+					continue
+				}
 				// every pattern is evaluated and every match is reported
 				for ri, cp := range p.regexps {
 					all := cp.re.FindAllStringSubmatchIndex(content, maxMatchesPerPattern+1)
@@ -592,7 +599,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						compName := ""
 						// prefer the first capture group as the detected component name when present
 						if len(idxs) >= 4 && idxs[2] >= 0 {
-							compName = strings.TrimSpace(content[idxs[2]:idxs[3]])
+							compName = strings.Join(strings.Fields(content[idxs[2]:idxs[3]]), " ")
 						}
 						if compName == "" {
 							compName = cp.name
@@ -632,6 +639,15 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						}
 						if cp.assetType != "" {
 							det.Metadata["assetType"] = cp.assetType
+						}
+						if cp.usage != "" {
+							det.Metadata["usage"] = cp.usage
+						}
+						if cp.heuristic {
+							det.Metadata["heuristic"] = true
+						}
+						if cp.role != "" {
+							det.Metadata["role"] = cp.role
 						}
 						if hint {
 							det.Metadata["hint"] = true
@@ -727,6 +743,9 @@ type compiledPattern struct {
 	id         string  // the pattern's own signatureId, when set
 	name       string  // component name for patterns without a capture group
 	assetType  string  // optional asset type (algorithm, library, ...)
+	usage      string  // signature | key_exchange | encryption | hash | mac | rng | kdf
+	heuristic  bool    // name-matched custom code
+	role       string  // tls-context | tls-groups
 	confidence float64 // 0..1
 }
 
@@ -914,4 +933,33 @@ func compileSignatureRegex(pattern string, s store.Signature) (*regexp.Regexp, e
 		pattern = "(?" + flags + ")" + pattern
 	}
 	return regexp.Compile(pattern)
+}
+
+// signaturePrefilter returns the signature's "prefilter" literals from its rule
+// document (empty when absent).
+func signaturePrefilter(s store.Signature) []string {
+	if s.RuleJSON == "" {
+		return nil
+	}
+	var doc struct {
+		Prefilter []string `json:"prefilter"`
+	}
+	if json.Unmarshal([]byte(s.RuleJSON), &doc) != nil {
+		return nil
+	}
+	return doc.Prefilter
+}
+
+// hasAnyLiteral reports whether content contains one of lits; an empty list
+// means "no filter" and is always true.
+func hasAnyLiteral(content string, lits []string) bool {
+	if len(lits) == 0 {
+		return true
+	}
+	for _, l := range lits {
+		if l != "" && strings.Contains(content, l) {
+			return true
+		}
+	}
+	return false
 }
