@@ -109,7 +109,15 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		sigFS = os.DirFS(sigDir)
 	}
 	for _, base := range []string{"codescan", "endpointscan"} {
-		if created, updated, serr := signatures.SeedSignatures(ctx, st, sigFS, base); serr != nil {
+		seed := signatures.SeedSignatures
+		if sigDir == "" {
+			// the embedded rules must all load: a skipped pack is a false clean
+			seed = signatures.SeedEmbeddedSignatures
+		}
+		if created, updated, serr := seed(ctx, st, sigFS, base); serr != nil {
+			if sigDir == "" {
+				return nil, fmt.Errorf("seed embedded signatures (%s): %w", base, serr)
+			}
 			logging.Logger.Errorw("seed signatures; continuing", "error", serr, "path", base)
 		} else {
 			logging.Logger.Infow("seeded signatures", "created", created, "updated", updated, "path", base)
