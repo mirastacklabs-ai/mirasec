@@ -539,7 +539,9 @@ func TestLanguageCompatible(t *testing.T) {
 	}{
 		{"java", "java", true}, {"Java", "java", true}, {"java", "kotlin", true}, {"java", "scala", true},
 		{"java", "groovy", true}, {"java", "python", false}, {"java", "go", false}, {"kotlin", "java", false},
-		{"", "python", true}, {"java", "", true}, {"go", "go", true},
+		{"", "python", true}, {"java", "", false}, {"generic", "", true}, {"go", "go", true},
+		{"c", "cpp", true}, {"cpp", "c", true}, {"javascript", "typescript", true}, {"typescript", "javascript", true},
+		{"go", "", false}, {"python", "c", false},
 	}
 	for _, c := range cases {
 		if got := languageCompatible(c.sig, c.file); got != c.want {

@@ -117,89 +117,6 @@ func getSourceCodeLanguages() []string {
 	}
 }
 
-// languageCompatible reports whether a signature written for sigLang applies to a
-// file of fileLang. An empty side applies everywhere. The JVM languages share the
-// Java crypto APIs, so Java signatures also apply to Kotlin, Scala and Groovy files.
-func languageCompatible(sigLang, fileLang string) bool {
-	if sigLang == "" || fileLang == "" || strings.EqualFold(sigLang, fileLang) {
-		return true
-	}
-	if strings.EqualFold(sigLang, "java") {
-		switch strings.ToLower(fileLang) {
-		case "kotlin", "scala", "groovy":
-			return true
-		}
-	}
-	return false
-}
-
-// detectLanguageByExtension returns a best-effort language name using the file
-// extension or common manifest filenames. This is intentionally simple and
-// uses extension heuristics as requested.
-func detectLanguageByExtension(path string) string {
-	name := strings.ToLower(filepath.Base(path))
-	ext := strings.ToLower(filepath.Ext(path))
-	switch ext {
-	case ".go":
-		return "go"
-	case ".py":
-		return "python"
-	case ".java":
-		return "java"
-	case ".js", ".jsx":
-		return "javascript"
-	case ".ts", ".tsx":
-		return "typescript"
-	case ".c":
-		return "c"
-	case ".h":
-		return "c"
-	case ".cpp", ".cc", ".cxx", ".hpp":
-		return "cpp"
-	case ".rs":
-		return "rust"
-	case ".rb":
-		return "ruby"
-	case ".swift":
-		return "swift"
-	case ".kt", ".kts":
-		return "kotlin"
-	case ".scala", ".sc":
-		return "scala"
-	case ".groovy":
-		return "groovy"
-	case ".cs":
-		return "csharp"
-	case ".php":
-		return "php"
-	case ".xml":
-		// xml is ambiguous; check common manifest basenames below
-		break
-	case ".json":
-		// json ambiguous
-		break
-	case ".toml":
-		// toml ambiguous
-		break
-	}
-	// check common manifest filenames
-	switch name {
-	case "package.json":
-		return "javascript"
-	case "pyproject.toml", "requirements.txt", "setup.py":
-		return "python"
-	case "go.mod":
-		return "go"
-	case "cargo.toml":
-		return "rust"
-	case "pom.xml", "build.gradle", "build.gradle.kts":
-		return "java"
-	case "composer.json":
-		return "php"
-	}
-	return ""
-}
-
 // detectLanguageAdvanced attempts to identify a language using file content heuristics.
 // It's a fallback used when extension-based detection is inconclusive. This is
 // intentionally conservative and returns empty string when uncertain.
@@ -448,7 +365,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 		}
 		path := filepath.Join(root, rel)
 		filePaths = append(filePaths, path)
-		fileLang[path] = detectLanguageByExtension(path)
+		fileLang[path] = LanguageOf(rel)
 		return nil
 	})
 	d.WalkStats = ws
@@ -521,11 +438,12 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 				continue
 			}
 			content := string(b)
-			// if no language detected by extension, try content heuristics
+			// content heuristics only for files without an extension (R9): an
+			// unmapped extension stays "" and gets only generic signatures
 			fileLangMu.RLock()
 			fl := fileLang[path]
 			fileLangMu.RUnlock()
-			if fl == "" {
+			if fl == "" && filepath.Ext(path) == "" {
 				if detected := detectLanguageAdvanced(path, content); detected != "" {
 					fileLangMu.Lock()
 					fileLang[path] = detected
