@@ -105,3 +105,20 @@ func TestGuard_NonLoopbackUsesAllowedHosts(t *testing.T) {
 		t.Errorf("evil host = %d, want 421", c)
 	}
 }
+
+func TestAllowedHostSet_NormalisesExtra(t *testing.T) {
+	set := allowedHostSet("0.0.0.0:8020", []string{"LocalHost:8020", "localhost.", "[::1]:8020", "[::1]", "Example.COM.:443", " 127.0.0.1 "})
+	for _, h := range []string{"localhost", "::1", "example.com", "127.0.0.1"} {
+		if !set[h] {
+			t.Errorf("%q missing from %v", h, set)
+		}
+	}
+	for h := range set {
+		if strings.ContainsAny(h, "[]") || strings.HasSuffix(h, ".") || h != strings.ToLower(h) || (strings.Contains(h, ":") && h != "::1") {
+			t.Errorf("unnormalised entry %q", h)
+		}
+	}
+	if code := do(guardedHandler(t, "0.0.0.0:8020", "localhost:8020"), "GET", "/api", "localhost:8020", nil, ""); code == 421 {
+		t.Errorf("host:port allowed-host never matched (421)")
+	}
+}

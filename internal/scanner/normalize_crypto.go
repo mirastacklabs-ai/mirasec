@@ -58,7 +58,7 @@ func NormalizeDetectionsToCrypto(scanID uuid.UUID, dets []models.Detection) []mo
 			}
 		}
 
-		if len(d.Evidence) > 0 {
+		if len(d.Evidence) > 0 && normName != "" {
 			ev := d.Evidence[0]
 			key := fmt.Sprintf("%s\x00%s\x00%s\x00%d", assetType, normName, ev.File, ev.LineStart)
 			if i, dup := bySite[key]; dup {
@@ -76,7 +76,7 @@ func NormalizeDetectionsToCrypto(scanID uuid.UUID, dets []models.Detection) []mo
 			Usage:     usage,
 			Language:  d.Language,
 			Module:    "",
-			Evidence:  d.Evidence,
+			Evidence:  slices.Clone(d.Evidence),
 			// Default agility: empty when unknown to avoid noisy "unknown" labels in CBOM
 			Agility:      "",
 			Metadata:     cloneMetaWithSignatureIDs(d.Metadata),
@@ -105,8 +105,13 @@ func cloneMetaWithSignatureIDs(m map[string]any) map[string]any {
 }
 
 // mergeDuplicateAsset folds a duplicate detection of the same site into a:
-// signature ids are unioned (sorted) and the highest confidence wins.
+// evidence is unioned (unique by file, line and snippet), signature ids are unioned (sorted) and the highest confidence wins.
 func mergeDuplicateAsset(a *models.CryptoAsset, d models.Detection) {
+	for _, ev := range d.Evidence {
+		if !slices.Contains(a.Evidence, ev) {
+			a.Evidence = append(a.Evidence, ev)
+		}
+	}
 	if d.Confidence > a.Confidence {
 		a.Confidence = d.Confidence
 	}

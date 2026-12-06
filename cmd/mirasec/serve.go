@@ -126,7 +126,7 @@ func runServe(ctx context.Context, args []string, _, stderr io.Writer) int {
 // gracefully. ready, if non-nil, receives the bound address.
 func serveHTTP(ctx context.Context, a *app.App, addr string, allowedHosts []string, stderr io.Writer, ready chan<- net.Addr) error {
 	if host, _, err := net.SplitHostPort(addr); err != nil || !isLoopbackHost(host) {
-		_, _ = fmt.Fprintf(stderr, "WARNING: mirasec serve has no authentication; exposing on %s\n", addr)
+		_, _ = fmt.Fprintf(stderr, "WARNING: mirasec serve has no authentication; exposing on %s (add --allowed-host NAME for each Host name clients use)\n", addr)
 	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {

@@ -33,20 +33,21 @@ func allowedHostSet(addr string, extra []string) map[string]bool {
 		set[strings.ToLower(host)] = true
 	}
 	for _, h := range extra {
-		if h = strings.ToLower(strings.Trim(strings.TrimSpace(h), "[]")); h != "" {
+		if h = hostName(strings.TrimSpace(h)); h != "" {
 			set[h] = true
 		}
 	}
 	return set
 }
 
-// hostName strips an optional port and IPv6 brackets and lower-cases.
+// hostName strips an optional port, IPv6 brackets and a trailing dot, and
+// lower-cases.
 func hostName(hostport string) string {
 	h := hostport
 	if sh, _, err := net.SplitHostPort(hostport); err == nil {
 		h = sh
 	}
-	return strings.ToLower(strings.Trim(h, "[]"))
+	return strings.TrimSuffix(strings.ToLower(strings.Trim(h, "[]")), ".")
 }
 
 // hostGuard blocks DNS rebinding (Host not allowed: 421), cross-site requests

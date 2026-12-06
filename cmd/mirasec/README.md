@@ -14,7 +14,9 @@ go run ./cmd/mirasec serve
 
 # Another port: --addr wins; otherwise MIRASEC_PORT, then server.port from config.
 MIRASEC_PORT=9000 go run ./cmd/mirasec serve
-go run ./cmd/mirasec serve --addr 0.0.0.0:8020   # containers; prints a warning
+# Containers only: the API has NO authentication, so publish the port on 127.0.0.1 only.
+# A non-loopback bind accepts just the bind host plus --allowed-host names.
+go run ./cmd/mirasec serve --addr 0.0.0.0:8020 --allowed-host localhost
 ```
 
 Notes:

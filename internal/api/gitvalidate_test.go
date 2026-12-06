@@ -48,3 +48,15 @@ func TestValidateGitURL_RejectsUserinfo(t *testing.T) {
 		}
 	}
 }
+
+func TestScanHandler_RejectsBadBranch(t *testing.T) {
+	h := MakeScanHandler(nil)
+	for _, br := range []string{"../../x", "a..b", "-x", "a b", "x.lock", "a@{b"} {
+		body := `{"gitUrl":"https://h/x.git","projectIdentifier":"p","branch":"` + br + `"}`
+		rr := httptest.NewRecorder()
+		h(rr, httptest.NewRequest(http.MethodPost, "/api/v1/scan", strings.NewReader(body)))
+		if rr.Code != 400 {
+			t.Errorf("branch %q -> %d", br, rr.Code)
+		}
+	}
+}

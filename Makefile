@@ -60,7 +60,7 @@ cross: ## build for all release platforms
 
 .PHONY: vuln
 vuln: ## govulncheck, fails on reachable vulns (needs network)
-	$(DOCKER) $(GO_IMAGE) go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+	$(DOCKER) $(GO_IMAGE) go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
 .PHONY: plugin-validate skills-check
 
