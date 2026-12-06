@@ -12,7 +12,7 @@ import (
 )
 
 func main() {
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key, _ := rsa.GenerateKey(rand.Reader, 2048) // mirasec:expect RSA
 	fmt.Println(key.N.BitLen())
 
 	sum := sha1.Sum([]byte("hello"))
@@ -22,6 +22,6 @@ func main() {
 	gcm, _ := cipher.NewGCM(block)
 	fmt.Println(gcm.NonceSize())
 
-	ec, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	ec, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader) // mirasec:expect ECDSA
 	fmt.Println(ec.Curve.Params().Name)
 }
