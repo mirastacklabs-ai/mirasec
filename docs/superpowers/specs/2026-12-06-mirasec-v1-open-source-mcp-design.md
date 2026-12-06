@@ -227,7 +227,7 @@ The binary and the project must work on Linux, macOS and Windows, each on amd64 
 - **nmap**: on Windows the binary is `nmap.exe`. Look it up with `exec.LookPath`.
 - **CI**: run unit tests on `ubuntu-latest`, `macos-latest` and `windows-latest`, and
   cross-compile every release target on every PR (`GOOS`/`GOARCH` build).
-- **npm shim**: resolves the binary as `@mirasec/<os>-<arch>/bin/mirasec[.exe]` on all three
+- **npm shim**: resolves the binary as `@mirastacklabs/mirasec-<os>-<arch>/bin/mirasec[.exe]` on all three
   operating systems.
 
 ### 4.4 MCP server
@@ -312,7 +312,7 @@ plugin/skills/quantum-remediate/SKILL.md explain a finding and propose a migrati
 - A small Node script (`npm/build.mjs`) turns the GoReleaser output into these packages:
   - `mirasec`: the launcher. Its `bin` is a JS shim that `exec`s the platform binary, with
     `optionalDependencies` on every platform package and `"mcpName": "io.github.mirastacklabs-ai/mirasec"`.
-  - `@mirasec/<os>-<arch>`: one per platform, each with `os` and `cpu` set and no install
+  - `@mirastacklabs/mirasec-<os>-<arch>`: one per platform, each with `os` and `cpu` set and no install
     scripts.
 - Publishing uses npm trusted publishing from GitHub Actions, through OIDC with no stored token.
 - The first publish of each package may need a one-time token and a manual trusted-publisher
@@ -413,11 +413,11 @@ The workflow never pushes to `main`.
 | Launch v0.1.0 on 2026-12-06. Network scanning (`scan_network`, the network pipeline, nmap in the image) moves to v0.2. The Valkey replacement stays in v0.1. | Maintainer |
 | SQLite is the default storage in every mode, including `serve`; MariaDB is opt-in | Maintainer |
 | Cross-platform binary and project (Linux/macOS/Windows; CI on all three) | Maintainer |
-| npm: launcher `mirasec`; platform packages `@mirasec/<os>-<arch>` under the maintainer's `mirasec` npm org | Maintainer |
+| npm: launcher `mirasec`; platform packages `@mirastacklabs/mirasec-<os>-<arch>` under the existing `mirastacklabs` npm org (frozen) | Maintainer |
 
 ## 7. Open for the maintainer (before release only)
 These are not needed before building.
-- **npm:** make sure the `mirasec` npm org exists. Do the first publish of all 7 packages (with a
+- **npm:** publish under the existing `mirastacklabs` npm org. Do the first publish of all 7 packages (with a
   one-time token kept in `.env.local`, never committed). Then register the GitHub trusted
   publisher for each package on npmjs.com.
 - **Approve each launch-gate step** in 4.8.
