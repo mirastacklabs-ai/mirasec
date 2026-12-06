@@ -52,6 +52,7 @@ type App struct {
 	Store  store.Store
 	Bus    *bus.Bus
 	PM     *scan.ProcessManager
+	Cache  cache.CacheClient // in-memory cache shared with the engines (used by the HTTP CBOM upload handler)
 
 	eng     engine.Engine
 	pool    *endpoint.TLSConnPool
@@ -125,6 +126,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 
 	a.Bus = bus.New(st.AppendEvent, 0)
 	memCache := cache.NewMemory(5*time.Minute, 10000)
+	a.Cache = memCache
 	a.eng = cbom.New(st, memCache, cfg.Quantum.PolicyPath)
 	a.PM = scan.NewProcessManager(a.eng, st, a.Bus, opts.Dispatch)
 	a.PM.SetLease(cfg.Storage.JobQueue.ClaimLease()) // every mode, so heartbeats match the lease

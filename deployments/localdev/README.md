@@ -130,7 +130,7 @@ curl http://localhost:8020/api/v1/sourcecode-cbom/last/10
 
 Environment variables can be configured in a `.env` file or your environment. For examples, see `.env.example` in this directory. Important variables:
 
-- `MIRASEC_PORT`: Server port (default: 8020)
+- `MIRASEC_PORT`: port for `mirasec serve` when `--addr` is not given (default: 8020, loopback). The compose file passes `serve --addr 0.0.0.0:8020` explicitly.
 - `WEAVIATE_HOST`: Weaviate hostname and port (e.g. `weaviate.example.com:8080`). Default used by compose is `weaviate:8080` for local convenience.
 - `WEAVIATE_SCHEME`: Weaviate scheme (default: `http`)
 - `WEAVIATE_API_KEY`: API key for Weaviate if required (optional)

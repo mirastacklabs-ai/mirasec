@@ -42,6 +42,10 @@ func MakeScanHandler(pm *scan.ProcessManager) http.HandlerFunc {
 			http.Error(w, "projectIdentifier is required", http.StatusBadRequest)
 			return
 		}
+		if !validGitURL(req.GitURL) {
+			http.Error(w, "gitUrl must be an https://, ssh:// or git@host:path URL", http.StatusBadRequest)
+			return
+		}
 		logging.Logger.Infow("submitting scan request", "gitUrl", req.GitURL, "branch", req.Branch, "revision", req.Revision, "requestedBy", req.RequestedBy, "projectIdentifier", req.ProjectIdentifier)
 		scanID, _, err := pm.RequestScan(r.Context(), req)
 		if err != nil {
