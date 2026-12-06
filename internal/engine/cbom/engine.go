@@ -356,14 +356,9 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		seen[key] = true
 		enriched = append(enriched, comp)
 	}
-	for _, comp := range sourceComponents(scanID, repoURL, srcAssets) {
-		key := fmt.Sprintf("%s|%s", comp["type"], strings.ToLower(comp["name"].(string)))
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		enriched = append(enriched, comp)
-	}
+	// source components are already unique per (type, asset type, name) with
+	// distinct bom-refs: never drop one for sharing a type and name
+	enriched = append(enriched, sourceComponents(scanID, repoURL, srcAssets)...)
 	sort.SliceStable(enriched, func(i, j int) bool {
 		ti, _ := enriched[i]["type"].(string)
 		tj, _ := enriched[j]["type"].(string)

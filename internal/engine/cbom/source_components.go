@@ -74,7 +74,7 @@ func sourceComponents(scanID uuid.UUID, repoURL string, assets []models.CryptoAs
 			typ = "library"
 		}
 		comp := map[string]any{"type": typ, "name": name}
-		ref := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|%s|source|%s|%s", scanID, repoURL, typ, strings.ToUpper(name)))
+		ref := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("%s|%s|source|%s|%s|%s", scanID, repoURL, typ, g.assetType, strings.ToUpper(name)))
 		comp["bom-ref"] = ref.String()
 		if g.assetType == "algorithm" {
 			if cp := canonicalizeAlgorithm(name, nil); len(cp) > 0 {

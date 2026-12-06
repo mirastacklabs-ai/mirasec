@@ -119,3 +119,23 @@ func TestSourceComponents_EmptyEvidenceFileSkipped(t *testing.T) {
 		t.Fatalf("no file, no occurrences: %v", comps[0]["evidence"])
 	}
 }
+
+// Assets of different asset types with one name stay separate components with
+// unique bom-refs.
+func TestSourceComponents_SameNameDifferentAssetTypeKeepsBoth(t *testing.T) {
+	comps := sourceComponents(uuid.Nil, "", []models.CryptoAsset{
+		srcAsset("algorithm", "RSA", "java", "A.java", 1, 1, "a"),
+		srcAsset("key", "RSA", "java", "B.java", 2, 1, "b"),
+		srcAsset("library", "RSA", "java", "C.java", 3, 1, "c"),
+	})
+	if len(comps) != 3 {
+		t.Fatalf("components = %d, want 3: %v", len(comps), comps)
+	}
+	refs := map[any]bool{}
+	for _, c := range comps {
+		refs[c["bom-ref"]] = true
+	}
+	if len(refs) != 3 {
+		t.Fatalf("bom-refs not unique: %v", refs)
+	}
+}
