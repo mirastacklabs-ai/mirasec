@@ -136,7 +136,7 @@ patterns:
 
   - signatureId: keystore-load
     type: regex
-    value: '\b(?:ks|keyStore|keystore)\.load\s*\(\s*(?:[^n\s)]|n[^u])'
+    value: '\b(?:ks|keyStore|keystore|\w*(?:Key|key)[Ss]tore)\.load\s*\(\s*(?:[^n\s)]|n[^u])'
     name: PRIVATE-KEY
     assetType: key
     usage: signature
@@ -148,7 +148,7 @@ patterns:
 
   - signatureId: truststore-load
     type: regex
-    value: '\b(?:trustStore|truststore|trustKeyStore|tks)\.load\s*\(\s*(?:[^n\s)]|n[^u])'
+    value: '\b(?:trustStore|truststore|\w*[Tt]rust[Ss]tore)\.load\s*\(\s*(?:[^n\s)]|n[^u])'
     name: X.509
     assetType: certificate
     usage: signature

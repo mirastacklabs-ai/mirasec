@@ -37,6 +37,14 @@ public class TlsFactory {
         ks.load(in, pw); // mirasec:expect PRIVATE-KEY heuristic
         java.security.KeyStore trustStore = java.security.KeyStore.getInstance("PKCS12");
         trustStore.load(in, pw); // mirasec:expect X.509 heuristic
+        java.security.KeyStore clientKeyStore = null;
+        clientKeyStore.load(in, pw); // mirasec:expect PRIVATE-KEY heuristic
+        java.security.KeyStore sslKeystore = null;
+        sslKeystore.load(in, pw); // mirasec:expect PRIVATE-KEY heuristic
+        java.security.KeyStore clientTrustStore = null;
+        clientTrustStore.load(in, pw); // mirasec:expect X.509 heuristic
+        java.security.KeyStore tks = null;
+        tks.load(in, pw); // a bare "tks" variable is not a truststore: unmarked
         java.security.KeyStore ts = null;
         ts.load(in, pw); // a bare "ts" variable is not a truststore: unmarked
         new java.security.spec.X509EncodedKeySpec(der); // mirasec:expect PUBLIC-KEY
