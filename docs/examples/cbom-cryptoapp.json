@@ -1,0 +1,168 @@
+{
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "bom-ref": "324d075f-b514-5225-ba39-ca183aa293a8",
+      "name": "example.com/cryptoapp",
+      "properties": [
+        {
+          "name": "mirasec:language",
+          "value": "go"
+        }
+      ],
+      "purl": "pkg:golang/example.com/cryptoapp",
+      "type": "library"
+    },
+    {
+      "bom-ref": "b3b262ad-5148-521d-829e-66f71c8e1202",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "primitive": "pke"
+        },
+        "assetType": "algorithm",
+        "oid": "1.2.840.113549.1.1.1"
+      },
+      "description": "codescan",
+      "name": "RSA",
+      "properties": [
+        {
+          "name": "mirasec:language",
+          "value": "java"
+        }
+      ],
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "cb860786-36ad-5f89-99a2-99f5a6533883",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "primitive": "block-cipher"
+        },
+        "assetType": "algorithm"
+      },
+      "description": "codescan",
+      "name": "AES/GCM/NoPadding",
+      "properties": [
+        {
+          "name": "mirasec:language",
+          "value": "java"
+        }
+      ],
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "8358d903-f0aa-581d-b2ae-ca57e007780b",
+      "description": "codescan",
+      "name": "python-crypto-imports",
+      "properties": [
+        {
+          "name": "mirasec:language",
+          "value": "python"
+        }
+      ],
+      "type": "library"
+    },
+    {
+      "bom-ref": "f5cd9e16-d12c-5be6-9eef-b84da9dac185",
+      "description": "codescan",
+      "name": "python-quantum-algos",
+      "properties": [
+        {
+          "name": "mirasec:language",
+          "value": "python"
+        }
+      ],
+      "type": "library"
+    },
+    {
+      "bom-ref": "56bb286f-3182-5502-851b-c361f8ce5721",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "primitive": "pke"
+        },
+        "assetType": "algorithm",
+        "oid": "1.2.840.113549.1.1.1"
+      },
+      "description": "codescan",
+      "name": "RSA/ECB/PKCS1Padding",
+      "properties": [
+        {
+          "name": "mirasec:language",
+          "value": "java"
+        }
+      ],
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "09a65767-8b98-5dc5-aca2-98e8f6124e77",
+      "description": "codescan",
+      "name": "go-crypto-imports",
+      "properties": [
+        {
+          "name": "mirasec:language",
+          "value": "go"
+        }
+      ],
+      "type": "library"
+    },
+    {
+      "bom-ref": "cb7bdf1c-1fd2-5758-b7c3-7d2c0bee1a71",
+      "description": "codescan",
+      "name": "go-quantum-algos",
+      "properties": [
+        {
+          "name": "mirasec:language",
+          "value": "go"
+        }
+      ],
+      "type": "library"
+    }
+  ],
+  "metadata": {
+    "properties": [
+      {
+        "name": "mirasec:walk.files",
+        "value": "6"
+      },
+      {
+        "name": "mirasec:walk.skippedDirs",
+        "value": "0"
+      },
+      {
+        "name": "mirasec:walk.skippedLarge",
+        "value": "0"
+      },
+      {
+        "name": "mirasec:walk.skippedUnreadable",
+        "value": "0"
+      },
+      {
+        "name": "mirasec:walk.skippedSymlinks",
+        "value": "0"
+      },
+      {
+        "name": "mirasec:source.name",
+        "value": "cryptoapp"
+      },
+      {
+        "name": "mirasec:file-languages",
+        "value": "{\"Crypto.java\":\"java\",\"KeyGen.java\":\"java\",\"Wrap.java\":\"java\",\"crypto_util.py\":\"python\",\"go.mod\":\"go\",\"main.go\":\"go\"}"
+      },
+      {
+        "name": "mirasec:cryptographic-assets",
+        "value": "[{\"assetType\":\"algorithm\",\"confidence\":0,\"evidence\":[{\"file\":\"KeyGen.java\",\"lineStart\":5,\"lineEnd\":5,\"offset\":32,\"snippet\":\"KeyPairGenerator.getInstance(\\\"RSA\\\")\"}],\"id\":\"961603a8-9580-5295-a0c8-2870365bd182\",\"language\":\"java\",\"name\":\"RSA\"},{\"assetType\":\"algorithm\",\"confidence\":0,\"evidence\":[{\"file\":\"KeyGen.java\",\"lineStart\":5,\"lineEnd\":5,\"offset\":32,\"snippet\":\"KeyPairGenerator.getInstance(\\\"RSA\\\")\"}],\"id\":\"bfba820e-ba93-5698-8816-2693a2761a3f\",\"language\":\"java\",\"name\":\"RSA\"},{\"assetType\":\"algorithm\",\"confidence\":9,\"evidence\":[{\"file\":\"Crypto.java\",\"lineStart\":10,\"lineEnd\":10,\"offset\":22,\"snippet\":\"Cipher aes = Cipher.getInstance(\\\"AES/GCM/NoPadding\\\");\"}],\"id\":\"34c75025-daa2-5b82-8ccf-67c0df1dae73\",\"language\":\"java\",\"name\":\"AES/GCM/NOPADDING\"},{\"assetType\":\"algorithm\",\"confidence\":0,\"evidence\":[{\"file\":\"Crypto.java\",\"lineStart\":10,\"lineEnd\":10,\"offset\":22,\"snippet\":\"Cipher.getInstance(\\\"AES/GCM/NoPadding\\\")\"}],\"id\":\"a1f51e1e-e540-56a7-88e8-5f1fd8728e75\",\"language\":\"java\",\"name\":\"AES/GCM/NOPADDING\"},{\"assetType\":\"algorithm\",\"confidence\":0,\"evidence\":[{\"file\":\"Crypto.java\",\"lineStart\":10,\"lineEnd\":10,\"offset\":22,\"snippet\":\"Cipher.getInstance(\\\"AES/GCM/NoPadding\\\")\"}],\"id\":\"09330519-4af1-5a4b-b9bd-61b6645a38db\",\"language\":\"java\",\"name\":\"AES/GCM/NOPADDING\"},{\"assetType\":\"algorithm\",\"confidence\":0,\"evidence\":[{\"file\":\"crypto_util.py\",\"lineStart\":3,\"lineEnd\":3,\"offset\":1,\"snippet\":\"from Crypto.Cipher import AES\"}],\"id\":\"5e10548e-f7d9-59a9-8b01-13e80618833a\",\"language\":\"python\",\"metadata\":{\"patternId\":\"crypto-cipher-aes-new\"},\"name\":\"CRYPTO-CIPHER-AES-NEW\"},{\"assetType\":\"algorithm\",\"confidence\":0,\"evidence\":[{\"file\":\"crypto_util.py\",\"lineStart\":14,\"lineEnd\":14,\"offset\":12,\"snippet\":\"return hashlib.sha1(data).hexdigest()\"}],\"id\":\"8cf7e488-f4ee-5f90-b658-36c47d45ccb3\",\"language\":\"python\",\"metadata\":{\"patternId\":\"hashlib-sha1-usage\"},\"name\":\"HASHLIB-SHA1-USAGE\"},{\"assetType\":\"algorithm\",\"confidence\":9,\"evidence\":[{\"file\":\"Wrap.java\",\"lineStart\":5,\"lineEnd\":5,\"offset\":20,\"snippet\":\"Cipher c = Cipher.getInstance(\\\"RSA/ECB/PKCS1Padding\\\");\"}],\"id\":\"1e006d45-1901-5df3-a67b-4559eccb22c8\",\"language\":\"java\",\"name\":\"RSA/ECB/PKCS1PADDING\"},{\"assetType\":\"algorithm\",\"confidence\":0,\"evidence\":[{\"file\":\"Wrap.java\",\"lineStart\":5,\"lineEnd\":5,\"offset\":20,\"snippet\":\"Cipher.getInstance(\\\"RSA/ECB/PKCS1Padding\\\")\"}],\"id\":\"5fe00711-478b-5cdf-ba89-17ebd495c8e6\",\"language\":\"java\",\"name\":\"RSA/ECB/PKCS1PADDING\"},{\"assetType\":\"algorithm\",\"confidence\":0,\"evidence\":[{\"file\":\"Wrap.java\",\"lineStart\":5,\"lineEnd\":5,\"offset\":20,\"snippet\":\"Cipher.getInstance(\\\"RSA/ECB/PKCS1Padding\\\")\"}],\"id\":\"aa6c851b-e3dd-50a2-91aa-5c64b1908a36\",\"language\":\"java\",\"name\":\"RSA/ECB/PKCS1PADDING\"},{\"assetType\":\"algorithm\",\"confidence\":0,\"evidence\":[{\"file\":\"main.go\",\"lineStart\":21,\"lineEnd\":21,\"offset\":14,\"snippet\":\"block, _ := aes.NewCipher(make([]byte, 32))\"}],\"id\":\"c7b6192e-97e1-5abf-88eb-13f7eb257bb6\",\"language\":\"go\",\"metadata\":{\"patternId\":\"aes-newcipher\"},\"name\":\"AES-NEWCIPHER\"},{\"assetType\":\"algorithm\",\"confidence\":0,\"evidence\":[{\"file\":\"main.go\",\"lineStart\":15,\"lineEnd\":15,\"offset\":12,\"snippet\":\"key, _ := rsa.GenerateKey(rand.Reader, 2048)\"}],\"id\":\"a6ac1a7c-97d6-56cd-b50d-d141ba977918\",\"language\":\"go\",\"metadata\":{\"patternId\":\"rsa-generatekey\"},\"name\":\"RSA-GENERATEKEY\"}]"
+      },
+      {
+        "name": "mirasec:quantum-readiness",
+        "value": "{\"findings\":[{\"id\":\"0d3a3948-6c49-412c-8080-0e4b41f72c87\",\"scanId\":\"230a4d91-4272-503e-a9ac-3f101fc5fdef\",\"assetId\":\"961603a8-9580-5295-a0c8-2870365bd182\",\"vulnerable\":true,\"reason\":\"public_key_shor\",\"priority\":\"P0\",\"recommendedTarget\":\"\",\"transitionMode\":\"hybrid\",\"notes\":\"RSA is quantum-vulnerable. Migrate key establishment to ML-KEM and signatures to ML-DSA (or SLH-DSA for long-term signing).\",\"policyRefs\":[\"NIST-FIPS-203\",\"NIST-FIPS-204\",\"NIST-FIPS-205\"]},{\"id\":\"dab7e77c-9f8f-4cf7-ad07-31cb3661ae1c\",\"scanId\":\"230a4d91-4272-503e-a9ac-3f101fc5fdef\",\"assetId\":\"bfba820e-ba93-5698-8816-2693a2761a3f\",\"vulnerable\":true,\"reason\":\"public_key_shor\",\"priority\":\"P0\",\"recommendedTarget\":\"\",\"transitionMode\":\"hybrid\",\"notes\":\"RSA is quantum-vulnerable. Migrate key establishment to ML-KEM and signatures to ML-DSA (or SLH-DSA for long-term signing).\",\"policyRefs\":[\"NIST-FIPS-203\",\"NIST-FIPS-204\",\"NIST-FIPS-205\"]},{\"id\":\"ff611275-f1ce-46a1-b9c6-4dd46c0aad0f\",\"scanId\":\"230a4d91-4272-503e-a9ac-3f101fc5fdef\",\"assetId\":\"34c75025-daa2-5b82-8ccf-67c0df1dae73\",\"vulnerable\":false,\"reason\":\"symmetric_margin\",\"priority\":\"P2\",\"recommendedTarget\":\"\",\"transitionMode\":\"hybrid\",\"notes\":\"Symmetric/hash are not broken by Shor; review key sizes and security margins.\",\"policyRefs\":[\"NIST-FIPS-203\",\"NIST-FIPS-204\",\"NIST-FIPS-205\"]},{\"id\":\"a69f4ffd-5bb9-4f56-ba77-ec3bb5ab43fa\",\"scanId\":\"230a4d91-4272-503e-a9ac-3f101fc5fdef\",\"assetId\":\"a1f51e1e-e540-56a7-88e8-5f1fd8728e75\",\"vulnerable\":false,\"reason\":\"symmetric_margin\",\"priority\":\"P2\",\"recommendedTarget\":\"\",\"transitionMode\":\"hybrid\",\"notes\":\"Symmetric/hash are not broken by Shor; review key sizes and security margins.\",\"policyRefs\":[\"NIST-FIPS-203\",\"NIST-FIPS-204\",\"NIST-FIPS-205\"]},{\"id\":\"c5641b60-1ad2-48c3-8125-976d25af90f9\",\"scanId\":\"230a4d91-4272-503e-a9ac-3f101fc5fdef\",\"assetId\":\"09330519-4af1-5a4b-b9bd-61b6645a38db\",\"vulnerable\":false,\"reason\":\"symmetric_margin\",\"priority\":\"P2\",\"recommendedTarget\":\"\",\"transitionMode\":\"hybrid\",\"notes\":\"Symmetric/hash are not broken by Shor; review key sizes and security margins.\",\"policyRefs\":[\"NIST-FIPS-203\",\"NIST-FIPS-204\",\"NIST-FIPS-205\"]},{\"id\":\"a0697706-d20d-4848-b641-5899a48f0689\",\"scanId\":\"230a4d91-4272-503e-a9ac-3f101fc5fdef\",\"assetId\":\"5e10548e-f7d9-59a9-8b01-13e80618833a\",\"vulnerable\":false,\"reason\":\"symmetric_margin\",\"priority\":\"P2\",\"recommendedTarget\":\"\",\"transitionMode\":\"hybrid\",\"notes\":\"Symmetric/hash are not broken by Shor; review key sizes and security margins.\",\"policyRefs\":[\"NIST-FIPS-203\",\"NIST-FIPS-204\",\"NIST-FIPS-205\"]},{\"id\":\"95409123-277d-445b-8b2f-b53c0ae15bb7\",\"scanId\":\"230a4d91-4272-503e-a9ac-3f101fc5fdef\",\"assetId\":\"8cf7e488-f4ee-5f90-b658-36c47d45ccb3\",\"vulnerable\":false,\"reason\":\"symmetric_margin\",\"priority\":\"P2\",\"recommendedTarget\":\"\",\"transitionMode\":\"hybrid\",\"notes\":\"Symmetric/hash are not broken by Shor; review key sizes and security margins.\",\"policyRefs\":[\"NIST-FIPS-203\",\"NIST-FIPS-204\",\"NIST-FIPS-205\"]},{\"id\":\"52206fe0-3077-40b7-94a8-f6ceef288996\",\"scanId\":\"230a4d91-4272-503e-a9ac-3f101fc5fdef\",\"assetId\":\"1e006d45-1901-5df3-a67b-4559eccb22c8\",\"vulnerable\":true,\"reason\":\"public_key_shor\",\"priority\":\"P0\",\"recommendedTarget\":\"\",\"transitionMode\":\"hybrid\",\"notes\":\"RSA is quantum-vulnerable. Migrate key establishment to ML-KEM and signatures to ML-DSA (or SLH-DSA for long-term signing).\",\"policyRefs\":[\"NIST-FIPS-203\",\"NIST-FIPS-204\",\"NIST-FIPS-205\"]},{\"id\":\"1e5edffb-aa39-4a0f-bccb-685a542c8e23\",\"scanId\":\"230a4d91-4272-503e-a9ac-3f101fc5fdef\",\"assetId\":\"5fe00711-478b-5cdf-ba89-17ebd495c8e6\",\"vulnerable\":true,\"reason\":\"public_key_shor\",\"priority\":\"P0\",\"recommendedTarget\":\"\",\"transitionMode\":\"hybrid\",\"notes\":\"RSA is quantum-vulnerable. Migrate key establishment to ML-KEM and signatures to ML-DSA (or SLH-DSA for long-term signing).\",\"policyRefs\":[\"NIST-FIPS-203\",\"NIST-FIPS-204\",\"NIST-FIPS-205\"]},{\"id\":\"a1f0fb71-6fb4-4551-89cc-805833b23599\",\"scanId\":\"230a4d91-4272-503e-a9ac-3f101fc5fdef\",\"assetId\":\"aa6c851b-e3dd-50a2-91aa-5c64b1908a36\",\"vulnerable\":true,\"reason\":\"public_key_shor\",\"priority\":\"P0\",\"recommendedTarget\":\"\",\"transitionMode\":\"hybrid\",\"notes\":\"RSA is quantum-vulnerable. Migrate key establishment to ML-KEM and signatures to ML-DSA (or SLH-DSA for long-term signing).\",\"policyRefs\":[\"NIST-FIPS-203\",\"NIST-FIPS-204\",\"NIST-FIPS-205\"]},{\"id\":\"3677ca92-d6bb-40a8-8030-9a82632af049\",\"scanId\":\"230a4d91-4272-503e-a9ac-3f101fc5fdef\",\"assetId\":\"c7b6192e-97e1-5abf-88eb-13f7eb257bb6\",\"vulnerable\":false,\"reason\":\"symmetric_margin\",\"priority\":\"P2\",\"recommendedTarget\":\"\",\"transitionMode\":\"hybrid\",\"notes\":\"Symmetric/hash are not broken by Shor; review key sizes and security margins.\",\"policyRefs\":[\"NIST-FIPS-203\",\"NIST-FIPS-204\",\"NIST-FIPS-205\"]},{\"id\":\"c56a092b-4f19-4d58-889e-3e2b588d2e61\",\"scanId\":\"230a4d91-4272-503e-a9ac-3f101fc5fdef\",\"assetId\":\"a6ac1a7c-97d6-56cd-b50d-d141ba977918\",\"vulnerable\":true,\"reason\":\"public_key_shor\",\"priority\":\"P0\",\"recommendedTarget\":\"\",\"transitionMode\":\"hybrid\",\"notes\":\"RSA is quantum-vulnerable. Migrate key establishment to ML-KEM and signatures to ML-DSA (or SLH-DSA for long-term signing).\",\"policyRefs\":[\"NIST-FIPS-203\",\"NIST-FIPS-204\",\"NIST-FIPS-205\"]}],\"recommendation\":\"Consider migrating vulnerable classical algorithms to post-quantum equivalents where practical\",\"score\":\"vulnerable\",\"vulnerable\":[\"961603a8-9580-5295-a0c8-2870365bd182\",\"bfba820e-ba93-5698-8816-2693a2761a3f\",\"1e006d45-1901-5df3-a67b-4559eccb22c8\",\"5fe00711-478b-5cdf-ba89-17ebd495c8e6\",\"aa6c851b-e3dd-50a2-91aa-5c64b1908a36\",\"a6ac1a7c-97d6-56cd-b50d-d141ba977918\"]}"
+      }
+    ]
+  },
+  "specVersion": "1.6"
+}

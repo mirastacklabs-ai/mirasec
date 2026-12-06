@@ -279,8 +279,8 @@ An excerpt of the CBOM JSON on stdout (23 KB in total; the IDs differ on every r
   "components": [
     {
       "bom-ref": "a9de4efe-627b-558e-a3aa-c05a39b9e279",
-      "language": "go",
       "name": "example.com/cryptoapp",
+      "properties": [{ "name": "mirasec:language", "value": "go" }],
       "purl": "pkg:golang/example.com/cryptoapp",
       "type": "library"
     },
@@ -288,19 +288,21 @@ An excerpt of the CBOM JSON on stdout (23 KB in total; the IDs differ on every r
       "bom-ref": "61db1c3e-3652-5352-be4e-598668ef3039",
       "cryptoProperties": {
         "algorithmProperties": {
-          "primitive": "symmetric"
+          "primitive": "block-cipher"
         },
         "assetType": "algorithm"
       },
       "description": "codescan",
-      "language": "java",
       "name": "AES/GCM/NoPadding",
+      "properties": [{ "name": "mirasec:language", "value": "java" }],
       "type": "cryptographic-asset"
     },
     ...
 ```
 
 Counts, priorities and the findings themselves depend on your code and the scanner version.
+
+The full CBOM for this fixture is in [docs/examples/cbom-cryptoapp.json](docs/examples/cbom-cryptoapp.json); mirasec's tests validate it against the official CycloneDX 1.6 JSON schema.
 
 ## Limitations
 

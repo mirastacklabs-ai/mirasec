@@ -18,7 +18,8 @@ func (c Component) ToMap() map[string]any {
 		out["type"] = c.Type
 	}
 	if c.Language != "" {
-		out["language"] = c.Language
+		// CycloneDX components have no language field; keep it as a property
+		out["properties"] = []map[string]any{{"name": "mirasec:language", "value": c.Language}}
 	}
 	if c.Group != "" {
 		out["group"] = c.Group

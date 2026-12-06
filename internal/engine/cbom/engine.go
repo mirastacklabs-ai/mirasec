@@ -510,7 +510,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 				oid = "1.3.101.113"
 			}
 		case strings.HasPrefix(lname, "aes"):
-			algProps["primitive"] = "symmetric"
+			algProps["primitive"] = "block-cipher"
 			if p := getParam(); p != "" {
 				algProps["parameterSetIdentifier"] = p
 			}
@@ -682,11 +682,14 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 	// inserting a placeholder {"name":"unknown""} which pollutes CBOM outputs.
 	// Build CycloneDX BOM and enrich with mirasec-specific metadata
 	bom := map[string]any{
+		"bomFormat":   "CycloneDX",
 		"specVersion": "1.6",
 		"components":  componentMaps,
 	}
-	// attach file->language mapping into the BOM under a vendor extension,
-	// keyed by path relative to the scan root (never absolute)
+	// attach file->language mapping to metadata.properties (the schema allows no
+	// vendor keys at the top level), keyed by path relative to the scan root
+	// (never absolute)
+	var langProp map[string]string
 	if len(fileLang) > 0 {
 		rel := make(map[string]string, len(fileLang))
 		for p, l := range fileLang {
@@ -697,7 +700,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 			}
 			rel[p] = l
 		}
-		bom["x-mirasec-file-languages"] = rel
+		langProp = rel
 	}
 	ws := cd.WalkStats
 	props := []map[string]any{
@@ -715,15 +718,16 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 			}
 		}
 	}
-	bom["metadata"] = map[string]any{"properties": props}
+	if langProp != nil {
+		props = appendJSONProp(props, "mirasec:file-languages", langProp)
+	}
 	if len(cryptAssets) > 0 {
-		bom["x-mirasec-cryptographic-assets"] = cryptAssets
+		props = appendJSONProp(props, "mirasec:cryptographic-assets", cryptAssets)
 	}
 	if len(qr) > 0 {
-		bom["x-mirasec-quantum-readiness"] = qr
-		// also provide a more queryable quantum-properties entry
-		bom["x-mirasec-quantum-properties"] = qr
+		props = appendJSONProp(props, "mirasec:quantum-readiness", qr)
 	}
+	bom["metadata"] = map[string]any{"properties": props}
 	b, err := json.Marshal(bom)
 	if err != nil {
 		return "", err
@@ -860,20 +864,33 @@ func (c *CBOMEngine) ProcessEndpoints(ctx context.Context, scanID uuid.UUID, pro
 		components = []map[string]any{}
 	}
 
-	bom := map[string]any{"specVersion": "1.6", "components": components}
+	bom := map[string]any{"bomFormat": "CycloneDX", "specVersion": "1.6", "components": components}
+	// mirasec extras live in metadata.properties (JSON-encoded values): the
+	// schema allows no vendor keys at the top level. A single endpoint keeps the
+	// flat shape.
+	var props []map[string]any
 	if len(cryptAssets) > 0 {
-		bom["x-mirasec-cryptographic-assets"] = cryptAssets
+		props = appendJSONProp(props, "mirasec:cryptographic-assets", cryptAssets)
 	}
-	// Optional, non-breaking extensions; a single endpoint keeps the flat shape.
+	var tlsHandshake, certChain any
 	if len(handshakes) == 1 {
-		bom["x-mirasec-tls-handshake"] = handshakes[0]
+		tlsHandshake = handshakes[0]
 	} else if len(handshakes) > 1 {
-		bom["x-mirasec-tls-handshake"] = handshakes
+		tlsHandshake = handshakes
 	}
 	if len(chains) == 1 {
-		bom["x-mirasec-certificate-chain"] = chains[0]
+		certChain = chains[0]
 	} else if len(chains) > 1 {
-		bom["x-mirasec-certificate-chain"] = chains
+		certChain = chains
+	}
+	if tlsHandshake != nil {
+		props = appendJSONProp(props, "mirasec:tls-handshake", tlsHandshake)
+	}
+	if certChain != nil {
+		props = appendJSONProp(props, "mirasec:certificate-chain", certChain)
+	}
+	if len(props) > 0 {
+		bom["metadata"] = map[string]any{"properties": props}
 	}
 
 	b, err := json.Marshal(bom)
@@ -899,11 +916,11 @@ func (c *CBOMEngine) ProcessEndpoints(ctx context.Context, scanID uuid.UUID, pro
 	if len(cryptAssets) > 0 {
 		env.Metadata["cryptographicAssets"] = cryptAssets
 	}
-	if v, ok := bom["x-mirasec-tls-handshake"]; ok {
-		env.Metadata["tlsHandshake"] = v
+	if tlsHandshake != nil {
+		env.Metadata["tlsHandshake"] = tlsHandshake
 	}
-	if v, ok := bom["x-mirasec-certificate-chain"]; ok {
-		env.Metadata["certificateChain"] = v
+	if certChain != nil {
+		env.Metadata["certificateChain"] = certChain
 	}
 	if err := c.store.StoreCBOM(ctx, env); err != nil {
 		logging.Logger.Errorw("failed to store cbom", "error", err)
@@ -959,6 +976,16 @@ func (c *CBOMEngine) persistTLSVulnerabilities(ctx context.Context, scanID uuid.
 }
 
 // mergeOccurrences adds src's evidence occurrences to dst (deduplicated).
+// appendJSONProp adds a CycloneDX property whose value is v encoded as JSON
+// (property values must be strings). A value that cannot be encoded is skipped.
+func appendJSONProp(props []map[string]any, name string, v any) []map[string]any {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return props
+	}
+	return append(props, map[string]any{"name": name, "value": string(b)})
+}
+
 func mergeOccurrences(dst, src map[string]any) {
 	occ := func(m map[string]any) []any {
 		ev, _ := m["evidence"].(map[string]any)

@@ -17,6 +17,7 @@ mirasec is licensed under Apache-2.0 (see [LICENSE](../LICENSE)). This document 
 | `github.com/go-git/go-git/v5` | Apache-2.0 | Repository scanning. There is no stable alternative in Go. |
 | `github.com/go-sql-driver/mysql` | MPL-2.0 | MariaDB store. Approved by the maintainer on 2026-12-06 for unmodified library use. |
 | `github.com/hashicorp/golang-lru/v2` | MPL-2.0 | In-memory TTL cache. Approved by the maintainer on 2026-12-06 for unmodified library use. |
+| `github.com/santhosh-tekuri/jsonschema/v6` | Apache-2.0 | JSON Schema validator, used in tests only to validate CBOMs against the vendored CycloneDX 1.6 schema. |
 | `github.com/Ullaakut/nmap` (vendored as `internal/thirdparty/nmap`) | MIT | Go bindings for nmap, kept for the network scanner planned for v0.2. Vendored for offline builds. Its `LICENSE` is kept in the vendored directory. |
 
 All other direct dependencies are under Apache-2.0, MIT, BSD or ISC licenses. CI runs a license check that fails on anything else unless it is on the reviewed allowlist.

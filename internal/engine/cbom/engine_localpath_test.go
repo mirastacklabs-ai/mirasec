@@ -3,6 +3,7 @@ package cbom
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -136,7 +137,9 @@ func TestEngine_LocalPath_ProducesCBOMWithoutClone(t *testing.T) {
 	if props["mirasec:walk.files"] == "" || props["mirasec:walk.skippedLarge"] == "" || props["mirasec:walk.skippedDirs"] == "" {
 		t.Fatalf("walk stats missing from BOM properties: %v", props)
 	}
-	if langs, _ := bom["x-mirasec-file-languages"].(map[string]any); len(langs) > 0 {
+	var langs map[string]any
+	_ = json.Unmarshal([]byte(props["mirasec:file-languages"]), &langs)
+	if len(langs) > 0 {
 		for k := range langs {
 			if filepath.IsAbs(k) || strings.Contains(k, root) {
 				t.Fatalf("file-language key not relative to the scan root: %q", k)
@@ -174,7 +177,7 @@ func TestEngine_LocalPath_ProducesCBOMWithoutClone(t *testing.T) {
 			}
 		}
 	}
-	if _, ok := bom["x-mirasec-file-languages"]; !ok {
+	if _, ok := props["mirasec:file-languages"]; !ok {
 		t.Fatal("expected file-language mapping in BOM")
 	}
 	job, _ := st.GetScanJob(context.Background(), scanID)
