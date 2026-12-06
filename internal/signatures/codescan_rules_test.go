@@ -65,7 +65,7 @@ func TestEmbeddedCodescanRules(t *testing.T) {
 		{"go rsa and ecdsa", "main.go", "package main\n\nvar a, _ = rsa.GenerateKey(r, 2048)\nvar b, _ = ecdsa.GenerateKey(c, r)\n",
 			[]string{"ECDSA@4", "RSA@3"}},
 		{"python import line is only a hint (R15)", "k.py", `from cryptography.hazmat.primitives.asymmetric import rsa, ec`,
-			[]string{"from cryptography@1"}},
+			nil},
 		{"python generate", "k.py", "a = rsa.generate_private_key(public_exponent=3, key_size=2048)\nb = ec.generate_private_key(c)\n",
 			[]string{"EC@2", "RSA@1"}},
 		{"direct eddsa", "T.java", `Signature.getInstance("EdDSA");`, []string{"EdDSA@1"}},

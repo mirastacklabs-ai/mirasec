@@ -30,7 +30,7 @@ func TestApp_ScanSource_OneFindingPerAlgorithmSite(t *testing.T) {
 	}
 	want := []string{
 		"RSA@Crypto.java:7", "EC@Crypto.java:11", "RSA@KeyGen.java:5", "RSA/ECB/PKCS1PADDING@Wrap.java:5",
-		"RSA@crypto_util.py:4", "EC@crypto_util.py:4", "RSA@crypto_util.py:8", "EC@crypto_util.py:9",
+		"RSA@crypto_util.py:8", "EC@crypto_util.py:9", "SECP256R1@crypto_util.py:9",
 		"RSA@main.go:15", "ECDSA@main.go:25",
 	}
 	if s.Vulnerable != len(want) {
