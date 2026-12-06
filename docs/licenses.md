@@ -24,6 +24,10 @@ mirasec is licensed under Apache-2.0 (see [LICENSE](../LICENSE)). This document 
 
 All other direct dependencies are under Apache-2.0, MIT, BSD or ISC licenses. CI runs a license check that fails on anything else unless it is on the reviewed allowlist.
 
+## Third-party notices
+
+[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) lists every runtime module with version, licence and source URL. It ships in the release archives and the Docker image (`/usr/share/doc/mirasec/THIRD_PARTY_NOTICES.md`). MPL-2.0 modules (go-sql-driver/mysql, hashicorp/golang-lru/v2, and filepath-securejoin via go-git) are maintainer-approved, used unmodified.
+
 ## nmap binary
 
 The nmap binary is not bundled in v0.1.0. It is not part of the npm packages or the Docker image. When network scanning arrives, nmap will be used as an external program. nmap is under the Nmap Public Source License, so that distribution decision needs maintainer review first.

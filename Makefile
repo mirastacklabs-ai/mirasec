@@ -1,5 +1,5 @@
 # All tooling runs in containers; nothing is installed on the host.
-GO_IMAGE       ?= golang:1.25
+GO_IMAGE       ?= golang:1.26.11
 LINT_IMAGE     ?= golangci/golangci-lint:v2.15.0
 GITLEAKS_IMAGE ?= ghcr.io/gitleaks/gitleaks:v8.30.1
 TEST_IMAGE     ?= mirasec-test:local
@@ -57,6 +57,10 @@ cross: ## build for all release platforms
 	  os=$${p%/*}; arch=$${p#*/}; echo "== $$os/$$arch"; \
 	  $(DOCKER) -e CGO_ENABLED=0 -e GOOS=$$os -e GOARCH=$$arch $(GO_IMAGE) go build -o /dev/null ./... || exit 1; \
 	done
+
+.PHONY: vuln
+vuln: ## govulncheck, fails on reachable vulns (needs network)
+	$(DOCKER) $(GO_IMAGE) go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
 .PHONY: plugin-validate skills-check
 

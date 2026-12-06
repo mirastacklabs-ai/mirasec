@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM --platform=$BUILDPLATFORM golang:1.25 AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.11 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -24,6 +24,7 @@ LABEL io.modelcontextprotocol.server.name="io.github.mirastacklabs-ai/mirasec" \
       org.opencontainers.image.source="https://github.com/mirastacklabs-ai/mirasec" \
       org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=build /out/mirasec /usr/local/bin/mirasec
+COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/mirasec/
 USER mirasec
 ENV MIRASEC_DATA_DIR=/data
 VOLUME /data
