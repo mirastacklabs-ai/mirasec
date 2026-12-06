@@ -60,6 +60,40 @@ After a source scan mirasec reports, per language, the number of files, the cryp
 - Matches on comment lines are skipped: a line whose first non-blank characters are `//`, `/*` or a block-comment continuation (`* `, `*/`) in C-like languages (Java, Kotlin, Scala, Groovy, Go, C, C++, Rust, JavaScript, TypeScript, C#, Swift, PHP), or `#` in Python, Ruby, shell and YAML. This is a line-prefix check, not comment parsing: a trailing comment after code, and the interior lines of a block comment that do not start with `*`, are still scanned. `#` is not a comment marker in C-like languages, so `#include` rules keep working.
 - The evidence snippet is the trimmed source line of the match (at most 200 characters).
 
+### What counts as a site
+
+The rule packs and the benchmark ground truth use one definition. A site is one non-comment source line that holds:
+
+- a call to a public-key API (function, method, constructor), including a call with a non-literal algorithm such as Java `KeyFactory.getInstance(var)` (a `PUBLIC-KEY` finding, confidence 0.6);
+- a reference to an algorithm constant or a string literal that names a public-key algorithm, curve or TLS group (`x509.SHA256WithRSA`, `"RS256"`, `NID_X9_62_prime256v1`);
+- a TLS context creation, group or curve configuration, DH/ECDH parameter setup, or a certificate or private-key load;
+- the definition of a custom public-key routine named after an algorithm.
+
+Not sites: import, include and `use` lines; comments; type-only references (`*rsa.PublicKey`, `EVP_PKEY *`, `isinstance` checks); lifecycle calls (`*_free`, `*_up_ref`, `*_new()` without an algorithm); size getters (`RSA_size`); protocol code-point constants; log and error strings; and CLI or config option vocabulary (a `"rsa"` choice string, `key_type == "ecdsa"`): the keygen or load call the value feeds is the site. One line is one site, a multi-line call is one site at its API identifier, and a multi-step operation counts once at its init call. Certificate loads, CSR loaders and truststore loads are `X.509`; private-key and keystore loads are `PRIVATE-KEY`; public-key decodes are `PUBLIC-KEY`; a keystore type selection alone is not a site.
+
+### Name vocabulary
+
+Rules may emit only names the policy classifies:
+
+| Names | Classification |
+|---|---|
+| `RSA`, `RSA-OAEP`, `RSA-PSS`, `SHA256withRSA` style, `DSA`, `ECDSA`, `EdDSA`, `Ed25519`, `Ed448`, `ECDH`, `X25519`, `X448`, `DH`, `FFDHE*`, `ElGamal`, `EC` and curve names (`P-256`, `secp256r1`, `prime256v1`, `brainpoolP256r1`), `X.509`, `PRIVATE-KEY`, `PUBLIC-KEY` | vulnerable, P0 |
+| JOSE `RS256`..`RS512`, `PS256`..`PS512`, `ES256`..`ES512`, `ES256K` | vulnerable, P1, in every language (`EdDSA` stays P0) |
+| `X25519MLKEM768`, `SecP256r1MLKEM768`, `MLKEM*`, `ML-KEM-*`, `ML-DSA-*`, `SLH-DSA-*` | post-quantum, P3 |
+
+### TLS group outcomes
+
+Rules with `role: tls-groups` and `role: tls-context` feed a per-file post-pass that reports one of four protocol assets (usage `key_exchange`, key-establishment deadline):
+
+| Name | When | Result |
+|---|---|---|
+| `TLS-KEX-CLASSICAL` | A literal group list with only classical groups (`X25519`, `P-256`, `secp384r1`, `FFDHE*`) | vulnerable, P0 |
+| `TLS-KEX-HYBRID-MLKEM` | A literal list with a hybrid group (`X25519MLKEM768`) | PQC-ready, P3 |
+| `TLS-KEX-CONFIGURABLE` | The groups call or field takes a variable or config value | vulnerable, P1: make sure the deployed value starts with `X25519MLKEM768` |
+| `TLS-KEX-LIBRARY-DEFAULT` | A context creation (`SSL_CTX_new`, `tls.Config{`, `ssl.create_default_context(`) in a file with no groups site | vulnerable, P1: depends on library defaults |
+
+A quoted literal that holds no known group is dropped, and in a file with a groups site context creations are not reported. The classification is per file: groups set in another file leave a library-default finding. DH/ECDH setup calls (`SSL_CTX_set_tmp_dh`, `PEM_read_DHparams`, `SSL_CTX_set_ecdh_auto`) are separate P0 `DH`/`ECDH` sites. TLS cipher-suite strings are not detected in source; see Limitations in the README.
+
 ### JVM language family
 
 A signature with `language: java` also applies to Kotlin (`.kt`, `.kts`), Scala (`.scala`, `.sc`) and Groovy (`.groovy`) files, because they call the same JCA APIs.

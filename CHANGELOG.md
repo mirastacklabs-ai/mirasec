@@ -25,6 +25,7 @@
 - `vendor/` directories are now scanned and findings are tagged `vendored`; `node_modules`, virtualenvs and build outputs stay skipped.
 - New output properties: CBOM `mirasec:coverage`, `usage` on `mirasec:cryptographic-assets` entries and schema-valid `cryptoProperties` on certificate, protocol and key components; SARIF `run.properties.coverage` and `.result`, and `result.properties.scope`, `.heuristic`, `.confidence`; MCP `summaryView` gains `result`, `byScope` and `coverage`, and `get_quantum_readiness` rows gain `asset`, `location`, `scope`, `heuristic` and `confidence`.
 - JOSE algorithm names are P1 in every language (`EdDSA` stays P0). Import lines are never sites, so a few v0.1.1 findings on Python imports disappear.
+- **Removed rule ids:** `go-crypto-imports` pattern `rsa-encrypt-oaep` (RSA-OAEP; `rsa.EncryptOAEP` is now matched by `go-pk-stdlib`), and in `go-quantum-algos` the `rsa-generatekey` and `ecdsa-generatekey` patterns (now in `go-pk-stdlib`; the file keeps only post-quantum APIs). `python-quantum-algos` patterns lost their `name: RSA` and `name: EC` (import-style matches are hints; `python-pk` reports the calls). TODO(orchestrator, lane C lands separately): the `cpp-crypto-symbols` RSA capture and the `openssl-pk-literal-*` rules are removed or renamed by the C/C++ packs; confirm the exact ids after merge. A `--signatures DIR` copied from v0.1.1 keeps the old rules.
 - **CI:** the npm publish step passes tarballs as `./npm-dist/...` so npm no longer reads them as GitHub shorthand. Closes #15.
 
 ### Not detected
