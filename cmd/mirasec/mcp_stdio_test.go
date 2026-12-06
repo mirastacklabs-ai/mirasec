@@ -234,6 +234,17 @@ func TestLazyBackend_StartupTimeoutAndCancel(t *testing.T) {
 	}
 }
 
+func TestLazyBackend_ReadyAfterDeadlineNeverTimesOut(t *testing.T) {
+	lb := newLazyBackend(func() (*app.App, error) { return nil, nil })
+	<-lb.ready
+	lb.start = time.Now().Add(-time.Hour)
+	for i := 0; i < 1000; i++ {
+		if _, err := lb.app(context.Background()); err != nil {
+			t.Fatalf("call %d: ready backend must not time out: %v", i, err)
+		}
+	}
+}
+
 func TestLazyBackend_OpenPanicBecomesError(t *testing.T) {
 	lb := newLazyBackend(func() (*app.App, error) { panic("kaboom") })
 	_, err := lb.Status(context.Background(), uuid.Nil)

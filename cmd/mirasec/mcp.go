@@ -79,7 +79,22 @@ func newLazyBackend(open func() (*app.App, error)) *lazyBackend {
 // initTimeout bounds how long a tool call waits for the App to open.
 var initTimeout = 20 * time.Second
 
+// result returns the opened App, or the startup error. Call only once l.ready is closed.
+func (l *lazyBackend) result() (*app.App, error) {
+	if l.err != nil {
+		return nil, fmt.Errorf("mirasec failed to start: %w", l.err)
+	}
+	return l.a, nil
+}
+
 func (l *lazyBackend) app(ctx context.Context) (*app.App, error) {
+	// A ready backend always wins: with several ready cases select picks at random,
+	// so an expired timer must never be able to shadow a closed ready channel.
+	select {
+	case <-l.ready:
+		return l.result()
+	default:
+	}
 	left := initTimeout - time.Since(l.start)
 	if left < 0 {
 		left = 0
@@ -88,15 +103,17 @@ func (l *lazyBackend) app(ctx context.Context) (*app.App, error) {
 	defer t.Stop()
 	select {
 	case <-l.ready:
+		return l.result()
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-t.C:
+		select {
+		case <-l.ready:
+			return l.result()
+		default:
+		}
 		return nil, fmt.Errorf("mirasec failed to start: timeout")
 	}
-	if l.err != nil {
-		return nil, fmt.Errorf("mirasec failed to start: %w", l.err)
-	}
-	return l.a, nil
 }
 
 // Close waits for startup to finish, then closes the App.
