@@ -1,14 +1,14 @@
 # mirasec v1: open-source MCP server and Claude Code plugin (design)
 
 Date: 2026-12-06. Status: draft, waiting for maintainer approval.
-Source: the private repo `mirastacklabs-ai/miradorsec` (the archive; read-only).
+Source: the earlier private prototype (archived; read-only).
 Target: the new repo `mirastacklabs-ai/mirasec`, local at `~/repos/github/public/mirasec`.
 
 ## 1. Intent
 
 Quantum-safe cryptography became a top priority across the industry in early December 2026.
 Teams need to answer one question fast: "where do we use cryptography that a quantum computer
-breaks, and what do we move to?" miradorsec already answers it. It scans source code, TLS
+breaks, and what do we move to?" The earlier private prototype already answered it. It scans source code, TLS
 endpoints and networks, and produces a CycloneDX 1.6 CBOM with post-quantum findings. But it is a
 private HTTP service that someone has to deploy before anyone can use it.
 
@@ -63,7 +63,7 @@ v1 makes it open source and lets anyone use it from their AI tool in one step:
   - tests never touch the network or real stores;
   - ask the maintainer before any push to `main`, publish, or visibility change.
 - The Go module becomes `github.com/mirastacklabs-ai/mirasec` and the binary `mirasec`. Every
-  `miradorsec` and `MIRADORSEC_` name changes, including env vars, with no compatibility aliases.
+  the old product name and env-var prefix changes, including env vars, with no compatibility aliases.
   No public users of the old name exist.
 - Bump `modelcontextprotocol/go-sdk` from v1.7.0 to v1.9.0. It targets MCP spec 2026-07-28 and
   adds stdio hardening. The SDK has no "tasks" support, so long scans use progress notifications
@@ -87,8 +87,8 @@ v1 makes it open source and lets anyone use it from their AI tool in one step:
     - it accepts CIDRs only.
   - `CBOMEngine.ProcessEndpointScan` (engine.go:749) exists but nothing calls it. Endpoint scans
     store a custom `EndpointScanReport`, not CycloneDX.
-  - The codescan detector writes `mirador_file_languages.json` into the scanned folder.
-  - `api/openapi.*` contains `platformbuilds` domains.
+  - The codescan detector writes the prototype's `<old-name>_file_languages.json` into the scanned folder.
+  - `api/openapi.*` contains old-org domains.
 - License review (AGENTS.md):
   - The vendored nmap Go wrapper is MIT and is fine.
   - The Docker image bundles the `nmap` binary, which is under the Nmap Public Source License.
@@ -138,7 +138,7 @@ v1 makes it open source and lets anyone use it from their AI tool in one step:
 1. `gitleaks dir` finds nothing in the snapshot.
 2. `gitleaks git` over the old repo's history has run, and every finding is reported to the
    maintainer. A real secret must be rotated, even though history is not copied.
-3. A sweep finds no `miradorsec` or `platformbuilds`. The `platformbuilds` domains in
+3. A sweep finds no old product or org names. The old-org domains in
    `api/openapi.*` are replaced with `localhost` or `example.com`. The sweep also lists **every
    real organisation name or domain** that isn't a well-known public project (Apache, Kafka,
    Keycloak, Flink, Google, GitHub and the like, plus standards bodies such as NIST). The
@@ -283,7 +283,7 @@ request cancels the scan.
 - **Local path scans** skip the git clone and walk the folder in place, read-only. They skip
   `.git`, `node_modules`, `vendor` and build output folders. The CBOM's metadata records the path
   and, when the folder is a git checkout, the HEAD commit. Nothing is written into the scanned
-  folder: `mirador_file_languages.json` moves to a temp folder under the data dir. A test checks
+  folder: the prototype's `<old-name>_file_languages.json` moves to a temp folder under the data dir. A test checks
   that the folder is unchanged after a scan.
 
 ### 4.5 Claude Code plugin and portable skills

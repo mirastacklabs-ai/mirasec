@@ -32,8 +32,8 @@ Grouping of Rules by Language:
 # Operator Guide
 
 Overview
-- Signatures are the source-of-truth for the codescan detector and are stored in the configured backend (Weaviate by default).
-- Rules are authored as YAML files under `signatures/codescan/` and must validate against `dev/scanning-engine/rules.schema.json` before being seeded.
+- Signatures are the source-of-truth for the codescan detector and are embedded in the `mirasec` binary; `--signatures DIR` loads your own set instead.
+- Rules are authored as YAML files under `signatures/codescan/` and must validate against `signatures/codescan/rules.schema.json`.
 
 Rule Authoring
 - Minimal required fields: `signatureId`, `language` and `patterns`.
@@ -61,13 +61,13 @@ patterns:
 Seeding and Loader
 - On startup the service runs the SignaturesLoader which:
 	- discovers YAML files under `signatures/codescan` (recursive glob),
-	- validates each file against `dev/scanning-engine/rules.schema.json`, and
+	- validates each file against `signatures/codescan/rules.schema.json`, and
 	- upserts signatures into the store via `CreateSignature`/`UpdateSignature`.
 - The loader skips unchanged signatures and updates only when the rule has changed.
 
 Operator Notes
-- To run seeding in a local dev environment without a Weaviate instance, run the loader unit tests which exercise the loader logic.
-- For production, ensure the configured Weaviate endpoint is healthy; the service will refuse to start if seeding is required but Weaviate is unreachable.
+- Run the loader unit tests to exercise the loader logic without scanning anything.
+- Use the `list_signatures` MCP tool to see which signatures are loaded.
 
 Governance
 - Use `tags` and `priority` to categorize and prioritize signatures.
@@ -78,7 +78,7 @@ Testing
 - Integration tests using `testcontainers-go` are optional and gated by an environment variable (see `internal/scan/integration_test.go`).
 
 CI Recommendations
-- Add a CI job that validates all YAML signatures with the JSON schema in `dev/scanning-engine/rules.schema.json`:
+- Add a CI job that validates all YAML signatures with the JSON schema in `signatures/codescan/rules.schema.json`:
 	- `go run ./cmd/...` or `python -m jsonschema` can be used depending on tooling.
 - Optionally run the integration test in a dedicated integration pipeline that supports Docker.
 
