@@ -1,0 +1,137 @@
+signatureId: cpp-pk-libs
+version: "0.1.2"
+language: cpp
+description: "Public-key key and algorithm types of Crypto++ and Botan (C++ only). Known limit: `using namespace CryptoPP;` unqualified names are not matched."
+tags: [crypto,cpp,public-key]
+prefilter: ["CryptoPP::", "Botan::"]
+patterns:
+  - signatureId: cryptopp-rsa
+    type: regex
+    value: '\bCryptoPP::(?:RSA|RSAES|RSASS|InvertibleRSAFunction|RSAFunction)\b|\bCryptoPP::RSA(?:ES|SS|SSA)_\w+'
+    name: RSA
+    assetType: algorithm
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cryptopp-ecdsa
+    type: regex
+    value: '\bCryptoPP::ECDSA\b'
+    name: ECDSA
+    assetType: algorithm
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cryptopp-ecdh
+    type: regex
+    value: '\bCryptoPP::ECDH\b'
+    name: ECDH
+    assetType: algorithm
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cryptopp-dh
+    type: regex
+    value: '\bCryptoPP::DH\b'
+    name: DH
+    assetType: algorithm
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cryptopp-ed25519
+    type: regex
+    value: '\bCryptoPP::ed25519(?:Signer|Verifier)?\b'
+    name: Ed25519
+    assetType: algorithm
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cryptopp-x25519
+    type: regex
+    value: '\bCryptoPP::x25519\b'
+    name: X25519
+    assetType: algorithm
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: botan-rsa
+    type: regex
+    value: '\bBotan::RSA_(?:Private|Public)Key\b'
+    name: RSA
+    assetType: algorithm
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: botan-ecdsa
+    type: regex
+    value: '\bBotan::ECDSA_(?:Private|Public)Key\b'
+    name: ECDSA
+    assetType: algorithm
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: botan-ecdh
+    type: regex
+    value: '\bBotan::ECDH_(?:Private|Public)Key\b'
+    name: ECDH
+    assetType: algorithm
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: botan-dh
+    type: regex
+    value: '\bBotan::DH_(?:Private|Public)Key\b'
+    name: DH
+    assetType: algorithm
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: botan-ed25519
+    type: regex
+    value: '\bBotan::Ed25519_(?:Private|Public)Key\b'
+    name: Ed25519
+    assetType: algorithm
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: botan-x25519
+    type: regex
+    value: '\bBotan::X25519_(?:Private|Public)Key\b'
+    name: X25519
+    assetType: algorithm
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+

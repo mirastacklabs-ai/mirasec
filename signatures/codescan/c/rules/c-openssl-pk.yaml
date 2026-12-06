@@ -3,8 +3,9 @@ version: "0.1.2"
 language: c
 description: "OpenSSL, LibreSSL and BoringSSL public-key APIs (RSA, EC, DH, DSA, EdDSA, X25519, PEM/DER key and certificate IO)"
 tags: [crypto,c,cpp,public-key,openssl]
-prefilter: ["RSA_", "EVP_", "EC_", "DH_", "DSA_", "X509_", "PEM_", "d2i_", "i2d_", "ECDSA_", "ECDH_", "X25519", "ED25519", "NID_", '"RSA"', '"ECDSA"', '"DSA"']
+prefilter: ["RSA_", "EVP_", "EC_", "DH_", "DSA_", "X509_", "PEM_", "d2i_", "i2d_", "ECDSA_", "ECDH_", "X25519", "ED25519", "NID_"]
 patterns:
+  # RSA_new, DH_new and DH_check count as sites: plan section E lists them (B.3 rule (a)); this is why the generic *_new exclusion does not apply to them.
   - signatureId: openssl-pk-rsa-ops
     type: regex
     value: '\bRSA_(?:new|generate_key(?:_ex)?|set0_key|set0_factors|set0_crt_params)\s*\('
@@ -325,6 +326,7 @@ patterns:
       snippetLines: 2
     confidence: 0.9
 
+  # RSA_new, DH_new and DH_check count as sites: plan section E lists them (B.3 rule (a)); this is why the generic *_new exclusion does not apply to them.
   - signatureId: openssl-pk-dh-ops
     type: regex
     value: '\bDH_(?:new|generate_key|generate_parameters(?:_ex)?|compute_key|set0_pqg|check)\s*\('
@@ -405,7 +407,7 @@ patterns:
 
   - signatureId: openssl-pk-pem-x509
     type: regex
-    value: '\bPEM_(?:read|write)_(?:bio_)?X509(?:_AUX)?\s*\(|\b(?:d2i|i2d)_X509(?:_bio|_fp)?\s*\('
+    value: '\bPEM_(?:read|write)_(?:bio_)?X509(?:_AUX|_CRL|_REQ|_REQ_NEW)?\s*\(|\b(?:d2i|i2d)_X509(?:_CRL|_REQ)?(?:_bio|_fp)?\s*\('
     name: X.509
     assetType: certificate
     usage: signature
@@ -416,7 +418,7 @@ patterns:
 
   - signatureId: openssl-pk-x509-sign-verify
     type: regex
-    value: '\bX509_(?:sign|sign_ctx|verify|REQ_sign|REQ_verify|get_signature_nid|get_signature_info|check_private_key)\s*\('
+    value: '\bX509_(?:CRL_sign|CRL_verify|sign|sign_ctx|verify|REQ_sign|REQ_verify|get_signature_nid|get_signature_info|check_private_key)\s*\('
     name: X.509
     assetType: certificate
     usage: signature
@@ -444,35 +446,6 @@ patterns:
     evidence:
       snippetLines: 2
     confidence: 0.9
-
-  - signatureId: openssl-pk-literal-rsa
-    type: regex
-    value: '"RSA"'
-    name: RSA
-    scope: file
-    evidence:
-      snippetLines: 2
-    confidence: 0.7
-
-  - signatureId: openssl-pk-literal-ecdsa
-    type: regex
-    value: '"ECDSA"'
-    name: ECDSA
-    usage: signature
-    scope: file
-    evidence:
-      snippetLines: 2
-    confidence: 0.7
-
-  - signatureId: openssl-pk-literal-dsa
-    type: regex
-    value: '"DSA"'
-    name: DSA
-    usage: signature
-    scope: file
-    evidence:
-      snippetLines: 2
-    confidence: 0.7
 
 componentMapping:
   type: library

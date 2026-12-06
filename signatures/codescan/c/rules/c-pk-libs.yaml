@@ -3,7 +3,7 @@ version: "0.1.2"
 language: c
 description: "Public-key APIs of libgcrypt, mbedTLS, GnuTLS, NSS and libsodium"
 tags: [crypto,c,cpp,public-key]
-prefilter: ["gcry_", "mbedtls_", "gnutls_", "SECKEY_", "PK11_", "CKM_", "crypto_box", "crypto_kx", "crypto_scalarmult", "crypto_sign", '"(rsa', '"(ecc', '"(elg', '"(dsa', '"(eddsa']
+prefilter: ["gcry_", "mbedtls_", "gnutls_", "SECKEY_", "PK11_", "CKM_", "crypto_box", "crypto_kx", "crypto_scalarmult", "crypto_sign", "rsa", "ecc", "elg", "dsa"]
 patterns:
   - signatureId: pk-libs-gcrypt-private
     type: regex
@@ -27,7 +27,7 @@ patterns:
 
   - signatureId: pk-libs-gcrypt-sexp-rsa
     type: regex
-    value: '"\(\s*rsa\b'
+    value: '"[^"\n]*\(\s*rsa\b'
     name: RSA
     scope: file
     evidence:
@@ -36,7 +36,7 @@ patterns:
 
   - signatureId: pk-libs-gcrypt-sexp-ecc
     type: regex
-    value: '"\(\s*ecc\b'
+    value: '"[^"\n]*\(\s*ecc\b'
     name: EC
     scope: file
     evidence:
@@ -45,7 +45,7 @@ patterns:
 
   - signatureId: pk-libs-gcrypt-sexp-elg
     type: regex
-    value: '"\(\s*elg\b'
+    value: '"[^"\n]*\(\s*elg\b'
     name: ElGamal
     usage: encryption
     scope: file
@@ -55,7 +55,7 @@ patterns:
 
   - signatureId: pk-libs-gcrypt-sexp-dsa
     type: regex
-    value: '"\(\s*dsa\b'
+    value: '"[^"\n]*\(\s*dsa\b'
     name: DSA
     usage: signature
     scope: file
@@ -65,7 +65,7 @@ patterns:
 
   - signatureId: pk-libs-gcrypt-sexp-eddsa
     type: regex
-    value: '"\(\s*eddsa\b'
+    value: '"[^"\n]*\(\s*eddsa\b'
     name: EdDSA
     usage: signature
     scope: file
@@ -171,9 +171,10 @@ patterns:
       snippetLines: 2
     confidence: 0.85
 
+  # CKM_* matches only in use position (after ( , = : ? | & case return): #define and enum definition lines are code points, not sites
   - signatureId: pk-libs-nss-rsa
     type: regex
-    value: '\bSECKEY_CreateRSAPrivateKey\s*\(|\bCKM_RSA[A-Z0-9_]*\b'
+    value: '\bSECKEY_CreateRSAPrivateKey\s*\(|(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_RSA[A-Z0-9_]*\b'
     name: RSA
     scope: file
     evidence:
@@ -182,7 +183,7 @@ patterns:
 
   - signatureId: pk-libs-nss-ec
     type: regex
-    value: '\bSECKEY_CreateECPrivateKey\s*\(|\bCKM_EC_[A-Z0-9_]+\b'
+    value: '\bSECKEY_CreateECPrivateKey\s*\(|(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_EC_[A-Z0-9_]+\b'
     name: EC
     scope: file
     evidence:
@@ -191,7 +192,7 @@ patterns:
 
   - signatureId: pk-libs-nss-ecdsa
     type: regex
-    value: '\bCKM_ECDSA[A-Z0-9_]*\b'
+    value: '(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_ECDSA[A-Z0-9_]*\b'
     name: ECDSA
     usage: signature
     scope: file
@@ -201,7 +202,7 @@ patterns:
 
   - signatureId: pk-libs-nss-ecdh
     type: regex
-    value: '\bCKM_ECDH1[A-Z0-9_]*\b'
+    value: '(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_ECDH1[A-Z0-9_]*\b'
     name: ECDH
     usage: key_exchange
     scope: file
@@ -211,7 +212,7 @@ patterns:
 
   - signatureId: pk-libs-nss-dh
     type: regex
-    value: '\bSECKEY_CreateDHPrivateKey\s*\(|\bCKM_DH_[A-Z0-9_]+\b'
+    value: '\bSECKEY_CreateDHPrivateKey\s*\(|(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_DH_[A-Z0-9_]+\b'
     name: DH
     usage: key_exchange
     scope: file
@@ -221,7 +222,7 @@ patterns:
 
   - signatureId: pk-libs-nss-dsa
     type: regex
-    value: '\bCKM_DSA[A-Z0-9_]*\b'
+    value: '(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_DSA[A-Z0-9_]*\b'
     name: DSA
     usage: signature
     scope: file

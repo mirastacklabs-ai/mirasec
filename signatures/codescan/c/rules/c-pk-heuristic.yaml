@@ -3,7 +3,7 @@ version: "0.1.2"
 language: c
 description: "Name heuristics for custom public-key routines and algorithm constants (heuristic tier)"
 tags: [crypto,c,cpp,public-key,heuristic]
-prefilter: ["rsa", "elg", "dsa", "ecdsa", "ecdh", "RSA", "ELG", "DSA", "ECDSA", "ED25519", "EDDSA"]
+prefilter: ["rsa", "dsa", "elg", "ecdh", "Rsa", "Ecdsa", "Ecdh", "ElGamal", "Elgamal", "_RSA", "_ELG", "_DSA", "_ECDSA", "_ED25519", "_EDDSA"]
 patterns:
   - signatureId: pk-heuristic-heur-fn-rsa
     type: regex
@@ -15,9 +15,30 @@ patterns:
       snippetLines: 2
     confidence: 0.6
 
+  - signatureId: pk-heuristic-heur-fn-rsa-bare
+    type: regex
+    value: '\brsa_(?:encrypt|decrypt|sign|verify|keygen|generate|gen|derive|compute|agree|secret|shared|params|paramgen|genkey|gen_key)[a-z0-9_]*\s*\('
+    name: RSA
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
   - signatureId: pk-heuristic-heur-fn-elgamal
     type: regex
     value: '\b[a-z][a-z0-9_]*_(?:elgamal|elg)(?:_(?:encrypt|decrypt|sign|verify|keygen|generate|gen|key|keys|pub|priv|public|private|param|params|check|import|export|read|write|parse|load|exp|crt|oaep|pss|pkcs1|derive|compute|secret|shared|new)[a-z0-9_]*)?\s*\('
+    name: ElGamal
+    usage: encryption
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: pk-heuristic-heur-fn-elgamal-bare
+    type: regex
+    value: '\b(?:elgamal|elg)_(?:encrypt|decrypt|sign|verify|keygen|generate|gen|derive|compute|agree|secret|shared|params|paramgen|genkey|gen_key)[a-z0-9_]*\s*\('
     name: ElGamal
     usage: encryption
     heuristic: true
@@ -37,9 +58,32 @@ patterns:
       snippetLines: 2
     confidence: 0.6
 
+  # unprefixed forms need a crypto verb suffix; dsa_* alone is PostgreSQL dynamic shared area, not the signature algorithm
+  - signatureId: pk-heuristic-heur-fn-dsa-bare
+    type: regex
+    value: '\bdsa_(?:sign|verify|keygen|genkey|gen_key|generate_key|generate_parameters|params|paramgen)[a-z0-9_]*\s*\('
+    name: DSA
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
   - signatureId: pk-heuristic-heur-fn-ecdsa
     type: regex
     value: '\b[a-z][a-z0-9_]*_ecdsa(?:_(?:encrypt|decrypt|sign|verify|keygen|generate|gen|key|keys|pub|priv|public|private|param|params|check|import|export|read|write|parse|load|exp|crt|oaep|pss|pkcs1|derive|compute|secret|shared|new)[a-z0-9_]*)?\s*\('
+    name: ECDSA
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: pk-heuristic-heur-fn-ecdsa-bare
+    type: regex
+    value: '\becdsa_(?:encrypt|decrypt|sign|verify|keygen|generate|gen|derive|compute|agree|secret|shared|params|paramgen|genkey|gen_key)[a-z0-9_]*\s*\('
     name: ECDSA
     usage: signature
     heuristic: true
@@ -53,6 +97,61 @@ patterns:
     value: '\b[a-z][a-z0-9_]*_ecdh(?:_(?:encrypt|decrypt|sign|verify|keygen|generate|gen|key|keys|pub|priv|public|private|param|params|check|import|export|read|write|parse|load|exp|crt|oaep|pss|pkcs1|derive|compute|secret|shared|new)[a-z0-9_]*)?\s*\('
     name: ECDH
     usage: key_exchange
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: pk-heuristic-heur-fn-ecdh-bare
+    type: regex
+    value: '\becdh_(?:encrypt|decrypt|sign|verify|keygen|generate|gen|derive|compute|agree|secret|shared|params|paramgen|genkey|gen_key)[a-z0-9_]*\s*\('
+    name: ECDH
+    usage: key_exchange
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  # CamelCase routine names (RsaSign, EcdsaVerify)
+  - signatureId: pk-heuristic-heur-camel-rsa
+    type: regex
+    value: '\b[A-Za-z][A-Za-z0-9]*?Rsa(?:Sign|Verify|Encrypt|Decrypt|KeyGen|GenerateKey|Generate|Derive|Compute|Public|Private|Key|Params)[A-Za-z0-9]*\s*\(|\bRsa(?:Sign|Verify|Encrypt|Decrypt|KeyGen|GenerateKey|Generate|Derive|Compute|Public|Private|Key|Params)[A-Za-z0-9]*\s*\('
+    name: RSA
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: pk-heuristic-heur-camel-ecdsa
+    type: regex
+    value: '\b[A-Za-z][A-Za-z0-9]*?Ecdsa(?:Sign|Verify|Encrypt|Decrypt|KeyGen|GenerateKey|Generate|Derive|Compute|Public|Private|Key|Params)[A-Za-z0-9]*\s*\(|\bEcdsa(?:Sign|Verify|Encrypt|Decrypt|KeyGen|GenerateKey|Generate|Derive|Compute|Public|Private|Key|Params)[A-Za-z0-9]*\s*\('
+    name: ECDSA
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: pk-heuristic-heur-camel-ecdh
+    type: regex
+    value: '\b[A-Za-z][A-Za-z0-9]*?Ecdh(?:Sign|Verify|Encrypt|Decrypt|KeyGen|GenerateKey|Generate|Derive|Compute|Public|Private|Key|Params)[A-Za-z0-9]*\s*\(|\bEcdh(?:Sign|Verify|Encrypt|Decrypt|KeyGen|GenerateKey|Generate|Derive|Compute|Public|Private|Key|Params)[A-Za-z0-9]*\s*\('
+    name: ECDH
+    usage: key_exchange
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: pk-heuristic-heur-camel-elgamal
+    type: regex
+    value: '\b[A-Za-z][A-Za-z0-9]*?(?:ElGamal|Elgamal)(?:Sign|Verify|Encrypt|Decrypt|KeyGen|GenerateKey|Generate|Derive|Compute|Public|Private|Key|Params)[A-Za-z0-9]*\s*\(|\b(?:ElGamal|Elgamal)(?:Sign|Verify|Encrypt|Decrypt|KeyGen|GenerateKey|Generate|Derive|Compute|Public|Private|Key|Params)[A-Za-z0-9]*\s*\('
+    name: ElGamal
+    usage: encryption
     heuristic: true
     scope: file
     evidence:
