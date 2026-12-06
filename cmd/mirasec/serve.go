@@ -137,7 +137,7 @@ func serveHTTP(ctx context.Context, a *app.App, addr string, stderr io.Writer, r
 	srv := &http.Server{
 		Handler:           newServeMux(a),
 		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       120 * time.Second, // no WriteTimeout: it would kill SSE streams (they set per-write deadlines)
+		IdleTimeout:       120 * time.Second,                                 // no WriteTimeout: it would kill SSE streams (they set per-write deadlines)
 		BaseContext:       func(net.Listener) context.Context { return ctx }, // ends SSE streams on shutdown
 	}
 	errc := make(chan error, 1)

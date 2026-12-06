@@ -74,7 +74,9 @@ func parseHeader(line string) (segs []string, ok bool) {
 	return segs, true
 }
 
-func isOwnHeader(segs []string) bool { return len(segs) >= 2 && segs[0] == "mcp_servers" && segs[1] == mirasecName }
+func isOwnHeader(segs []string) bool {
+	return len(segs) >= 2 && segs[0] == "mcp_servers" && segs[1] == mirasecName
+}
 
 func splitKeepEOL(s string) []string {
 	var lines []string
