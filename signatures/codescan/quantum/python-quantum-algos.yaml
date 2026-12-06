@@ -1,8 +1,9 @@
 signatureId: python-quantum-algos
-version: 1.0.0
+version: "0.1.2"
 language: python
 description: Detect Python crypto/digest/api usages relevant for quantum readiness (SHA-1, RSA/ECDSA usage via cryptography module)
-tags: [crypto,python,quantum]
+tags: [public-key,crypto,python,quantum]
+prefilter: [hashlib, generate_private_key, cryptography.hazmat]
 patterns:
   - signatureId: hashlib-sha1-usage
     type: regex
@@ -16,7 +17,6 @@ patterns:
   - signatureId: cryptography-rsa-usage
     type: regex
     value: 'cryptography\.hazmat\.primitives\.asymmetric\.rsa|from\s+cryptography\.hazmat\.primitives\.asymmetric\s+import\s+[^\n]*\brsa\b'
-    name: RSA
     scope: file
     evidence:
       snippetLines: 3
@@ -25,7 +25,6 @@ patterns:
   - signatureId: cryptography-ecdsa-usage
     type: regex
     value: 'cryptography\.hazmat\.primitives\.asymmetric\.ec|from\s+cryptography\.hazmat\.primitives\.asymmetric\s+import\s+[^\n]*\bec\b'
-    name: EC
     scope: file
     evidence:
       snippetLines: 3
@@ -35,6 +34,7 @@ patterns:
     type: regex
     value: '\brsa\.generate_private_key\s*\('
     name: RSA
+    usage: signature
     scope: file
     evidence:
       snippetLines: 2
@@ -44,6 +44,7 @@ patterns:
     type: regex
     value: '\bec\.generate_private_key\s*\('
     name: EC
+    usage: signature
     scope: file
     evidence:
       snippetLines: 2

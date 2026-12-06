@@ -163,6 +163,11 @@ func canonicalizeAlgorithm(name string, keyLength any) map[string]any {
 		case strings.HasPrefix(l, "md4"):
 			oid = "1.2.840.113549.2.4"
 		}
+	case strings.HasPrefix(l, "elgamal"):
+		primitive, fns = "pke", []string{"keygen", "encrypt", "decrypt"}
+	case strings.HasPrefix(l, "ffdhe"):
+		// RFC 7919 finite-field groups
+		primitive, fns = "key-agree", fnsKeyAgree
 	case hasPrefixAny(l, "ecdh", "x25519", "x448", "dh", "diffiehellman"):
 		primitive, fns = "key-agree", fnsKeyAgree
 	case hasPrefixAny(l, "ed25519", "ed448", "eddsa"):
@@ -190,9 +195,15 @@ func canonicalizeAlgorithm(name string, keyLength any) map[string]any {
 	case strings.HasPrefix(l, "dsa"):
 		primitive, fns = "signature", fnsSignature
 		oid = "1.2.840.10040.4.1"
-	case hasPrefixAny(l, "ecdsa", "ecc", "secp", "prime256v1") || l == "ec":
+	case hasPrefixAny(l, "ecdsa", "ecc", "secp", "prime256v1", "p256", "p384", "p521", "brainpool") || l == "ec":
 		primitive, fns = "signature", fnsSignature
 		switch {
+		case hasAny(l, "brainpoolp256"):
+			oid = "1.3.36.3.3.2.8.1.1.7"
+		case hasAny(l, "brainpoolp384"):
+			oid = "1.3.36.3.3.2.8.1.1.11"
+		case hasAny(l, "brainpoolp512"):
+			oid = "1.3.36.3.3.2.8.1.1.13"
 		case hasAny(l, "p256", "secp256r1", "prime256v1"):
 			oid = "1.2.840.10045.3.1.7"
 		case hasAny(l, "p384", "secp384r1"):
@@ -237,4 +248,29 @@ func signatureAlgorithmProps(name string) map[string]any {
 // the same mapping as the source path.
 func endpointAlgorithmProps(name string, keySize any) map[string]any {
 	return canonicalizeAlgorithm(name, keySize)
+}
+
+// otherCryptoProperties is the schema-valid cryptoProperties of a non-algorithm
+// asset: certificate, protocol or key. ok is false for other asset types.
+func otherCryptoProperties(assetType, name string) (map[string]any, bool) {
+	switch assetType {
+	case "certificate":
+		return map[string]any{"assetType": "certificate"}, true
+	case "protocol":
+		typ := "other"
+		if u := strings.ToUpper(name); strings.Contains(u, "TLS") || strings.Contains(u, "SSL") {
+			typ = "tls"
+		}
+		return map[string]any{"assetType": "protocol", "protocolProperties": map[string]any{"type": typ}}, true
+	case "key":
+		typ := "key"
+		switch u := strings.ToUpper(name); {
+		case strings.Contains(u, "PRIVATE"):
+			typ = "private-key"
+		case strings.Contains(u, "PUBLIC"):
+			typ = "public-key"
+		}
+		return map[string]any{"assetType": "related-crypto-material", "relatedCryptoMaterialProperties": map[string]any{"type": typ}}, true
+	}
+	return nil, false
 }

@@ -39,6 +39,9 @@ type CodescanDetector struct {
 	IgnoreExts []string
 	// WalkStats describes the last Detect walk.
 	WalkStats WalkStats
+	// Coverage says which languages the last Detect could and could not
+	// check for public-key cryptography.
+	Coverage Coverage
 }
 
 // NewCodescanDetector creates a new detector backed by the provided store.
@@ -228,15 +231,16 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 
 	// prepare compiled regex patterns per signature
 	type sigPattern struct {
-		sig       store.Signature
-		regexps   []compiledPattern
-		manifests []string
-		prefilter []string // literal substrings; none present in a file => regex patterns skipped
+		sig           store.Signature
+		regexps       []compiledPattern
+		manifests     []string
+		prefilter     []string // literal substrings; none present in a file => regex patterns skipped
+		prefilterFold bool     // the signature compiles case-insensitively: match literals likewise
 	}
 
 	var patterns []sigPattern
 	for _, s := range sigs {
-		sp := sigPattern{sig: s, prefilter: signaturePrefilter(s)}
+		sp := sigPattern{sig: s, prefilter: signaturePrefilter(s), prefilterFold: signatureCaseInsensitive(s)}
 		if s.PatternsJSON != "" {
 			// Try to parse PatternsJSON as a JSON array of pattern objects (recommended)
 			var parsed []struct {
@@ -278,6 +282,11 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						re, err := compileSignatureRegex(valStr, s)
 						if err != nil {
 							logging.Logger.Errorw("failed to compile regex", "signature", s.ID, "pattern", valStr, "error", err)
+							prometheusCompileErrors.WithLabelValues("codescan", "regex").Inc()
+							continue
+						}
+						if strings.TrimSpace(p.Role) == "tls-groups" && re.NumSubexp() < 1 {
+							logging.Logger.Errorw("tls-groups pattern needs capture group 1 (the group list); pattern rejected", "signature", s.ID, "pattern", valStr)
 							prometheusCompileErrors.WithLabelValues("codescan", "regex").Inc()
 							continue
 						}
@@ -389,6 +398,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	var fileLangMu sync.RWMutex
 	var dets []orderedDetection
 	var dropped atomic.Int64
+	covCounter := newCoverageCounter()
 	// add appends a detection unless 4x the per-scan cap is reached (then it is
 	// counted as dropped); the cap itself is applied after the walk, main first.
 	add := func(od orderedDetection) {
@@ -438,6 +448,10 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 			}
 			b, err := os.ReadFile(path)
 			if err != nil {
+				fileLangMu.RLock()
+				ul := fileLang[path]
+				fileLangMu.RUnlock()
+				covCounter.add(ul, Scope(relOf[path]), "")
 				continue
 			}
 			content := string(b)
@@ -456,6 +470,10 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 					logging.Logger.Debugw("advanced language detection inconclusive", "file", path)
 				}
 			}
+			fileLangMu.RLock()
+			finalLang := fileLang[path]
+			fileLangMu.RUnlock()
+			covCounter.add(finalLang, Scope(relOf[path]), content)
 			lineIdx := newLineIndex(content)
 			hintSeen := map[string]bool{}
 			// regex matches are buffered per file for the TLS post-pass
@@ -507,7 +525,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						break
 					}
 				}
-				if len(p.regexps) > 0 && !hasAnyLiteral(content, p.prefilter) {
+				if len(p.regexps) > 0 && !hasAnyLiteral(content, p.prefilter, p.prefilterFold) {
 					continue
 				}
 				// every pattern is evaluated and every match is reported
@@ -653,6 +671,8 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 		dets = dets[:maxDetectionsPerScan]
 	}
 	d.WalkStats.DroppedMatches = int(dropped.Load())
+	// coverage keys on the public-key tag of every loaded source-code signature
+	d.Coverage = buildCoverage(covCounter.by, sigs, d.WalkStats.DroppedMatches)
 	// workers finish in any order: sort so that equal scans give equal output
 	sort.SliceStable(dets, func(i, j int) bool {
 		a, b := dets[i], dets[j]
@@ -905,18 +925,32 @@ func signaturePrefilter(s store.Signature) []string {
 	return doc.Prefilter
 }
 
-// hasAnyLiteral reports whether content contains one of lits; an empty list
-// means "no filter" and is always true.
-func hasAnyLiteral(content string, lits []string) bool {
+// hasAnyLiteral reports whether content contains one of lits (ignoring case
+// when fold is set); an empty list means "no filter" and is always true.
+func hasAnyLiteral(content string, lits []string, fold bool) bool {
 	if len(lits) == 0 {
 		return true
 	}
+	if fold {
+		content = strings.ToLower(content)
+	}
 	for _, l := range lits {
+		if fold {
+			l = strings.ToLower(l)
+		}
 		if l != "" && strings.Contains(content, l) {
 			return true
 		}
 	}
 	return false
+}
+
+// signatureCaseInsensitive reports whether the signature's patterns compile
+// with the i flag (tags or metadata), asked of compileSignatureRegex itself so
+// the two can never disagree.
+func signatureCaseInsensitive(s store.Signature) bool {
+	re, err := compileSignatureRegex("a", s)
+	return err == nil && re.MatchString("A")
 }
 
 // isQuotedAt reports whether content[start:end] is a string literal: it starts

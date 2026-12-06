@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Decide the action's exit status from mirasec's exit code and the SARIF file.
 # usage: gate.sh <scan-exit-code> <fail-on: P0|P1|P2|none> <sarif-file>
-# mirasec exits 0 clean, 1 vulnerable findings (any priority), 2 usage/failure.
+# mirasec exits 0 (no vulnerable findings, coverage complete), 1 (vulnerable findings, any priority),
+# 2 (usage/failure), 3 (no vulnerable findings but coverage incomplete: warns, never fails).
 # Needs jq (preinstalled on GitHub-hosted runners).
 set -euo pipefail
 code="${1:?scan exit code}"
@@ -15,6 +16,10 @@ case "$fail_on" in P0 | P1 | P2 | NONE) ;; *)
 
 case "$code" in
   0) exit 0 ;;
+  3)
+    echo "::warning::coverage incomplete: mirasec found no vulnerable findings, but some languages in this repository have no public-key rules (or matches were dropped). This is not a clean result; see the scan summary." >&2
+    exit 0
+    ;;
   1) ;;
   *) echo "mirasec scan failed (exit ${code})" >&2; exit 1 ;;
 esac
