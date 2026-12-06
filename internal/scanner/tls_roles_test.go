@@ -31,6 +31,9 @@ func TestClassifyTLSGroups(t *testing.T) {
 		{`"NORMAL:-GROUP-ALL:+GROUP-X25519:-GROUP-X25519MLKEM768"`, true, "TLS-KEX-CLASSICAL", []string{"NORMAL", "X25519"}},
 		{`"-X25519MLKEM768"`, true, "", nil},
 		{`"FFDHE2048:X25519Kyber768Draft00"`, true, "TLS-KEX-HYBRID-MLKEM", []string{"FFDHE2048", "X25519KYBER768DRAFT00"}},
+		{`without_mlkem(groups)`, false, "TLS-KEX-CONFIGURABLE", []string{"WITHOUTMLKEM", "GROUPS"}},
+		{`strip_kyber(g)`, false, "TLS-KEX-CONFIGURABLE", []string{"STRIPKYBER", "G"}},
+		{`vec![X25519MLKEM768, filter_mlkem(x)]`, false, "TLS-KEX-CONFIGURABLE", []string{"VEC!", "X25519MLKEM768", "FILTERMLKEM", "X"}},
 	}
 	for _, c := range cases {
 		name, tokens := classifyTLSGroups(c.expr, c.quoted)

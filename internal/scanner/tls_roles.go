@@ -24,6 +24,11 @@ var classicalGroupTokens = map[string]bool{
 	"BRAINPOOLP256R1": true, "BRAINPOOLP384R1": true, "BRAINPOOLP512R1": true,
 }
 
+// hybridGroupConstant matches a normalized literal hybrid group constant
+// (X25519MLKEM768, SECP384R1MLKEM1024, MLKEM768, X25519KYBER768DRAFT00). An
+// identifier or call name that merely contains MLKEM or KYBER is not one.
+var hybridGroupConstant = regexp.MustCompile(`^(?:X25519|X448|SECP256R1|SECP384R1|P256|P384|CURVEP256|CURVEP384)?(?:MLKEM|KYBER)\d+(?:DRAFT\d+)?$`)
+
 // tlsGroupTokens parses a group-list expression into normalized tokens.
 func tlsGroupTokens(expr string) []string {
 	var out []string
@@ -55,16 +60,23 @@ func tlsGroupTokens(expr string) []string {
 // that names no known group (not a group list: dropped).
 func classifyTLSGroups(expr string, quoted bool) (name string, tokens []string) {
 	tokens = tlsGroupTokens(expr)
-	hybrid, classical := false, false
+	hybrid, classical, opaque := false, false, false
 	for _, t := range tokens {
 		switch {
 		case strings.Contains(t, "MLKEM") || strings.Contains(t, "KYBER"):
-			hybrid = true
+			if hybridGroupConstant.MatchString(t) {
+				hybrid = true
+			} else {
+				opaque = true
+			}
 		case classicalGroupTokens[t]:
 			classical = true
 		}
 	}
 	switch {
+	case opaque && !quoted:
+		// an identifier or call name decides nothing: the list is computed
+		return tlsKexConfigurable, tokens
 	case hybrid:
 		return tlsKexHybrid, tokens
 	case classical:
