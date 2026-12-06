@@ -75,3 +75,13 @@ mcp-interop: ## tools/list + tools/call through the MCP Inspector CLI
 	mkdir -p dist/interop
 	$(DOCKER) -e CGO_ENABLED=0 -e GOOS=linux $(GO_IMAGE) go build -o dist/interop/mirasec ./cmd/mirasec
 	docker run --rm -v "$(CURDIR)":/src -w /src $(NODE_IMAGE) sh scripts/mcp-interop.sh
+
+.PHONY: action-test action-lint
+ACTIONLINT_IMAGE ?= rhysd/actionlint:1.7.12
+
+action-test: ## offline tests of the GitHub Action helper scripts
+	$(DOCKER) --network none $(GO_IMAGE) bash scripts/action/test.sh
+
+action-lint: ## shellcheck the action scripts, actionlint a workflow that uses ./ (checks action.yml inputs)
+	docker run --rm -v "$(CURDIR)":/repo -w /repo --entrypoint shellcheck $(ACTIONLINT_IMAGE) scripts/action/*.sh
+	docker run --rm -v "$(CURDIR)":/repo -w /repo $(ACTIONLINT_IMAGE) scripts/action/lint-workflow.yml

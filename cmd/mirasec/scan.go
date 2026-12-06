@@ -31,7 +31,8 @@ const scanUsage = `usage:
   mirasec scan endpoint <host:port> [--sni S] [flags]
 
 flags (all scans):
-  --out FILE        write the CBOM JSON to FILE instead of stdout
+  --format F        cbom (default, CycloneDX CBOM) or sarif (SARIF 2.1.0, source scans only)
+  --out FILE        write the output to FILE instead of stdout
   --force           overwrite --out if it exists
   --timeout D       give up after D (default 30m)
   --data-dir DIR    database directory
@@ -83,7 +84,8 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("scan "+kind, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	cf.bind(fs)
-	out := fs.String("out", "", "write the CBOM JSON to this file instead of stdout")
+	format := fs.String("format", "cbom", "output format: cbom or sarif (sarif: source scans only)")
+	out := fs.String("out", "", "write the output to this file instead of stdout")
 	force := fs.Bool("force", false, "overwrite --out if it exists")
 	timeout := fs.Duration("timeout", 30*time.Minute, "give up after this long")
 	branch := fs.String("branch", "", "git branch (source scans of a git URL)")
@@ -100,6 +102,14 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	target := pos[0]
+	if *format != "cbom" && *format != "sarif" {
+		_, _ = fmt.Fprintf(stderr, "mirasec: unknown --format %q (want cbom or sarif)\n", *format)
+		return 2
+	}
+	if *format == "sarif" && kind != "source" {
+		_, _ = fmt.Fprintln(stderr, "mirasec: --format sarif is only available for source scans")
+		return 2
+	}
 
 	if *out != "" && !*force {
 		if _, err := os.Stat(*out); err == nil {
@@ -156,17 +166,26 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	env, err := a.CBOMForScan(ctx, id)
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "mirasec: %v\n", err)
-		return 2
+	var doc []byte
+	if *format == "sarif" {
+		doc, err = sarifDocument(ctx, a, id)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "mirasec: %v\n", err)
+			return 2
+		}
+	} else {
+		env, err := a.CBOMForScan(ctx, id)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "mirasec: %v\n", err)
+			return 2
+		}
+		doc, err = json.MarshalIndent(env.CycloneDX, "", "  ")
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "mirasec: encode CBOM: %v\n", err)
+			return 2
+		}
+		doc = append(doc, '\n')
 	}
-	doc, err := json.MarshalIndent(env.CycloneDX, "", "  ")
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "mirasec: encode CBOM: %v\n", err)
-		return 2
-	}
-	doc = append(doc, '\n')
 	if *out != "" {
 		if err := writeFileAtomic(*out, doc); err != nil {
 			_, _ = fmt.Fprintf(stderr, "mirasec: write %s: %v\n", *out, err)
