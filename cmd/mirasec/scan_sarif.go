@@ -35,7 +35,13 @@ func sarifPrefix(cwd, root string) string {
 	if err != nil {
 		return ""
 	}
-	rel, err := filepath.Rel(cwd, abs)
+	// Absolutise cwd too: on Windows Abs adds a drive letter, and Rel fails
+	// when only one side has it.
+	absCwd, err := filepath.Abs(cwd)
+	if err != nil {
+		return ""
+	}
+	rel, err := filepath.Rel(filepath.Clean(absCwd), filepath.Clean(abs))
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return ""
 	}

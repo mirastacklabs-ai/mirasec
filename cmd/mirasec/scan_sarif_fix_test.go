@@ -13,16 +13,17 @@ import (
 )
 
 func TestSarifPrefix(t *testing.T) {
-	cwd := filepath.FromSlash("/repo")
+	base := t.TempDir() // absolute and valid on every OS
+	cwd := filepath.Join(base, "repo")
 	cases := []struct{ root, want string }{
-		{"/repo", ""},
-		{"/repo/svc/api", "svc/api"},
-		{"/elsewhere/x", ""},
-		{"/repo/../other", ""},
+		{cwd, ""},
+		{filepath.Join(cwd, "svc", "api"), "svc/api"},
+		{filepath.Join(base, "elsewhere", "x"), ""},
+		{filepath.Join(cwd, "..", "other"), ""},
 		{"", ""},
 	}
 	for _, c := range cases {
-		if got := sarifPrefix(cwd, filepath.FromSlash(c.root)); got != c.want {
+		if got := sarifPrefix(cwd, c.root); got != c.want {
 			t.Errorf("sarifPrefix(%q)=%q want %q", c.root, got, c.want)
 		}
 	}
