@@ -55,7 +55,7 @@ patterns:
 
   - signatureId: mbedtls-include
     type: regex
-    value: '#include\\s*<mbedtls/'
+    value: '#include\s*<mbedtls/'
     scope: file
     evidence:
       snippetLines: 2
@@ -63,7 +63,7 @@ patterns:
 
   - signatureId: libsodium-include
     type: regex
-    value: '#include\\s*<sodium.h|#include\\s*<sodium/'
+    value: '#include\s*<sodium.h|#include\s*<sodium/'
     scope: file
     evidence:
       snippetLines: 2

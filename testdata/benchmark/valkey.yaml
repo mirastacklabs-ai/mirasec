@@ -1,0 +1,54 @@
+name: valkey
+repo: valkey-io/valkey
+commit: 82fdc03670bdf29421265036415c147fe0c39f81
+license: BSD-3-Clause
+extensions: [.c, .h]
+expect:
+  exitCode: 1
+dirs:
+  main: [src]
+  test: [tests, src/unit]
+  vendored: [deps]
+  generated: []
+method:
+  apiList: "plan section E C/C++ list (OpenSSL TLS subset); additions: SSL_CTX_set0_tmp_dh_pkey, d2i_X509"
+  greps:
+    - '\b(RSA_[a-z0-9_]+|EVP_PKEY_(RSA|EC|DH|DSA|ED25519|X25519)\b|EVP_PKEY_CTX_new[a-z_]*|EVP_(Digest)?(Sign|Verify)[A-Za-z_]*|EC_KEY_[a-z0-9_]+|ECDSA_[a-z_]+|ECDH_[a-z_]+|DH_[a-z0-9_]+|DSA_[a-z0-9_]+|PEM_(read|write)_(bio_)?(RSA|DH|EC|DSA|PrivateKey|PUBKEY|X509)[A-Za-z_]*|d2i_[A-Za-z_]*(RSA|EC|DSA|PrivateKey|PUBKEY|X509)[A-Za-z_]*|SSL_CTX_new|SSL_(CTX_)?set_tmp_(dh|ecdh)[a-z_]*|SSL_CTX_set_dh_auto|SSL_CTX_set0_tmp_dh_pkey|SSL_CTX_set_ecdh_auto|SSL_(CTX_)?set1_(groups|curves|sigalgs)[a-z_]*|SSL_(CTX_)?use_(certificate|PrivateKey|RSAPrivateKey)[A-Za-z_]*|X509_(sign|verify|get_signature_[a-z_]+)|tls-dh-params-file|"(RSA|DSA|ECDSA|Ed25519|ECDH|X25519|P-256|prime256v1)")'
+    - 'EVP_PKEY|get_pubkey|SSL_CTX_use|tmp_ in src/tls.c and src/cli_common.c (manual review)'
+  candidates: 26
+decisions:
+  - {id: d-free, match: '\b(DH|RSA|EC_KEY|DSA)_free\b', verdict: not-a-site, why: "lifecycle call"}
+  - {id: d-get-pubkey, match: 'X509_get_pubkey', verdict: not-a-site, why: "accessor that extracts a key from a certificate, not a listed API"}
+  - {id: d-pkey-type, match: 'EVP_PKEY \*', verdict: not-a-site, why: "type-only reference"}
+sites:
+  - {path: src/cli_common.c, line: 66, asset: "TLS-KEX-LIBRARY-DEFAULT", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_new, no groups configured in this file"}
+  - {path: src/cli_common.c, line: 86, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_use_certificate_chain_file, operator-chosen client cert"}
+  - {path: src/cli_common.c, line: 91, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_use_PrivateKey_file, operator-chosen client key"}
+  - {path: src/tls.c, line: 338, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "PEM_read_X509 loads CA certificates"}
+  - {path: src/tls.c, line: 556, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "PEM_read_X509 loads CA certificate directory"}
+  - {path: src/tls.c, line: 619, asset: "TLS-KEX-LIBRARY-DEFAULT", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_new, no groups setting (decision 7 example)"}
+  - {path: src/tls.c, line: 647, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_use_certificate_chain_file"}
+  - {path: src/tls.c, line: 669, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_use_certificate_chain_file alternate certificate"}
+  - {path: src/tls.c, line: 693, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_use_PrivateKey_file (maintainer-listed)"}
+  - {path: src/tls.c, line: 700, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_use_PrivateKey_file alternate key (maintainer-listed)"}
+  - {path: src/tls.c, line: 815, asset: "ECDH", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_set_ecdh_auto (maintainer-listed)"}
+  - {path: src/tls.c, line: 845, asset: "DH", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_set0_tmp_dh_pkey"}
+  - {path: src/tls.c, line: 853, asset: "DH", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "PEM_read_DHparams"}
+  - {path: src/tls.c, line: 860, asset: "DH", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_set_tmp_dh (maintainer-listed)"}
+  - {path: src/tls.c, line: 871, asset: "DH", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_set_dh_auto"}
+  - {path: src/tls.c, line: 936, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "PEM_read_X509"}
+  - {path: src/tls.c, line: 2111, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "PEM_write_bio_X509"}
+  - {path: deps/libvalkey/src/tls.c, line: 266, asset: "TLS-KEX-LIBRARY-DEFAULT", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: vendored, heuristic: false, note: "SSL_CTX_new vendored libvalkey"}
+  - {path: deps/libvalkey/src/tls.c, line: 300, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: vendored, heuristic: false, note: "d2i_X509 (Windows cert store)"}
+  - {path: deps/libvalkey/src/tls.c, line: 329, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: vendored, heuristic: false, note: "SSL_CTX_use_certificate_chain_file"}
+  - {path: deps/libvalkey/src/tls.c, line: 334, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: vendored, heuristic: false, note: "SSL_CTX_use_PrivateKey_file"}
+rejected:
+  - {path: src/config.c, line: 3725, why: "tls-dh-params-file is a config-option declaration (Ruling R3); the gated DH site is tls.c SSL_CTX_set_tmp_dh"}
+  - {path: src/tls.c, line: 814, why: "preprocessor feature test defined(SSL_CTX_set_ecdh_auto), not a call (the call is line 815)"}
+  - {path: src/tls.c, line: 1529, why: "X509_verify_cert_error_string is an error-text getter"}
+  - {path: src/tls.c, line: 863, why: "DH_free lifecycle"}
+  - {path: src/tls.c, line: 867, why: "DH_free lifecycle"}
+  - {path: src/tls.c, line: 663, why: "X509_get_pubkey accessor"}
+  - {path: src/tls.c, line: 680, why: "X509_get_pubkey accessor"}
+  - {path: src/tls.c, line: 617, why: "type-only EVP_PKEY reference"}
+falsePositives: []

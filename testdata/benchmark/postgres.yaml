@@ -1,0 +1,132 @@
+name: postgres
+repo: postgres/postgres
+commit: e130c1ddb1fa93a66f491afb90773590521519c0
+license: PostgreSQL
+extensions: [.c, .h]
+expect:
+  exitCode: 1
+dirs:
+  main: [src/backend, src/interfaces/libpq, src/common, src/include, contrib]
+  test: [src/test]
+  vendored: []
+  generated: []
+method:
+  apiList: "plan section E C/C++ list; additions: pgcrypto custom OpenPGP routines (pgp_rsa_*, pgp_elgamal_*, encrypt_and_write_*, decrypt_*) and PGP_PUB_* case labels; X509_get_signature_nid; DEFAULT_SSL_GROUPS group literal"
+  greps:
+    - '\b(RSA_[a-z0-9_]+|EVP_PKEY_(RSA|RSA_PSS|EC|DH|DHX|DSA|ED25519|ED448|X25519|X448|SM2)\b|EVP_PKEY_CTX_new[a-z_]*|EVP_PKEY_keygen[a-z_]*|EVP_PKEY_derive[a-z_]*|EVP_(Digest)?(Sign|Verify)[A-Za-z_]*|EC_KEY_[a-z0-9_]+|NID_(X9_62_prime256v1|secp384r1|secp521r1|secp256k1|X25519|X448|ED25519|ED448)|ECDSA_[a-z_]+|ECDH_[a-z_]+|DH_[a-z0-9_]+|DSA_[a-z0-9_]+|PEM_(read|write)_(bio_)?(RSA|DH|EC|DSA|PrivateKey|PUBKEY|X509)[A-Za-z_]*|d2i_[A-Za-z_]*(RSA|EC|DSA|PrivateKey|PUBKEY|X509)[A-Za-z_]*|i2d_[A-Za-z_]*(RSA|EC|DSA|PrivateKey|PUBKEY|X509)[A-Za-z_]*|SSL_CTX_new|SSL_(CTX_)?set_tmp_(dh|ecdh)[a-z_]*|SSL_CTX_set_dh_auto|SSL_CTX_set_ecdh_auto|SSL_(CTX_)?set1_(groups|curves|group_ids|sigalgs)[a-z_]*|SSL_(CTX_)?use_(certificate|PrivateKey|RSAPrivateKey)[A-Za-z_]*|X509_(sign|verify|get_signature_[a-z_]+)|PGP_PUB_[A-Z_]+|[a-z][a-z0-9]*_(rsa|elgamal|elg|dsa|ecdsa|ecdh)(_[a-z0-9]+)*[ ]*\(|"[A-Za-z0-9?*_:-]*(X25519|P-256|prime256v1|MLKEM)[A-Za-z0-9?*_:-]*")'
+    - '(?i) ecdh|curve|ec_?key|secp|ssl_groups|groups_list (contrib, src; manual review of non-test hits)'
+    - '(?i) rsa|elg|dsa|public.key|pubkey in contrib/'
+  candidates: 112
+decisions:
+  - {id: d-free, match: '\b(DH|RSA|EC_KEY|DSA)_free\b', verdict: not-a-site, why: "lifecycle call"}
+  - {id: d-ctx-in-groups-file, match: 'SSL_CTX_new in be-secure-openssl.c', verdict: not-a-site, why: "file has a groups site (2163), context creation is not a site"}
+  - {id: d-dsa-area, match: '\b\w*dsa_\w+', verdict: not-a-site, why: "PostgreSQL dsa = dynamic shared area, unrelated to the signature algorithm"}
+  - {id: d-pgp-enum, match: 'PGP_PUB_\w+ = \d+', verdict: not-a-site, why: "protocol code point enum definition"}
+  - {id: d-pgp-pub-case, match: '(case|!=)\s+PGP_PUB_(RSA|ELG|DSA)\w*', verdict: site, why: "constant selects or compares a public-key algorithm"}
+  - {id: d-mpi-fields, match: '\.(rsa|elg|dsa)\.', verdict: not-a-site, why: "struct field access"}
+sites:
+  - {path: contrib/pgcrypto/pgp-info.c, line: 55, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-info.c, line: 56, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-info.c, line: 57, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-mpi-openssl.c, line: 101, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-mpi-openssl.c, line: 164, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-mpi-openssl.c, line: 215, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-mpi-openssl.c, line: 251, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 97, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 103, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 115, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 124, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 129, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 130, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 139, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 195, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 196, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 198, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 199, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 200, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubenc.c, line: 133, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubenc.c, line: 146, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubenc.c, line: 164, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubenc.c, line: 176, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubenc.c, line: 224, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubenc.c, line: 225, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubenc.c, line: 227, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubenc.c, line: 228, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubenc.c, line: 229, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 55, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 61, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA sign-only OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 62, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 63, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 71, asset: "DSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "DSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 99, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 104, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA sign-only OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 105, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 106, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 110, asset: "DSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "DSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 129, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 134, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA sign-only OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 135, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 136, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 140, asset: "DSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "DSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 185, asset: "DSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "DSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 202, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA sign-only OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 203, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 204, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 214, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA sign-only OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 218, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 269, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 272, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA sign-only OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 273, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 274, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 280, asset: "DSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "DSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 313, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 316, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA sign-only OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 317, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 318, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 324, asset: "DSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "DSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 414, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA sign-only OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 415, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 416, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 430, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp-pubkey.c, line: 433, asset: "DSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "DSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp.h, line: 323, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp.h, line: 325, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp.h, line: 327, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: contrib/pgcrypto/pgp.h, line: 328, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
+  - {path: src/backend/libpq/be-secure-openssl.c, line: 742, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_use_certificate_chain_file loads the server certificate"}
+  - {path: src/backend/libpq/be-secure-openssl.c, line: 763, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_use_PrivateKey_file loads the server key"}
+  - {path: src/backend/libpq/be-secure-openssl.c, line: 1546, asset: "DH", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "PEM_read_DHparams loads the DH parameter file"}
+  - {path: src/backend/libpq/be-secure-openssl.c, line: 1559, asset: "DH", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "DH_check validates DH parameters"}
+  - {path: src/backend/libpq/be-secure-openssl.c, line: 2126, asset: "DH", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_set_tmp_dh"}
+  - {path: src/backend/libpq/be-secure-openssl.c, line: 2142, asset: "DH", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_set_dh_auto"}
+  - {path: src/backend/libpq/be-secure-openssl.c, line: 2163, asset: "TLS-KEX-CONFIGURABLE", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_set1_groups_list with the ssl_groups variable"}
+  - {path: src/backend/libpq/be-secure-openssl.c, line: 2341, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "X509_get_signature_info (maintainer-listed)"}
+  - {path: src/backend/libpq/be-secure-openssl.c, line: 2343, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "X509_get_signature_nid"}
+  - {path: src/include/libpq/libpq.h, line: 138, asset: "TLS-KEX-CLASSICAL", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "DEFAULT_SSL_GROUPS literal X25519:prime256v1"}
+  - {path: src/interfaces/libpq/fe-secure-openssl.c, line: 398, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "X509_get_signature_info (maintainer-listed)"}
+  - {path: src/interfaces/libpq/fe-secure-openssl.c, line: 400, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "X509_get_signature_nid"}
+  - {path: src/interfaces/libpq/fe-secure-openssl.c, line: 841, asset: "TLS-KEX-LIBRARY-DEFAULT", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_new in a file with no groups site"}
+  - {path: src/interfaces/libpq/fe-secure-openssl.c, line: 1083, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_use_certificate_chain_file client certificate"}
+  - {path: src/interfaces/libpq/fe-secure-openssl.c, line: 1255, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_use_PrivateKey (engine key)"}
+  - {path: src/interfaces/libpq/fe-secure-openssl.c, line: 1346, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_use_PrivateKey_file PEM"}
+  - {path: src/interfaces/libpq/fe-secure-openssl.c, line: 1362, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_use_PrivateKey_file ASN1"}
+rejected:
+  - {path: contrib/pgcrypto/pgp.h, line: 66, why: "enum type name, no algorithm"}
+  - {path: contrib/pgcrypto/pgp.h, line: 68, why: "enum definition of a code point"}
+  - {path: contrib/pgcrypto/pgp.h, line: 69, why: "enum definition of a code point"}
+  - {path: contrib/pgcrypto/pgp.h, line: 70, why: "enum definition of a code point"}
+  - {path: contrib/pgcrypto/pgp.h, line: 71, why: "enum definition of a code point"}
+  - {path: contrib/pgcrypto/pgp.h, line: 72, why: "enum definition of a code point"}
+  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 106, why: "comment"}
+  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 133, why: "comment"}
+  - {path: contrib/pgcrypto/px.h, line: 77, why: "error code define"}
+  - {path: src/backend/libpq/be-secure-openssl.c, line: 1690, why: "X509_verify_cert_error_string is an error-text getter"}
+  - {path: src/backend/libpq/be-secure-openssl.c, line: 2337, why: "comment"}
+  - {path: src/interfaces/libpq/fe-secure-openssl.c, line: 394, why: "comment"}
+  - {path: src/interfaces/libpq/fe-secure-openssl.c, line: 1450, why: "X509_verify_cert_error_string is an error-text getter"}
+  - {path: src/include/libpq/libpq.h, line: 140, why: "DEFAULT_SSL_GROUPS \"none\" is not a group list"}
+  - {path: src/backend/utils/misc/guc.c, line: 195, why: "GUC option name string, not a group list"}
+  - {path: src/backend/libpq/be-secure-openssl.c, line: 406, why: "SSL_CTX_new in a file with a groups site"}
+  - {path: src/backend/libpq/be-secure-openssl.c, line: 666, why: "SSL_CTX_new in a file with a groups site"}
+  - {path: src/interfaces/libpq/fe-secure-openssl.c, line: 1080, why: "comment that names SSL_use_certificate_chain_file"}
+falsePositives: []
