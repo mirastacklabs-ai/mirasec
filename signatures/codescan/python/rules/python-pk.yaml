@@ -27,7 +27,7 @@ patterns:
 
   - signatureId: py-bare-generate-private-key
     type: regex
-    value: '[=(,]\s*generate_private_key\s*\(|\breturn\s+generate_private_key\s*\('
+    value: '(?:[=(,]|\breturn)\s*generate_private_key\s*\(\s*(?:public_exponent|key_size|curve|backend|[0-9])'
     name: RSA
     usage: signature
     scope: file
@@ -54,7 +54,7 @@ patterns:
 
   - signatureId: py-ec-ecdsa-class
     type: regex
-    value: '\bec\.ECDSA\s*\(|(?:^|[^.\w])ECDSA\s*\('
+    value: '\bec\.ECDSA\s*\(|(?:^|[^.\w])ECDSA\s*\(\s*(?:hashes\.|\w*SHA\w*|\w*[hH]ash\w*)'
     name: ECDSA
     usage: signature
     scope: file
@@ -94,7 +94,7 @@ patterns:
 
   - signatureId: py-padding-pkcs1v15
     type: regex
-    value: '\bpadding\.PKCS1v15\s*\(|(?:^|[^.\w])PKCS1v15\s*\('
+    value: '\bpadding\.PKCS1v15\s*\(|(?:^|[^.\w])PKCS1v15\s*\(\s*\)'
     name: RSA
     usage: signature
     scope: file
@@ -299,7 +299,7 @@ patterns:
 
   - signatureId: py-jose-bare-const
     type: regex
-    value: '[=(\[]\s*((?:RS|PS|ES)(?:256|384|512))\b'
+    value: '(?m)[=(\[]\s*((?:RS|PS|ES)(?:256|384|512))\b[ \t]*(?:[,)\]#]|$)'
     usage: signature
     scope: file
     evidence:
@@ -387,7 +387,7 @@ patterns:
 
   - signatureId: py-curve-literal
     type: regex
-    value: '(?:(?:[=,:]|\bor\b|\belse\b)[ \t]*|\[\s*)["\x27](secp(?:256|384|521)[rk]1|prime256v1|brainpoolP(?:256|384|512)r1)["\x27]'
+    value: '(?:(?:[=,:(]|\bor\b|\belse\b)[ \t]*|\[\s*)["\x27](secp(?:256|384|521)[rk]1|prime256v1|brainpoolP(?:256|384|512)r1)["\x27]'
     usage: signature
     scope: file
     evidence:

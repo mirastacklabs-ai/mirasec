@@ -39,7 +39,7 @@ decisions:
   - id: d-keytype-flag
     match: 'lowercase certbot key_type flag values and comparisons ("rsa", "ecdsa", key_type identifiers, elliptic_curve identifiers)'
     verdict: not-a-site
-    why: configuration flag vocabulary and identifier names, not an API call or an algorithm constant (ruling in the report); curve-name literals (secp256r1) are sites
+    why: R23, configuration flag vocabulary and identifier names, not an API call or an algorithm constant (ruling in the report); curve-name literals (secp256r1) are sites
   - id: d-openssl-version
     match: 'OpenSSL version probing in apache/nginx plugins and docs'
     verdict: not-a-site
@@ -70,8 +70,8 @@ sites:
   - {path: certbot/src/certbot/_internal/client.py, line: 63, asset: "ES512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "bare josepy ES512 constant"}
   - {path: certbot/src/certbot/_internal/client.py, line: 199, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "bare generate_private_key imported from cryptography rsa"}
   - {path: certbot/src/certbot/_internal/client.py, line: 203, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "jose.JWKRSA wraps the RSA account key"}
-  - {path: certbot/src/certbot/_internal/client.py, line: 837, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_der_x509_csr"}
   - {path: certbot/src/certbot/_internal/client.py, line: 391, asset: "secp256r1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "curve-name literal default"}
+  - {path: certbot/src/certbot/_internal/client.py, line: 837, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_der_x509_csr"}
   - {path: certbot/src/certbot/_internal/constants.py, line: 64, asset: "secp256r1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "default elliptic_curve option literal"}
   - {path: certbot/src/certbot/_internal/main.py, line: 1378, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "jose.JWK.load of the account key"}
   - {path: certbot/src/certbot/_internal/main.py, line: 1386, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
@@ -130,4 +130,10 @@ rejected:
   - {path: certbot/src/certbot/crypto_util.py, line: 375, why: "isinstance type check"}
   - {path: certbot/src/certbot/_internal/client.py, line: 396, why: "string comparison of the key_type flag"}
   - {path: certbot/src/certbot/_internal/client.py, line: 56, why: "key.typ == 'EC' JWK type tag comparison, not a listed API"}
+  - {path: acme/src/acme/crypto_util.py, line: 81, why: "CertificateIssuerPrivateKeyTypesTpl isinstance tuple of key types (d-type)"}
+  - {path: acme/src/acme/crypto_util.py, line: 82, why: "CertificateIssuerPrivateKeyTypesTpl isinstance tuple of key types (d-type)"}
+  - {path: acme/src/acme/crypto_util.py, line: 83, why: "CertificateIssuerPrivateKeyTypesTpl isinstance tuple of key types (d-type)"}
+  - {path: acme/src/acme/crypto_util.py, line: 84, why: "CertificateIssuerPrivateKeyTypesTpl isinstance tuple of key types (d-type)"}
+  - {path: acme/src/acme/crypto_util.py, line: 248, why: "docstring/type text, not a call (d-type)"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 259, why: "variable type annotation Union[rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey] (d-type)"}
 falsePositives: []
