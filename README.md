@@ -298,7 +298,7 @@ An excerpt of the CBOM JSON on stdout (25 KB in total; the scan ID and the bom-r
 {
   "components": [
     {
-      "bom-ref": "7ddc7e59-1585-53cc-8764-ccb11b1dc8b9",
+      "bom-ref": "dd361438-ff76-5cef-a514-771c3fd4ba4b",
       "cryptoProperties": {
         "algorithmProperties": {
           "cryptoFunctions": ["keygen", "encrypt", "decrypt", "sign", "verify"],
