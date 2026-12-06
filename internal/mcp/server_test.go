@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -629,7 +630,7 @@ func TestWriteCBOMFile(t *testing.T) {
 	if err != nil || got != p {
 		t.Fatalf("new file: %q %v", got, err)
 	}
-	if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o644 {
+	if fi, _ := os.Stat(p); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o644 { // Windows has no unix mode bits
 		t.Errorf("mode %v", fi.Mode())
 	}
 	if _, err := WriteCBOMFile(p, false, []byte("two")); err == nil || !strings.Contains(err.Error(), "file exists: "+p+" (pass overwrite: true to replace it)") {

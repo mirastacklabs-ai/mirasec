@@ -1,14 +1,15 @@
 package main
 
 import (
-	"context"
-	"errors"
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -32,7 +33,7 @@ func buildBinary(t *testing.T) string {
 			buildErr = err
 			return
 		}
-		binPath = filepath.Join(dir, "mirasec")
+		binPath = filepath.Join(dir, testBinaryName("mirasec"))
 		out, err := exec.Command("go", "build", "-o", binPath, ".").CombinedOutput()
 		if err != nil {
 			buildErr = &buildFailure{string(out), err}
@@ -239,4 +240,12 @@ func TestLazyBackend_OpenPanicBecomesError(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "failed to start") {
 		t.Errorf("got %v", err)
 	}
+}
+
+// testBinaryName appends .exe on Windows, where exec needs the suffix.
+func testBinaryName(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
 }

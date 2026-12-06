@@ -246,7 +246,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 			}
 			if filepath.IsAbs(ef) {
 				if rel, err := filepath.Rel(tmp, ef); err == nil && !strings.HasPrefix(rel, "..") {
-					dets[di].Evidence[ei].File = rel
+					dets[di].Evidence[ei].File = filepath.ToSlash(rel)
 				} else {
 					// fallback to basename to avoid leaking tmp path
 					dets[di].Evidence[ei].File = filepath.Base(ef)
