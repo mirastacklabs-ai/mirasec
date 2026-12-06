@@ -1,0 +1,115 @@
+signatureId: c-pk-heuristic
+version: "0.1.2"
+language: c
+description: "Name heuristics for custom public-key routines and algorithm constants (heuristic tier)"
+tags: [crypto,c,cpp,public-key,heuristic]
+prefilter: ["rsa", "elg", "dsa", "ecdsa", "ecdh", "RSA", "ELG", "DSA", "ECDSA", "ED25519", "EDDSA"]
+patterns:
+  - signatureId: pk-heuristic-heur-fn-rsa
+    type: regex
+    value: '\b[a-z][a-z0-9_]*_rsa(?:_(?:encrypt|decrypt|sign|verify|keygen|generate|gen|key|keys|pub|priv|public|private|param|params|check|import|export|read|write|parse|load|exp|crt|oaep|pss|pkcs1|derive|compute|secret|shared|new)[a-z0-9_]*)?\s*\('
+    name: RSA
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: pk-heuristic-heur-fn-elgamal
+    type: regex
+    value: '\b[a-z][a-z0-9_]*_(?:elgamal|elg)(?:_(?:encrypt|decrypt|sign|verify|keygen|generate|gen|key|keys|pub|priv|public|private|param|params|check|import|export|read|write|parse|load|exp|crt|oaep|pss|pkcs1|derive|compute|secret|shared|new)[a-z0-9_]*)?\s*\('
+    name: ElGamal
+    usage: encryption
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: pk-heuristic-heur-fn-dsa
+    type: regex
+    value: '\b[a-z][a-z0-9_]*_dsa(?:_(?:encrypt|decrypt|sign|verify|keygen|generate|gen|key|keys|pub|priv|public|private|param|params|check|import|export|read|write|parse|load|exp|crt|oaep|pss|pkcs1|derive|compute|secret|shared|new)[a-z0-9_]*)?\s*\('
+    name: DSA
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: pk-heuristic-heur-fn-ecdsa
+    type: regex
+    value: '\b[a-z][a-z0-9_]*_ecdsa(?:_(?:encrypt|decrypt|sign|verify|keygen|generate|gen|key|keys|pub|priv|public|private|param|params|check|import|export|read|write|parse|load|exp|crt|oaep|pss|pkcs1|derive|compute|secret|shared|new)[a-z0-9_]*)?\s*\('
+    name: ECDSA
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: pk-heuristic-heur-fn-ecdh
+    type: regex
+    value: '\b[a-z][a-z0-9_]*_ecdh(?:_(?:encrypt|decrypt|sign|verify|keygen|generate|gen|key|keys|pub|priv|public|private|param|params|check|import|export|read|write|parse|load|exp|crt|oaep|pss|pkcs1|derive|compute|secret|shared|new)[a-z0-9_]*)?\s*\('
+    name: ECDH
+    usage: key_exchange
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: pk-heuristic-heur-const-rsa
+    type: regex
+    value: '(?:\bcase\s+|[!=]=\s*)[A-Z][A-Z0-9_]*_RSA(?:_[A-Z0-9]+)*\b'
+    name: RSA
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: pk-heuristic-heur-const-elgamal
+    type: regex
+    value: '(?:\bcase\s+|[!=]=\s*)[A-Z][A-Z0-9_]*_(?:ELGAMAL|ELG)(?:_[A-Z0-9]+)*\b'
+    name: ElGamal
+    usage: encryption
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: pk-heuristic-heur-const-dsa
+    type: regex
+    value: '(?:\bcase\s+|[!=]=\s*)(?:[A-Z][A-Z0-9_]*_)?(?:PUB|PKEY|KEY|ALGO|ALG|SIGN|CKM)_DSA(?:_[A-Z0-9]+)*\b'
+    name: DSA
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: pk-heuristic-heur-const-ecdsa
+    type: regex
+    value: '(?:\bcase\s+|[!=]=\s*)[A-Z][A-Z0-9_]*_ECDSA(?:_[A-Z0-9]+)*\b'
+    name: ECDSA
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: pk-heuristic-heur-const-eddsa
+    type: regex
+    value: '(?:\bcase\s+|[!=]=\s*)[A-Z][A-Z0-9_]*_(?:ED25519|EDDSA)(?:_[A-Z0-9]+)*\b'
+    name: Ed25519
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+

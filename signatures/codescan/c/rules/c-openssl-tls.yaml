@@ -1,0 +1,126 @@
+signatureId: c-openssl-tls
+version: "0.1.2"
+language: c
+description: "OpenSSL TLS context, group list, DH/ECDH parameter, certificate and key loading"
+tags: [crypto,c,cpp,public-key,tls,openssl]
+prefilter: ["SSL_", "+GROUP-", "+CURVE-", "X25519", "MLKEM", "P-256", "prime256v1"]
+patterns:
+  - signatureId: openssl-tls-tls-context
+    type: regex
+    value: '\bSSL_CTX_new\s*\('
+    name: TLS-KEX-LIBRARY-DEFAULT
+    assetType: protocol
+    usage: key_exchange
+    role: tls-context
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: openssl-tls-tls-groups-call
+    type: regex
+    value: '\bSSL_(?:CTX_)?set1_(?:groups|curves)(?:_list)?\s*\(\s*[^,]+,\s*("[^"]*"|[^)]+)'
+    assetType: protocol
+    usage: key_exchange
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-tls-tls-groups-ids
+    type: regex
+    value: '\bSSL_(?:CTX_)?set1_group_ids\s*\(\s*[^,]+,\s*([^)]+)'
+    assetType: protocol
+    usage: key_exchange
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-tls-tls-groups-literal
+    type: regex
+    value: '("[A-Za-z0-9?*_:-]*(?:X25519|P-256|P-384|P-521|prime256v1|MLKEM)[A-Za-z0-9?*_:-]*")'
+    assetType: protocol
+    usage: key_exchange
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: openssl-tls-tls-dh
+    type: regex
+    value: '\b(?:SSL_(?:CTX_)?set_tmp_dh(?:_callback)?|SSL_CTX_set_dh_auto|SSL_CTX_set0_tmp_dh_pkey)\s*\('
+    name: DH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-tls-tls-ecdh
+    type: regex
+    value: '\b(?:SSL_CTX_set_ecdh_auto|SSL_(?:CTX_)?set_tmp_ecdh(?:_callback)?)\s*\('
+    name: ECDH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-tls-tls-use-certificate
+    type: regex
+    value: '\bSSL_(?:CTX_)?use_certificate(?:_file|_chain_file|_ASN1)?\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-tls-tls-use-private-key
+    type: regex
+    value: '\bSSL_(?:CTX_)?use_PrivateKey(?:_file|_ASN1)?\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-tls-tls-use-rsa-private-key
+    type: regex
+    value: '\bSSL_(?:CTX_)?use_RSAPrivateKey(?:_file|_ASN1)?\s*\('
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-tls-tls-sigalgs
+    type: regex
+    value: '\bSSL_(?:CTX_)?set1_(?:client_)?sigalgs(?:_list)?\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: openssl-tls-gnutls-groups
+    type: regex
+    value: '("[^"]*\+(?:GROUP|CURVE)-[^"]*")'
+    assetType: protocol
+    usage: key_exchange
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
