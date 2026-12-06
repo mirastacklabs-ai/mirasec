@@ -33,6 +33,23 @@ checksum:
   name_template: checksums.txt
   algorithm: sha256
 
+# Keyless Sigstore signature (GitHub OIDC) over the checksum file; verify with docs/verify.md.
+signs:
+  - id: checksums
+    cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args: ["sign-blob", "--yes", "--bundle=${signature}", "${artifact}"]
+    output: true
+
+# SPDX SBOM (syft) per archive, attached to the release.
+sboms:
+  - id: archives
+    artifacts: archive
+    documents: ["${artifact}.sbom.spdx.json"]
+    cmd: syft
+    args: ["${artifact}", "--output", "spdx-json=${document}"]
+
 changelog:
   use: github
   sort: asc

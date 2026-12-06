@@ -336,6 +336,7 @@ Scan only code, hosts and networks that you own or are authorized to test.
 - [Architecture](docs/architecture.md)
 - [Signatures](docs/signatures.md)
 - [Dependency licenses](docs/licenses.md)
+- [Verify a release](docs/verify.md) (signatures, provenance, SBOMs)
 - [Roadmap](docs/roadmap.md)
 - [Contributing](CONTRIBUTING.md), [Security](SECURITY.md), [Code of Conduct](CODE_OF_CONDUCT.md)
 
