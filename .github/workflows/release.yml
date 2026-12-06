@@ -33,7 +33,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.25'
+          go-version: '1.26.11'
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.6
@@ -148,7 +148,7 @@ jobs:
             if npm view "$name@$ver" version >/dev/null 2>&1; then
               echo "skip $name@$ver: already published"
             else
-              npm publish "$1" --access public --tag "$tag"
+              npm publish "$1" --access public --provenance --tag "$tag"
             fi
           }
           for f in npm-dist/mirastacklabs-mirasec-*.tgz; do publish "$f"; done
