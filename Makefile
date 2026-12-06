@@ -32,6 +32,11 @@ lint:
 fmt:
 	$(DOCKER) $(GO_IMAGE) gofmt -w cmd internal pkg tools
 
+.PHONY: fmt-check
+fmt-check: ## fail if any Go file is not gofmt-clean
+	@out=$$($(DOCKER) $(GO_IMAGE) gofmt -l cmd internal pkg); \
+	  if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi; echo "gofmt: clean"
+
 secrets:
 	docker run --rm -v "$(CURDIR)":/src -w /src $(GITLEAKS_IMAGE) git --no-banner /src
 
@@ -55,7 +60,7 @@ GORELEASER_IMAGE ?= goreleaser/goreleaser:v2.20.4
 NODE_IMAGE       ?= node:22
 
 snapshot: ## GoReleaser snapshot build into dist/
-	docker run --rm -v "$(CURDIR)":/src $(CACHES) -w /src --entrypoint goreleaser $(GORELEASER_IMAGE) release --snapshot --clean
+	docker run --rm -v "$(CURDIR)":/src $(CACHES) -w /src --entrypoint goreleaser $(GORELEASER_IMAGE) release --snapshot --clean --skip=sign,publish
 
 npm-test: ## npm packaging tests (build script and launcher shim)
 	docker run --rm -v "$(CURDIR)":/src -w /src $(NODE_IMAGE) node --test "npm/test/*.test.mjs"
