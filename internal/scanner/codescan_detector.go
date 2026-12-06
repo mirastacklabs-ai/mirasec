@@ -528,13 +528,14 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							compName = cp.name
 						}
 						quoted := false
-						if cp.role == "tls-context" {
+						switch cp.role {
+						case "tls-context":
 							compName = tlsKexDefault // the pattern's name and capture are ignored
-						} else if cp.role == "tls-groups" {
+						case "tls-groups":
 							compName = ""
 							if len(idxs) >= 4 && idxs[2] >= 0 {
 								compName = strings.Join(strings.Fields(content[idxs[2]:idxs[3]]), " ")
-								quoted = strings.ContainsAny(content[idxs[2]:idxs[2]+1], "\"'`") || (idxs[2] > 0 && strings.ContainsAny(content[idxs[2]-1:idxs[2]], "\"'`"))
+								quoted = isQuotedAt(content, idxs[2], idxs[3])
 							}
 						}
 						// no capture and no name: the match is only a hint
@@ -916,4 +917,14 @@ func hasAnyLiteral(content string, lits []string) bool {
 		}
 	}
 	return false
+}
+
+// isQuotedAt reports whether content[start:end] is a string literal: it starts
+// with a quote or sits directly after one.
+func isQuotedAt(content string, start, end int) bool {
+	const quotes = "\"'`"
+	if start < end && strings.IndexByte(quotes, content[start]) >= 0 {
+		return true
+	}
+	return start > 0 && strings.IndexByte(quotes, content[start-1]) >= 0
 }
