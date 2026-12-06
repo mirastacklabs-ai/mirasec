@@ -1,27 +1,13 @@
 signatureId: go-quantum-algos
-version: 1.0.0
+version: "0.1.2"
 language: go
-description: Detect Go imports and API usage for RSA/ECDSA and other crypto primitives relevant to quantum readiness
-tags: [crypto,go,quantum]
+description: Go post-quantum APIs (crypto/mlkem, go.step.sm/crypto/mldsa); public-key rules live in go-pk-stdlib, go-pk-ext and go-tls
+tags: [public-key, crypto, go, quantum, post-quantum]
+prefilter: ["mlkem.", "mldsa."]
 patterns:
-  - signatureId: rsa-generatekey
-    type: regex
-    value: 'rsa\.GenerateKey\s*\('
-    name: RSA
-    scope: file
-    evidence:
-      snippetLines: 2
-    confidence: 0.95
-
-  - signatureId: ecdsa-generatekey
-    type: regex
-    value: 'ecdsa\.GenerateKey\s*\('
-    name: ECDSA
-    scope: file
-    evidence:
-      snippetLines: 2
-    confidence: 0.95
-
+  - {signatureId: go-mlkem768, type: regex, value: '\bmlkem\.(?:GenerateKey768|NewDecapsulationKey768|NewEncapsulationKey768)\s*\(', name: MLKEM768, usage: key_exchange, confidence: 0.95, evidence: {snippetLines: 2}}
+  - {signatureId: go-mlkem1024, type: regex, value: '\bmlkem\.(?:GenerateKey1024|NewDecapsulationKey1024|NewEncapsulationKey1024)\s*\(', name: MLKEM1024, usage: key_exchange, confidence: 0.95, evidence: {snippetLines: 2}}
+  - {signatureId: go-mldsa, type: regex, value: '\bmldsa\.(?:Verify|Sign|GenerateKey)\s*\(', name: ML-DSA-65, usage: signature, confidence: 0.85, evidence: {snippetLines: 2}}
 componentMapping:
   type: algorithm
   nameTemplate: "${detectedSymbol}"

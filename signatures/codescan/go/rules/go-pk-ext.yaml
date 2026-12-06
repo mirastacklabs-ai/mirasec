@@ -1,0 +1,37 @@
+signatureId: go-pk-ext
+version: "0.1.2"
+language: go
+description: Go public-key APIs outside the standard library (x/crypto, JOSE and JWT libraries, go.step.sm/crypto wrappers, kms algorithm constants, ML-DSA)
+tags: [public-key, crypto, go, jose, ssh]
+prefilter: ["ssh.", "curve25519.", "box.", "jose.", "jwt.", "keyutil.", "pemutil.", "kmsapi.", "mldsa.", "P-256", "P-384", "P-521"]
+patterns:
+  # --- golang.org/x/crypto ---
+  - {signatureId: go-ssh-private-key, type: regex, value: '\bssh\.(?:NewSignerFromKey|NewSignerFromSigner|ParsePrivateKey|ParseRawPrivateKey)\s*\(', name: PRIVATE-KEY, assetType: key, usage: signature, confidence: 0.85, evidence: {snippetLines: 2}}
+  - {signatureId: go-ssh-public-key, type: regex, value: '\bssh\.(?:NewPublicKey|ParseAuthorizedKey|ParsePublicKey)\s*\(', name: PUBLIC-KEY, assetType: key, usage: signature, confidence: 0.85, evidence: {snippetLines: 2}}
+  - {signatureId: go-ssh-algo-rsa, type: regex, value: '\bssh\.(?:Insecure)?(?:KeyAlgo|SigAlgo|CertAlgo)RSA\w*', name: RSA, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: go-ssh-algo-dsa, type: regex, value: '\bssh\.(?:Insecure)?(?:KeyAlgo|SigAlgo|CertAlgo)DSA\w*', name: DSA, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: go-ssh-algo-ecdsa, type: regex, value: '\bssh\.(?:KeyAlgo|SigAlgo|CertAlgo)(?:SK)?ECDSA\w*', name: ECDSA, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: go-ssh-algo-ed25519, type: regex, value: '\bssh\.(?:KeyAlgo|SigAlgo|CertAlgo)(?:SK)?ED25519\w*', name: Ed25519, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: go-curve25519, type: regex, value: '\bcurve25519\.(?:X25519|ScalarMult|ScalarBaseMult)\s*\(', name: X25519, usage: key_exchange, confidence: 0.95, evidence: {snippetLines: 2}}
+  - {signatureId: go-nacl-box, type: regex, value: '\bbox\.(?:GenerateKey|Seal|SealAnonymous|Open|Precompute)\s*\(', name: X25519, usage: key_exchange, confidence: 0.8, evidence: {snippetLines: 2}}
+  # --- JOSE / JWT ---
+  - {signatureId: go-jose-sig-const, type: regex, value: '\bjose\.(RS256|RS384|RS512|PS256|PS384|PS512|ES256|ES384|ES512|ES256K)\b', usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: go-jose-eddsa, type: regex, value: '\bjose\.EdDSA\b', name: EdDSA, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: go-jose-default-rsa, type: regex, value: '\bjose\.DefaultRSASigAlgorithm\b', name: RS256, usage: signature, confidence: 0.85, evidence: {snippetLines: 2}}
+  - {signatureId: go-jose-rsa-enc, type: regex, value: '\bjose\.(?:RSA1_5|RSA_OAEP(?:_256)?)\b', name: RSA-OAEP, usage: encryption, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: go-jose-ecdh-es, type: regex, value: '\bjose\.ECDH_ES\w*', name: ECDH, usage: key_exchange, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: go-jwt-sig-method, type: regex, value: '\bjwt\.SigningMethod((?:RS|PS|ES)(?:256|384|512))\b', usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: go-jwt-eddsa, type: regex, value: '\bjwt\.SigningMethodEdDSA\b', name: EdDSA, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  # --- go.step.sm/crypto (smallstep) wrappers ---
+  - {signatureId: go-keyutil-gen-ec, type: regex, value: '\b(?:keyutil\.(?:GenerateKey|GenerateSigner|GenerateKeyPair)|jose\.GenerateJWK)\s*\(\s*"EC"', name: EC, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: go-keyutil-gen-rsa, type: regex, value: '\b(?:keyutil\.(?:GenerateKey|GenerateSigner|GenerateKeyPair)|jose\.GenerateJWK)\s*\(\s*"RSA"', name: RSA, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: go-keyutil-gen-okp, type: regex, value: '\b(?:keyutil\.(?:GenerateKey|GenerateSigner|GenerateKeyPair)|jose\.GenerateJWK)\s*\(\s*"OKP"', name: Ed25519, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: go-keyutil-gen-default, type: regex, value: '\b(?:keyutil\.(?:GenerateDefaultKey|GenerateDefaultSigner|GenerateDefaultKeyPair)|jose\.GenerateDefaultKeyPair)\s*\(', name: P-256, usage: signature, confidence: 0.85, evidence: {snippetLines: 2}}
+  - {signatureId: go-pemutil-read, type: regex, value: '\bpemutil\.(?:Read|Parse|ParseKey)\s*\(', name: PRIVATE-KEY, assetType: key, usage: signature, confidence: 0.7, evidence: {snippetLines: 2}}
+  - {signatureId: go-curve-literal, type: regex, value: '\bcase\s+"(P-(?:256|384|521))"\s*:', usage: signature, confidence: 0.8, evidence: {snippetLines: 2}}
+  # --- KMS algorithm constants (go.step.sm/crypto/kms/apiv1) ---
+  - {signatureId: go-kms-sigalg-const, type: regex, value: '\bkmsapi\.(SHA256WithRSA|SHA384WithRSA|SHA512WithRSA|SHA256WithRSAPSS|SHA384WithRSAPSS|SHA512WithRSAPSS|ECDSAWithSHA256|ECDSAWithSHA384|ECDSAWithSHA512)\b', usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+componentMapping:
+  type: algorithm
+  nameTemplate: "${detectedSymbol}"
+  versionSource: none

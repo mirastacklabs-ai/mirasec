@@ -1,0 +1,13 @@
+signatureId: go-tls
+version: "0.1.2"
+language: go
+description: Go crypto/tls context creation and key-exchange group configuration
+tags: [public-key, crypto, go, tls]
+prefilter: ["tls.Config{", "CurvePreferences"]
+patterns:
+  - {signatureId: go-tls-context, type: regex, value: '\btls\.Config\{', role: tls-context, confidence: 0.8, evidence: {snippetLines: 3}}
+  - {signatureId: go-tls-curve-preferences, type: regex, value: '\bCurvePreferences\s*[:=]\s*(\[\]tls\.CurveID\s*\{[^}]*\}|[A-Za-z_][\w.]*)', role: tls-groups, confidence: 0.9, evidence: {snippetLines: 3}}
+componentMapping:
+  type: protocol
+  nameTemplate: "${detectedSymbol}"
+  versionSource: none
