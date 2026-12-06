@@ -32,8 +32,10 @@ var hybridGroupConstant = regexp.MustCompile(`^(?:X25519|X448|SECP256R1|SECP384R
 // delegatedGroups matches an unquoted expression that is only a reference to a
 // library default group list (DEFAULT_KX_GROUPS, ALL_KX_GROUPS), optionally
 // wrapped in Cow::Borrowed(...), & or .to_vec(): the list's own definition is
-// reported as a site, so the reference is not a second one.
-var delegatedGroups = regexp.MustCompile(`^&?\s*(?:Cow::Borrowed\(\s*&?\s*)?(?:\w+::)*(?:DEFAULT|ALL)_KX_GROUPS\s*\)?(?:\.to_vec\(\))?\s*[,}\n;]?$`)
+// reported as a site, so the reference is not a second one. The field rule
+// captures the closing delimiter, which tells a field value from the
+// definition `static DEFAULT_KX_GROUPS: ... = ALL_KX_GROUPS` (still a site).
+var delegatedGroups = regexp.MustCompile(`^&?\s*(?:Cow::Borrowed\(\s*&?\s*)?(?:\w+::)*(?:DEFAULT|ALL)_KX_GROUPS\s*\)?(?:\.to_vec\(\))?\s*[,}\n;]$`)
 
 // notGroupExprs are single-word captures that are placeholders or type names
 // (a struct field declaration, a pattern), not group expressions.
