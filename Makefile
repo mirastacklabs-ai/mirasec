@@ -65,3 +65,13 @@ docker-build: ## build the runtime image as mirasec:dev
 
 version-test: ## bump/verify scripts agree
 	docker run --rm -v "$(CURDIR)":/src -w /src $(NODE_IMAGE) ./scripts/test-versioning.sh
+
+.PHONY: mcp-interop
+
+# Second, independent MCP client: the official Inspector CLI in a node
+# container against the linux build (needs network for npx the first time).
+# The binary lands in dist/interop (git-ignored).
+mcp-interop: ## tools/list + tools/call through the MCP Inspector CLI
+	mkdir -p dist/interop
+	$(DOCKER) -e CGO_ENABLED=0 -e GOOS=linux $(GO_IMAGE) go build -o dist/interop/mirasec ./cmd/mirasec
+	docker run --rm -v "$(CURDIR)":/src -w /src $(NODE_IMAGE) sh scripts/mcp-interop.sh
