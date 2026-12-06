@@ -16,11 +16,11 @@ Plans, not promises.
 - Remove the unused `endpoint_matcher` code.
 - Cap on concurrent SSE streams in `serve` (for example 64, then 503).
 - Configurable scan ignore lists (directories and extensions) for the code scanner.
-- v0.1.1 qa-review finding Q07 (beyond the dropped-matches rename): deferred to v0.2 (details in the review report).
-- v0.1.1 qa-review finding Q08: deferred to v0.2 (details in the review report).
-- v0.1.1 qa-review finding Q12: deferred to v0.2 (details in the review report).
-- v0.1.1 qa-review finding Q13: deferred to v0.2 (details in the review report).
-- v0.1.1 qa-review finding Q14: deferred to v0.2 (details in the review report).
+- Truncation logging: log one aggregate line per scan instead of one warning per capped pattern, and show truncated sites in SARIF.
+- Build the per-file line index lazily, only when a file has a match.
+- Remove the Java `import` rules that never match, and the duplicate `getInstance` patterns shared by two Java rule files.
+- Classify `SHA1PRNG` and other DRBG/PRNG names as random generators, not as SHA hashes.
+- Purge the retired `manifest-gradle-gav` signature once, only when it matches the old embedded version, instead of on every startup.
 - Opt-in flag for private-host and ssh git URLs (`--allow-private-git-hosts`, off by default on a non-loopback `--addr`).
 
 Not planned: a hosted service, a web UI, and authentication for `serve` (v0.1 stays safe by binding to localhost).
