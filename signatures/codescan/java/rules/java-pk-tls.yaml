@@ -134,9 +134,16 @@ patterns:
       snippetLines: 2
     confidence: 0.8
 
+  # Store loads split on the variable name: a name containing "trust" (any case)
+  # is a truststore (X.509, R26) and only truststore-load reports it; any other
+  # ks / keyStore / *KeyStore / *Keystore is a key store (PRIVATE-KEY). RE2 has no
+  # lookahead, so the keystore prefix is the automaton for "word characters not
+  # containing trust" (states: "", t, tr, tru, trus; a t after trus is refused).
+  # internal/signatures/java_store_load_test.go checks both rules exhaustively
+  # over short names: never both on one site, never neither on a store name.
   - signatureId: keystore-load
     type: regex
-    value: '\b(?:ks|keyStore|keystore|\w*(?:Key|key)[Ss]tore)\.load\s*\(\s*(?:[^n\s)]|n[^u])'
+    value: '\b(?:ks|keyStore|keystore|(?:[^\WtT]|[tT](?:[tT]|[rR][tT]|[rR][uU][tT])*(?:[^\WrRtT]|[rR](?:[^\WuUtT]|[uU](?:[^\WsStT]|[sS][^\WtT]))))*(?:[tT](?:[tT]|[rR][tT]|[rR][uU][tT])*(?:[rR](?:[uU][sS]?)?)?)?(?:Key|key)[Ss]tore)\.load\s*\(\s*(?:[^n\s)]|n[^u])'
     name: PRIVATE-KEY
     assetType: key
     usage: signature
@@ -148,7 +155,7 @@ patterns:
 
   - signatureId: truststore-load
     type: regex
-    value: '\b(?:trustStore|truststore|\w*[Tt]rust[Ss]tore)\.load\s*\(\s*(?:[^n\s)]|n[^u])'
+    value: '\b\w*(?i:trust)\w*(?i:store)\.load\s*\(\s*(?:[^n\s)]|n[^u])'
     name: X.509
     assetType: certificate
     usage: signature
