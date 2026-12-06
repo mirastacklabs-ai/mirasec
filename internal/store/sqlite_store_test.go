@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -1179,7 +1180,7 @@ func TestEnsureSchema_ToleratesConcurrentHeartbeatColumn(t *testing.T) {
 
 func createLegacyDB(t *testing.T, path string) {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+path)
+	db, err := sql.Open("sqlite", sqliteFileURI(path, runtime.GOOS))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1196,7 +1197,7 @@ func createLegacyDB(t *testing.T, path string) {
 func TestLegacyDB_RunningRowRequeuedByStartedAt(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
 	createLegacyDB(t, path)
-	raw, err := sql.Open("sqlite", "file:"+path)
+	raw, err := sql.Open("sqlite", sqliteFileURI(path, runtime.GOOS))
 	if err != nil {
 		t.Fatal(err)
 	}

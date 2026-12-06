@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -28,10 +28,14 @@ func NewSQLiteStore(cfg config.SQLiteConfig) (*sqliteStore, error) {
 	if cfg.Path == "" {
 		return nil, fmt.Errorf("sqlite path is required")
 	}
-	if err := os.MkdirAll(filepath.Dir(cfg.Path), 0o750); err != nil {
+	path, err := filepath.Abs(cfg.Path) // the file: URI needs an absolute path
+	if err != nil {
+		return nil, fmt.Errorf("resolve sqlite path: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return nil, fmt.Errorf("create sqlite directory: %w", err)
 	}
-	dsn := buildSQLiteDSN(cfg.Path, cfg.WALMode)
+	dsn := buildSQLiteDSN(path, cfg.WALMode)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
@@ -48,19 +52,50 @@ func NewSQLiteStore(cfg config.SQLiteConfig) (*sqliteStore, error) {
 	return &sqliteStore{db: db}, nil
 }
 
+// buildSQLiteDSN returns a modernc.org/sqlite DSN for the database file.
 func buildSQLiteDSN(path string, walMode bool) string {
-	u := &url.URL{
-		Scheme:   "file",
-		Path:     path,
-		RawQuery: "_pragma=busy_timeout(5000)&_pragma=foreign_keys(off)",
-	}
+	q := "_pragma=busy_timeout(5000)&_pragma=foreign_keys(off)"
 	if walMode {
-		u.RawQuery += "&_pragma=journal_mode(WAL)"
+		q += "&_pragma=journal_mode(WAL)"
 	} else {
-		u.RawQuery += "&_pragma=journal_mode(DELETE)"
+		q += "&_pragma=journal_mode(DELETE)"
 	}
-	return u.String()
+	return sqliteFileURI(path, runtime.GOOS) + "?" + q
 }
+
+// sqliteFileURI renders a filesystem path as a SQLite "file:" URI (the driver
+// opens with SQLITE_OPEN_URI). SQLite accepts an empty authority or
+// "localhost" only, so a Windows drive path must be file:///C:/... and a UNC
+// path file:////server/share/... (empty authority, path //server/share/...).
+// '%', '?' and '#' are escaped because SQLite percent-decodes the path and
+// splits query and fragment on them. goos is a parameter so tests can cover
+// Windows inputs on any host.
+func sqliteFileURI(path, goos string) string {
+	if goos == "windows" {
+		p := strings.ReplaceAll(path, `\`, "/")
+		switch {
+		case strings.HasPrefix(p, "//?/UNC/"):
+			p = "//" + strings.TrimPrefix(p, "//?/UNC/")
+		case strings.HasPrefix(p, "//?/"), strings.HasPrefix(p, "//./"):
+			p = p[4:]
+		}
+		if strings.HasPrefix(p, "//") { // UNC
+			return "file://" + escapeURIPath(p)
+		}
+		if !strings.HasPrefix(p, "/") {
+			p = "/" + p // drive letter or relative
+		}
+		return "file://" + escapeURIPath(p)
+	}
+	if !strings.HasPrefix(path, "/") {
+		return "file:" + escapeURIPath(path)
+	}
+	return "file://" + escapeURIPath(path)
+}
+
+var uriPathEscaper = strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23", " ", "%20")
+
+func escapeURIPath(p string) string { return uriPathEscaper.Replace(p) }
 
 func (s *sqliteStore) EnsureSchema(ctx context.Context) error {
 	stmts := []string{

@@ -4,11 +4,15 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"testing"
 	"time"
 )
 
 func TestRunCmdAndParse_ParsesHost(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("needs a POSIX sh (not on Windows runners)")
+	}
 	// write a small nmap-like XML fixture
 	content := `<?xml version="1.0"?>
 <nmaprun>
