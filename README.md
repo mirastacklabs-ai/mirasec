@@ -275,40 +275,57 @@ Press Ctrl+C (SIGINT) to cancel running scans in `mirasec scan` and to shut `ser
 
 ## Example output
 
-Real output from `mirasec scan source testdata/fixtures/cryptoapp` (the small fixture in this repository; its Go and Java files use RSA and AES). The summary goes to stderr, the CBOM JSON to stdout, and the exit status is 1 because quantum-vulnerable findings were found:
+Real output from `mirasec scan source testdata/fixtures/cryptoapp` (the small fixture in this repository; its Go, Java and Python files use RSA, EC and AES). The summary goes to stderr, the CBOM JSON to stdout, and the exit status is 1 because quantum-vulnerable findings were found:
 
 ```
-scan 01a24974-0568-7352-b316-d24ba10f12ae completed: 3 vulnerable finding(s) (P0=3)
+scan 01a24a2c-cc67-7854-8708-352a47dea41e completed: 10 vulnerable finding(s) (P0=10)
+  [P0] RSA at Crypto.java:7: public_key_shor
+  [P0] EC at Crypto.java:11: public_key_shor
   [P0] RSA at KeyGen.java:5: public_key_shor
   [P0] RSA/ECB/PKCS1PADDING at Wrap.java:5: public_key_shor
-  [P0] RSA-GENERATEKEY at main.go:15: public_key_shor
+  [P0] RSA at crypto_util.py:4: public_key_shor
+  [P0] EC at crypto_util.py:4: public_key_shor
+  [P0] RSA at crypto_util.py:8: public_key_shor
+  [P0] EC at crypto_util.py:9: public_key_shor
+  [P0] RSA at main.go:15: public_key_shor
+  [P0] ECDSA at main.go:25: public_key_shor
 exit status 1
 ```
 
-An excerpt of the CBOM JSON on stdout (11 KB in total; the IDs differ on every run, and the order of findings and components can vary between runs):
+An excerpt of the CBOM JSON on stdout (25 KB in total; the scan ID and the bom-refs differ on every run). Each algorithm is one component and lists every site in `evidence.occurrences`:
 
 ```json
 {
   "components": [
     {
-      "bom-ref": "a9de4efe-627b-558e-a3aa-c05a39b9e279",
-      "name": "example.com/cryptoapp",
-      "properties": [{ "name": "mirasec:language", "value": "go" }],
-      "purl": "pkg:golang/example.com/cryptoapp",
-      "type": "library"
-    },
-    {
-      "bom-ref": "61db1c3e-3652-5352-be4e-598668ef3039",
+      "bom-ref": "7ddc7e59-1585-53cc-8764-ccb11b1dc8b9",
       "cryptoProperties": {
         "algorithmProperties": {
-          "cryptoFunctions": ["encrypt", "decrypt"],
-          "primitive": "ae"
+          "cryptoFunctions": ["keygen", "encrypt", "decrypt", "sign", "verify"],
+          "primitive": "pke"
         },
-        "assetType": "algorithm"
+        "assetType": "algorithm",
+        "oid": "1.2.840.113549.1.1.1"
       },
-      "description": "codescan",
-      "name": "AES/GCM/NoPadding",
-      "properties": [{ "name": "mirasec:language", "value": "java" }],
+      "evidence": {
+        "occurrences": [
+          {
+            "additionalContext": "KeyPairGenerator rsa = KeyPairGenerator.getInstance(\"RSA\");",
+            "line": 7,
+            "location": "Crypto.java",
+            "offset": 32
+          },
+          {
+            "additionalContext": "key, _ := rsa.GenerateKey(rand.Reader, 2048)",
+            "line": 15,
+            "location": "main.go",
+            "offset": 12
+          },
+          ...
+        ]
+      },
+      "name": "RSA",
+      "properties": [{ "name": "mirasec:language", "value": "go,java,python" }],
       "type": "cryptographic-asset"
     },
     ...

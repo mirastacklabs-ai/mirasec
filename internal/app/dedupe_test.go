@@ -2,14 +2,17 @@ package app
 
 import (
 	"context"
+	"sort"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 )
 
-// Several signatures matching one line must not multiply findings; every site is
-// reported once (the exact site set is pinned in Task 8).
+// Every crypto site of the cryptoapp fixture is one finding, reported once:
+// several signatures matching one line must not multiply findings, and no site
+// may be lost to another match in the same file.
 func TestApp_ScanSource_OneFindingPerAlgorithmSite(t *testing.T) {
 	a := newTestApp(t, t.TempDir())
 	ctx := context.Background()
@@ -25,9 +28,15 @@ func TestApp_ScanSource_OneFindingPerAlgorithmSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Vulnerable < 7 {
-		t.Fatalf("Vulnerable = %d, want every site (>= 7): %+v", s.Vulnerable, s.Top)
+	want := []string{
+		"RSA@Crypto.java:7", "EC@Crypto.java:11", "RSA@KeyGen.java:5", "RSA/ECB/PKCS1PADDING@Wrap.java:5",
+		"RSA@crypto_util.py:4", "EC@crypto_util.py:4", "RSA@crypto_util.py:8", "EC@crypto_util.py:9",
+		"RSA@main.go:15", "ECDSA@main.go:25",
 	}
+	if s.Vulnerable != len(want) {
+		t.Fatalf("Vulnerable = %d, want %d: %+v", s.Vulnerable, len(want), s.Top)
+	}
+	var got []string
 	seen := map[string]bool{}
 	for _, f := range s.Top {
 		k := f.Asset + "@" + f.Location
@@ -35,5 +44,11 @@ func TestApp_ScanSource_OneFindingPerAlgorithmSite(t *testing.T) {
 			t.Fatalf("duplicate finding %s", k)
 		}
 		seen[k] = true
+		got = append(got, k)
+	}
+	sort.Strings(got)
+	sort.Strings(want)
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("sites differ.\n got: %v\nwant: %v", got, want)
 	}
 }
