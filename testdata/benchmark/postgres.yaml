@@ -128,4 +128,5 @@ rejected:
   - {path: src/backend/utils/misc/guc.c, line: 195, why: "GUC option name string, not a group list"}
   - {path: src/backend/libpq/be-secure-openssl.c, line: 406, why: "SSL_CTX_new in a file with a groups site"}
   - {path: src/backend/libpq/be-secure-openssl.c, line: 666, why: "SSL_CTX_new in a file with a groups site"}
+  - {path: src/interfaces/libpq/fe-secure-openssl.c, line: 1080, why: "comment that names SSL_use_certificate_chain_file"}
 falsePositives: []

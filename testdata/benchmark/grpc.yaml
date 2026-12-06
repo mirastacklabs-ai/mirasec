@@ -20,9 +20,8 @@ method:
 decisions:
   - {id: d-free, match: '\b(RSA|DH|EC_KEY|DSA|EVP_PKEY|ECDSA_SIG)_free\b', verdict: not-a-site, why: "lifecycle call"}
   - {id: d-ctx-in-groups-file, match: 'SSL_CTX_new in ssl_transport_security.cc', verdict: not-a-site, why: "file has groups sites, context creation is not a site"}
-  - {id: d-wrapper-enums, match: 'enumerator definitions and GRPC_TLS_GROUP_\w+ case labels', verdict: not-a-site, why: "enum definitions are code points; group enumerators are represented by their group-name literals (known gap, reported). SSL_SIGN_* and GRPC_TLS_SIGNATURE_ALGORITHM_* case labels naming RSA/ECDSA ARE sites (added after designing the heuristic, see commit)"}
-  - {id: d-sigalg-strings, match: '"(rsa_|ecdsa_)\w+"', verdict: not-a-site, why: "IANA signature scheme names are not group literals; operator list reaches the engine only through the set1_sigalgs call"}
-  - {id: d-accessors, match: 'X509_get_pubkey|EVP_PKEY_(cmp|eq|fromdata\w*)|ECDSA_SIG_get0|i2d_X509_NAME|X509_verify_cert\b|PEM_read_bio_X509_CRL', verdict: not-a-site, why: "accessors, comparisons, name encoding, chain validation and CRL parsing are not listed public-key APIs"}
+  - {id: d-one-site-per-mapping, match: 'case labels and returned literals of enum-to-name mappings', verdict: site, why: "One site per algorithm mapping, anchored where the algorithm is named to the library. GRPC_TLS_GROUP_* case labels map to group-name literals (which reach SSL_CTX_set1_groups_list): the mapping is counted once, at the returned literal (B.3 TLS rule), not at the case label. SSL_SIGN_* and GRPC_TLS_SIGNATURE_ALGORITHM_* case labels map to signature schemes whose returned IANA strings are config vocabulary (R23), so the mapping is counted once, at the case label. The inverse table rows pairing IANA strings with SSL_SIGN_* ids (ssl_transport_security_utils.cc:683-695) are the same mapping read backwards and are not separate sites. Enumerator definitions in headers are code points and are not sites."}
+  - {id: d-accessors, match: 'X509_get_pubkey|EVP_PKEY_(cmp|eq|fromdata\w*)|ECDSA_SIG_get0|i2d_X509_NAME|X509_verify_cert\b', verdict: not-a-site, why: "accessors, comparisons, name encoding, chain validation and CRL parsing are not listed public-key APIs"}
   - {id: d-log-strings, match: 'LOG\(.*\) << ".*(EVP_|SSL_CTX_)\w+', verdict: not-a-site, why: "names inside log or error strings"}
 sites:
   - {path: src/core/credentials/call/gdch_service_account/gdch_service_account_credentials.cc, line: 139, asset: "ECDSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "d2i_ECDSA_SIG decodes an ECDSA signature"}
@@ -35,13 +34,11 @@ sites:
   - {path: src/core/credentials/call/jwt/json_token.cc, line: 270, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "EVP_DigestSignInit alternate branch"}
   - {path: src/core/credentials/call/jwt/jwt_verifier.cc, line: 469, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "PEM_read_bio_X509"}
   - {path: src/core/credentials/call/jwt/jwt_verifier.cc, line: 499, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "definition of the RSA_set0_key compatibility shim"}
-  - {path: src/core/credentials/call/jwt/jwt_verifier.cc, line: 540, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "JWK kty compared with literal RSA"}
   - {path: src/core/credentials/call/jwt/jwt_verifier.cc, line: 545, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "RSA_new"}
   - {path: src/core/credentials/call/jwt/jwt_verifier.cc, line: 571, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "RSA_set0_key"}
   - {path: src/core/credentials/call/jwt/jwt_verifier.cc, line: 583, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "EVP_PKEY_set1_RSA"}
   - {path: src/core/credentials/call/jwt/jwt_verifier.cc, line: 598, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "EVP_PKEY_CTX_new_from_name RSA"}
   - {path: src/core/credentials/call/jwt/jwt_verifier.cc, line: 686, asset: "PUBLIC-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "EVP_DigestVerifyInit"}
-  - {path: src/core/credentials/transport/tls/spiffe_utils.cc, line: 38, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "kty constant naming RSA"}
   - {path: src/core/credentials/transport/tls/grpc_tls_certificate_match.cc, line: 47, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "PEM_read_bio_X509"}
   - {path: src/core/credentials/transport/tls/grpc_tls_certificate_match.cc, line: 67, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "PEM_read_bio_PrivateKey"}
   - {path: src/core/credentials/transport/tls/grpc_tls_certificate_selector.cc, line: 106, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "PEM_read_bio_PrivateKey"}
@@ -92,6 +89,7 @@ sites:
   - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 638, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label GRPC_TLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA256"}
   - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 640, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label GRPC_TLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA384"}
   - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 642, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label GRPC_TLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA512"}
+  - {path: src/core/credentials/transport/tls/grpc_tls_crl_provider.cc, line: 100, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "PEM_read_bio_X509_CRL: a CRL carries a signature like a CSR (R24)"}
 rejected:
   - {path: src/core/tsi/ssl_transport_security.cc, line: 115, why: "comment"}
   - {path: src/core/tsi/ssl_transport_security.cc, line: 565, why: "comment"}
@@ -104,7 +102,10 @@ rejected:
   - {path: src/core/credentials/call/jwt/jwt_verifier.cc, line: 575, why: "comment"}
   - {path: src/core/credentials/call/jwt/jwt_verifier.cc, line: 687, why: "log string"}
   - {path: src/core/credentials/call/gdch_service_account/gdch_service_account_credentials.cc, line: 111, why: "ECDSA_SIG_get0 accessor shim"}
-  - {path: src/core/credentials/transport/tls/grpc_tls_crl_provider.cc, line: 100, why: "CRL parsing is not a listed API"}
   - {path: src/core/credentials/transport/tls/grpc_tls_crl_provider.cc, line: 64, why: "i2d_X509_NAME name encoding"}
   - {path: src/core/config/config_vars.cc, line: 157, why: "cipher suite list string, not a group list"}
+  - {path: src/core/credentials/call/jwt/jwt_verifier.cc, line: 540, why: "R23: JWK kty compared with a literal on a loaded key is vocabulary, not a site (the keygen/load calls are)"}
+  - {path: src/core/credentials/transport/tls/spiffe_utils.cc, line: 38, why: "R23: kty constant is option vocabulary, not a site"}
+  - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 606, why: "text inside an error message string that names SSL_CTX_set1_groups_list, not a call"}
+  - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 614, why: "text inside an error message string that names SSL_CTX_set1_groups_list, not a call"}
 falsePositives: []
