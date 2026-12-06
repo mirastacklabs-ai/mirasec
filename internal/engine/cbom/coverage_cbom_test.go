@@ -271,7 +271,7 @@ func TestCBOM_FindingPersistFailureMakesCoverageIncomplete(t *testing.T) {
 		Overall string
 		Reasons []string
 	}
-	if err := json.Unmarshal(b, &cov); err != nil || cov.Overall != "incomplete" || len(cov.Reasons) != 1 || cov.Reasons[0] != "1 findings failed to persist" {
+	if err := json.Unmarshal(b, &cov); err != nil || cov.Overall != "incomplete" || len(cov.Reasons) != 1 || cov.Reasons[0] != "1 write failed to persist" {
 		t.Fatalf("coverage = %s", b)
 	}
 }

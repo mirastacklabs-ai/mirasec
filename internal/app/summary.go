@@ -76,8 +76,9 @@ func (a *App) Summary(ctx context.Context, scanID uuid.UUID) (*ScanSummary, erro
 	s.Error, _ = job.Metadata["error"].(string)
 	s.DroppedMatches = droppedMatches(job.Metadata)
 	s.Coverage = coverageOf(job.Metadata)
-	// a source scan without recorded coverage is never complete; endpoint scans carry none
-	if s.Coverage == nil && s.ScanType == scan.ScanTypeSourceCode {
+	// only endpoint and network-discovery scans legitimately carry no coverage;
+	// anything else (an empty scan type runs as a source scan) is never complete
+	if s.Coverage == nil && s.ScanType != scan.ScanTypeEndpoint && s.ScanType != "networkdiscovery" {
 		nr := scanner.NotRecorded()
 		s.Coverage = &nr
 	}

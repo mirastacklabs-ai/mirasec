@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"math"
 	"path"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/gofrs/uuid/v5"
@@ -101,6 +99,10 @@ func seedSignatures(ctx context.Context, st SignatureStore, fsys fs.FS, baseDir 
 			return created, updated, fmt.Errorf("failed to read %s: %w", f, rerr)
 		}
 		var doc map[string]any
+		var rawVer struct {
+			Version yaml.Node `yaml:"version"`
+		}
+		_ = yaml.Unmarshal(b, &rawVer) // best effort: the real parse below reports errors
 		if err := yaml.Unmarshal(b, &doc); err != nil {
 			// Don't fail startup on a single malformed signature file. Log and skip.
 			logging.Logger.Errorw("invalid yaml; skipping file", "file", f, "error", err)
@@ -214,7 +216,7 @@ func seedSignatures(ctx context.Context, st SignatureStore, fsys fs.FS, baseDir 
 		sig := store.Signature{
 			ID:           idVal,
 			Language:     langVal,
-			Version:      versionString(doc["version"]),
+			Version:      versionString(rawVer.Version, doc["version"]),
 			Description:  toString(doc["description"]),
 			Tags:         toStringSlice(doc["tags"]),
 			Priority:     toFloat(doc["priority"]),
@@ -303,15 +305,13 @@ func seedSignatures(ctx context.Context, st SignatureStore, fsys fs.FS, baseDir 
 	return created, updated, nil
 }
 
-// versionString renders a YAML version: floats keep their ".0" (1.0 -> "1.0").
-func versionString(v any) string {
-	if f, ok := v.(float64); ok {
-		if f == math.Trunc(f) {
-			return strconv.FormatFloat(f, 'f', 1, 64)
-		}
-		return strconv.FormatFloat(f, 'f', -1, 64)
+// versionString is the version as written in the file ("1.10" stays "1.10");
+// the parsed value is the fallback.
+func versionString(raw yaml.Node, parsed any) string {
+	if raw.Kind == yaml.ScalarNode && strings.TrimSpace(raw.Value) != "" {
+		return strings.TrimSpace(raw.Value)
 	}
-	return strings.TrimSpace(toString(v))
+	return strings.TrimSpace(toString(parsed))
 }
 
 func toString(v any) string {

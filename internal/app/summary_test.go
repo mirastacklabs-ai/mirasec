@@ -105,7 +105,7 @@ func TestSummary_ResultValues(t *testing.T) {
 		vuln bool
 		want string
 	}{
-		"endpoint without coverage": {nil, false, "no-vulnerable-findings"},
+		"endpoint without coverage": {map[string]any{"scanType": "endpoint"}, false, "no-vulnerable-findings"},
 		"complete":                  {complete, false, "no-vulnerable-findings"},
 		"incomplete":                {incomplete, false, "incomplete"},
 		"vulnerable beats coverage": {incomplete, true, "vulnerable"},
@@ -125,7 +125,7 @@ func TestSummary_ResultValues(t *testing.T) {
 		if s.Result != tc.want {
 			t.Errorf("%s: result = %q, want %q", name, s.Result, tc.want)
 		}
-		if tc.md != nil && (s.Coverage == nil || s.Coverage.Overall != tc.md["coverage"].(map[string]any)["overall"]) {
+		if tc.md["coverage"] != nil && (s.Coverage == nil || s.Coverage.Overall != tc.md["coverage"].(map[string]any)["overall"]) {
 			t.Errorf("%s: coverage = %+v", name, s.Coverage)
 		}
 		if tc.vuln {
@@ -164,6 +164,9 @@ func TestSummary_SourceScanWithoutCoverageIsIncomplete(t *testing.T) {
 		"source, empty":         {map[string]any{"scanType": "sourcecode", "coverage": map[string]any{}}, "incomplete"},
 		"source, bogus overall": {map[string]any{"scanType": "sourcecode", "coverage": map[string]any{"overall": "bogus"}}, "incomplete"},
 		"endpoint, none":        {map[string]any{"scanType": "endpoint"}, "no-vulnerable-findings"},
+		"no scanType, none":     {map[string]any{}, "incomplete"},
+		"unknown type, none":    {map[string]any{"scanType": "legacy"}, "incomplete"},
+		"network discovery":     {map[string]any{"scanType": "networkdiscovery"}, "no-vulnerable-findings"},
 	} {
 		id := summaryScan(t, a, tc.md)
 		s, err := a.Summary(ctx, id)

@@ -2,6 +2,7 @@ package scanner
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -158,4 +159,35 @@ func TestCoverageIncompleteIsNotComplete(t *testing.T) {
 	if nr := NotRecorded(); nr.Reasons[0] != "coverage not recorded" {
 		t.Errorf("reason = %v", nr.Reasons)
 	}
+}
+
+func TestDetectPagesAllSignatures(t *testing.T) {
+	for _, n := range []int{signaturePage, signaturePage + 1} {
+		var sigs []store.Signature
+		for i := 0; i < n; i++ {
+			sigs = append(sigs, store.Signature{ID: fmt.Sprintf("s%04d", i), Version: "0.1.2", Language: "go", Tags: []string{"public-key"}})
+		}
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, "m.go"), []byte("package main\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		d := NewCodescanDetector(&pagedStore{fakeStoreForDetector{sigs: sigs}})
+		if _, err := d.Detect(context.Background(), root); err != nil {
+			t.Fatal(err)
+		}
+		got := d.Coverage.Languages[0].RulePacks
+		if len(got) != n || got[0] != "s0000@0.1.2" {
+			t.Fatalf("n=%d: %d packs, first %v", n, len(got), got[:1])
+		}
+	}
+}
+
+// pagedStore honours limit and offset like a real store.
+type pagedStore struct{ fakeStoreForDetector }
+
+func (p *pagedStore) ListSignatures(_ context.Context, _ string, limit, offset int) ([]store.Signature, error) {
+	if offset >= len(p.sigs) {
+		return nil, nil
+	}
+	return p.sigs[offset:min(offset+limit, len(p.sigs))], nil
 }

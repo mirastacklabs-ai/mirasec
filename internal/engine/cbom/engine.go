@@ -309,7 +309,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		// lost records could hide findings: never report such a scan as clean
 		if persistFailures > 0 {
 			coverage.Overall = scanner.CoverageIncomplete
-			coverage.Reasons = append(append([]string(nil), coverage.Reasons...), fmt.Sprintf("%d findings failed to persist", persistFailures))
+			coverage.Reasons = append(append([]string(nil), coverage.Reasons...), persistFailureReason(persistFailures))
 		}
 		// convert assets to generic maps for inclusion in BOM metadata
 		for _, a := range assets {
@@ -879,3 +879,12 @@ func extractKeyExchangeFromCipher(cipher string) string {
 }
 
 // computeQuantumReadiness was removed; logic consolidated into ProcessScan and related helpers.
+
+// persistFailureReason words the coverage reason for n lost writes (detections,
+// assets and findings).
+func persistFailureReason(n int) string {
+	if n == 1 {
+		return "1 write failed to persist"
+	}
+	return fmt.Sprintf("%d writes failed to persist", n)
+}
