@@ -22,6 +22,6 @@ func main() {
 	gcm, _ := cipher.NewGCM(block)
 	fmt.Println(gcm.NonceSize())
 
-	ec, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader) // mirasec:expect ECDSA
+	ec, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader) // mirasec:expect ECDSA,EC
 	fmt.Println(ec.Curve.Params().Name)
 }

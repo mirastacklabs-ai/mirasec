@@ -7,7 +7,7 @@ prefilter: ["mlkem.", "mldsa."]
 patterns:
   - {signatureId: go-mlkem768, type: regex, value: '\bmlkem\.(?:GenerateKey768|NewDecapsulationKey768|NewEncapsulationKey768)\s*\(', name: MLKEM768, usage: key_exchange, confidence: 0.95, evidence: {snippetLines: 2}}
   - {signatureId: go-mlkem1024, type: regex, value: '\bmlkem\.(?:GenerateKey1024|NewDecapsulationKey1024|NewEncapsulationKey1024)\s*\(', name: MLKEM1024, usage: key_exchange, confidence: 0.95, evidence: {snippetLines: 2}}
-  - {signatureId: go-mldsa, type: regex, value: '\bmldsa\.(?:Verify|Sign|GenerateKey)\s*\(', name: ML-DSA-65, usage: signature, confidence: 0.85, evidence: {snippetLines: 2}}
+  - {signatureId: go-mldsa, type: regex, value: '\bmldsa\.(?:Verify|Sign|GenerateKey)\s*\(', name: ML-DSA, usage: signature, confidence: 0.85, evidence: {snippetLines: 2}}
 componentMapping:
   type: algorithm
   nameTemplate: "${detectedSymbol}"
