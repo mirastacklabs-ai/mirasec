@@ -1,66 +1,57 @@
 # mirasec
 
-Find the cryptography in your code and TLS endpoints that a quantum computer breaks, and get a CycloneDX 1.6 CBOM, from inside your AI tool or your CI.
+Find the cryptography in your code and TLS endpoints that a quantum computer breaks, and get a CycloneDX 1.6 CBOM, from inside any MCP-capable AI tool or your CI.
+
+## Why mirasec
+
+mirasec is an open-source scanner that inventories cryptography and reports which parts a quantum computer would break.
 
 ## What it finds
 
 - **Source code.** Crypto use in a local folder or a git URL (RSA, ECDSA, ECDH, AES, SHA-1 and similar), found with regex and manifest rules for C, C++, Go, Java, Python and Rust.
 - **TLS endpoints.** Protocol version, cipher suites, certificate summary and CVE checks for a `host:port`.
 - **CBOM.** Every scan produces a CycloneDX 1.6 Cryptographic Bill of Materials (CBOM).
-- **Quantum priorities.** Each finding is classified against a quantum policy (NIST FIPS 203, 204 and 205), with a priority (P0 and below), a reason, a recommended target algorithm (for example ML-KEM-768 or ML-DSA-65) and a transition mode (hybrid by default).
+- **Quantum priorities.** Each finding is classified against a quantum policy (NIST FIPS 203, 204 and 205), with a priority (P0 to P3), a reason, a recommended target algorithm (for example ML-KEM-768 or ML-DSA-65) and a transition mode (hybrid by default).
 
 Network scanning (CIDR ranges, port discovery) is coming in v0.2. It is not part of v0.1.0.
 
 mirasec v0.1.0 runs on Linux, macOS and Windows (amd64 and arm64). It needs no config file, database or server.
 
-## Quickstart: Claude Code plugin
+## Quick start
+
+mirasec is a stdio MCP server, so it works with any MCP client. `mirasec setup` registers it in your harness and installs the Agent Skills (needs Node.js for `npx`):
+
+```bash
+npx -y mirasec setup <harness>     # one harness, for example: cursor, codex, gemini, vscode
+npx -y mirasec setup all           # every supported harness whose config directory already exists
+npx -y mirasec setup list          # supported harnesses and what is configured
+```
+
+Add `--dry-run` to see a diff first. It backs up each file it edits and touches only the `mirasec` entry. For the full behaviour and the flags (`--scope`, `--force`, `--no-skills`, `--launcher`), see [docs/setup.md](docs/setup.md). Then ask your agent "is this repo quantum-safe?".
+
+For harnesses that setup configures manually (its config is JSONC or YAML, or its path is not confirmed), it prints the snippet and path instead of writing. Every harness below runs the same server command: `npx -y mirasec mcp`.
+
+**Windows.** `npx` is a `.cmd` shim that many harnesses cannot spawn directly. Use `cmd` as the command and `["/c", "npx", "-y", "mirasec", "mcp"]` as the arguments (`mirasec setup` does this for you).
+
+### Claude Code
+
+Plugin (MCP server plus the `quantum-scan` and `quantum-remediate` skills):
 
 ```
 /plugin marketplace add mirastacklabs-ai/mirasec
 /plugin install mirasec@mirasec
 ```
 
-Then ask "is this repo quantum-safe?" The plugin starts the MCP server through `npx` (needs Node.js) and adds two skills: `quantum-scan` and `quantum-remediate`.
-
-## Other AI tools
-
-Every tool runs the same command: `npx -y mirasec mcp`. It starts a stdio MCP server and needs Node.js.
-
-### Claude Code (without the plugin)
+Or only the MCP server:
 
 ```bash
-claude mcp add --transport stdio mirasec -- npx -y mirasec mcp
+claude mcp add --transport stdio --scope user mirasec -- npx -y mirasec mcp
 ```
 
-### Cursor
-
-Add to `~/.cursor/mcp.json`:
+Project scope: put this in `.mcp.json` (`mirasec setup claude-code --scope project` writes it):
 
 ```json
-{
-  "mcpServers": {
-    "mirasec": {
-      "command": "npx",
-      "args": ["-y", "mirasec", "mcp"]
-    }
-  }
-}
-```
-
-### VS Code
-
-Add to `.vscode/mcp.json` (the root key is `servers`):
-
-```json
-{
-  "servers": {
-    "mirasec": {
-      "type": "stdio",
-      "command": "npx",
-      "args": ["-y", "mirasec", "mcp"]
-    }
-  }
-}
+{ "mcpServers": { "mirasec": { "type": "stdio", "command": "npx", "args": ["-y", "mirasec", "mcp"] } } }
 ```
 
 ### Codex
@@ -69,43 +60,136 @@ Add to `.vscode/mcp.json` (the root key is `servers`):
 codex mcp add mirasec -- npx -y mirasec mcp
 ```
 
-Or add this to `~/.codex/config.toml`:
+Or add this to `~/.codex/config.toml` (or `.codex/config.toml` in a trusted project). Raise the timeouts: the defaults (10 s startup, 60 s per tool call) are short for an `npx` cold start.
 
 ```toml
 [mcp_servers.mirasec]
 command = "npx"
 args = ["-y", "mirasec", "mcp"]
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+```
+
+### OpenCode
+
+`opencode.json` (project) or `~/.config/opencode/opencode.json`. The shape depends on your OpenCode version; this is the newer one (`mcp.servers.<name>`). Older versions put the entry directly under `mcp.<name>`, so check your version's docs.
+
+```json
+{ "mcp": { "servers": { "mirasec": { "type": "local", "command": ["npx", "-y", "mirasec", "mcp"], "protocol": "legacy" } } } }
+```
+
+### VS Code (GitHub Copilot)
+
+[Install in VS Code](vscode:mcp/install?%7B%22name%22%3A%22mirasec%22%2C%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22mirasec%22%2C%22mcp%22%5D%7D)
+
+Native format: `~/.copilot/mcp-config.json` (or `$COPILOT_HOME`), or `.mcp.json` in the workspace root:
+
+```json
+{ "mcpServers": { "mirasec": { "type": "stdio", "command": "npx", "args": ["-y", "mirasec", "mcp"] } } }
+```
+
+The editor's own `.vscode/mcp.json` uses `servers` as the root key instead:
+
+```json
+{ "servers": { "mirasec": { "type": "stdio", "command": "npx", "args": ["-y", "mirasec", "mcp"] } } }
+```
+
+### Cursor
+
+[Add to Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=mirasec&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIm1pcmFzZWMiLCJtY3AiXX0%3D)
+
+If the link does nothing in your Cursor version, add this to `~/.cursor/mcp.json` or `.cursor/mcp.json`:
+
+```json
+{ "mcpServers": { "mirasec": { "command": "npx", "args": ["-y", "mirasec", "mcp"] } } }
 ```
 
 ### Gemini CLI
 
-Add to `~/.gemini/settings.json`:
+`~/.gemini/settings.json` or `.gemini/settings.json`. The `timeout` is in milliseconds.
 
 ```json
-{
-  "mcpServers": {
-    "mirasec": {
-      "command": "npx",
-      "args": ["-y", "mirasec", "mcp"]
-    }
-  }
-}
+{ "mcpServers": { "mirasec": { "command": "npx", "args": ["-y", "mirasec", "mcp"], "timeout": 600000 } } }
 ```
 
 ### Windsurf
 
-Add to `~/.codeium/windsurf/mcp_config.json`:
+Windsurf's config location is split. Use `~/.codeium/windsurf/mcp_config.json`, or `~/.config/devin/mcp_config.json` / `.devin/mcp_config.json` if your install is managed by Devin:
 
 ```json
-{
-  "mcpServers": {
-    "mirasec": {
-      "command": "npx",
-      "args": ["-y", "mirasec", "mcp"]
-    }
-  }
-}
+{ "mcpServers": { "mirasec": { "command": "npx", "args": ["-y", "mirasec", "mcp"] } } }
 ```
+
+### Claude Desktop
+
+Settings, Developer, Edit Config. On macOS the file is `~/Library/Application Support/Claude/claude_desktop_config.json`; on Windows and Linux use the path that Edit Config opens.
+
+```json
+{ "mcpServers": { "mirasec": { "command": "npx", "args": ["-y", "mirasec", "mcp"] } } }
+```
+
+A GUI app may not have Node.js on its PATH. If `npx` is not found, install the `mirasec` binary and use `mirasec setup claude-desktop --launcher binary`.
+
+### Zed
+
+User `settings.json` (`~/.config/zed/settings.json`). Zed uses `context_servers`, not `mcpServers`:
+
+```json
+{ "context_servers": { "mirasec": { "command": "npx", "args": ["-y", "mirasec", "mcp"], "env": {} } } }
+```
+
+### Cline
+
+Open the MCP Servers panel and choose Configure to edit `cline_mcp_settings.json` (the file's location depends on how you run Cline; the CLI keeps it at `~/.cline/data/settings/cline_mcp_settings.json`):
+
+```json
+{ "mcpServers": { "mirasec": { "command": "npx", "args": ["-y", "mirasec", "mcp"] } } }
+```
+
+### Goose
+
+[Add to Goose](goose://extension?cmd=npx&arg=-y&arg=mirasec&arg=mcp&id=mirasec&name=mirasec&description=Quantum-safe%20crypto%20scanner)
+
+Or add this to `~/.config/goose/config.yaml` (`timeout` is in seconds):
+
+```yaml
+extensions:
+  mirasec: { type: stdio, name: mirasec, enabled: true, cmd: npx, args: ["-y", "mirasec", "mcp"], timeout: 300 }
+```
+
+### Amp
+
+`~/.config/amp/settings.json` (a workspace `.amp/settings.json` needs your approval):
+
+```json
+{ "amp.mcpServers": { "mirasec": { "command": "npx", "args": ["-y", "mirasec", "mcp"] } } }
+```
+
+### Kiro
+
+`~/.kiro/settings/mcp.json` or `.kiro/settings/mcp.json`:
+
+```json
+{ "mcpServers": { "mirasec": { "command": "npx", "args": ["-y", "mirasec", "mcp"] } } }
+```
+
+### JetBrains Junie
+
+`~/.junie/mcp/mcp.json` or `.junie/mcp/mcp.json`:
+
+```json
+{ "mcpServers": { "mirasec": { "command": "npx", "args": ["-y", "mirasec", "mcp"] } } }
+```
+
+### Roo Code
+
+`.roo/mcp.json` in the project (the global `mcp_settings.json` lives in the extension's storage):
+
+```json
+{ "mcpServers": { "mirasec": { "command": "npx", "args": ["-y", "mirasec", "mcp"] } } }
+```
+
+Other MCP clients: register a stdio server with the command `npx` and the arguments `-y mirasec mcp`. JetBrains AI Assistant takes the same `mcpServers` JSON in Settings, Tools, AI Assistant, MCP.
 
 ### Docker
 
@@ -115,7 +199,7 @@ Mount the project at `/workspace` so the server can read it:
 docker run -i --rm -v "$PWD":/workspace ghcr.io/mirastacklabs-ai/mirasec
 ```
 
-The image runs `mirasec mcp` by default. As an MCP server entry, use `docker` as the command and `["run","-i","--rm","-v","/path/to/project:/workspace","ghcr.io/mirastacklabs-ai/mirasec"]` as the arguments.
+The image's default command is `mcp`, so the line above starts the stdio MCP server. As an MCP server entry, use `docker` as the command and `["run","-i","--rm","-v","/path/to/project:/workspace","ghcr.io/mirastacklabs-ai/mirasec"]` as the arguments.
 
 ### MCP tools
 
@@ -123,15 +207,23 @@ The server exposes 7 tools:
 
 | Tool | Inputs | What it does |
 |---|---|---|
-| `scan_source` | `path` or `gitUrl` (+ `branch`), `projectName` (optional), `waitSeconds` (optional) | Scan a local folder or a git repository. Returns counts by quantum priority, top findings with file and line, and a CBOM ID. |
-| `scan_endpoint` | `target` (`host:port`), `sni` (optional), `waitSeconds` (optional) | Scan a TLS endpoint. Returns TLS version, cipher suites, certificate summary, CVE checks and quantum findings. |
+| `scan_source` | `path` or `gitUrl` (+ `branch`), `projectName` (optional), `wait_seconds` (optional) | Scan a local folder or a git repository. Returns counts by quantum priority, top findings with file and line, and a CBOM ID. |
+| `scan_endpoint` | `target` (`host:port`), `sni` (optional), `wait_seconds` (optional) | Scan a TLS endpoint. Returns TLS version, cipher suites, certificate summary, CVE checks and quantum findings. |
 | `get_scan_status` | `scanId` | Status, timestamps and the error if the scan failed. |
-| `get_cbom` | `scanId` or `cbomId`, `outputPath` (optional) | Write the CycloneDX JSON to `outputPath`, or return a size-capped summary. |
+| `get_cbom` | `scanId` or `cbomId`, `outputPath` (optional), `overwrite` (optional) | Write the CycloneDX JSON to `outputPath`, or return a summary with the document attached. An existing `outputPath` is not replaced unless `overwrite` is `true`. |
 | `get_quantum_readiness` | `scanId` | Findings with reason, priority, recommended target algorithm and transition mode. |
-| `list_scans` | `limit`, `type` (optional) | Recent scans. |
+| `list_scans` | `limit` (optional, default 20, max 100), `type` (optional: `sourcecode` or `endpoint`) | Recent scans, newest first. |
 | `list_signatures` | `language` (optional) | Detection signature IDs and descriptions. |
 
-The scan tools wait up to `waitSeconds` (default 120, maximum 600). If the scan is not done by then, they return a `scanId` with status `running`. Call `get_scan_status` to follow up.
+The scan tools wait up to `wait_seconds` (default 25, maximum 50, kept under common client timeouts). If the scan is not done by then, they return a `scanId` with status `running`; call `get_scan_status` to follow up. A scan still running stops if the MCP client disconnects.
+
+## Agent Skills
+
+mirasec ships two skills in the open [Agent Skills](https://agentskills.io) format (a `SKILL.md` with `name` and `description` frontmatter): `quantum-scan` and `quantum-remediate`. They come from three places:
+
+- **The Claude Code plugin** bundles them with the MCP server.
+- **`mirasec setup <harness>`** copies them into the harness's skills directory (`--no-skills` skips this). Most harnesses read the shared `~/.agents/skills` or a project's `.agents/skills`; others have their own directory, listed in [docs/setup.md](docs/setup.md).
+- **`.agents/skills/` in this repository** is the canonical copy. Copy a skill folder into your harness's skills directory by hand if you prefer.
 
 ## CLI and CI usage
 
@@ -147,7 +239,7 @@ mirasec scan endpoint example.com:443 --out cbom.json
 |---|---|
 | 0 | No quantum-vulnerable findings |
 | 1 | Quantum-vulnerable findings |
-| 2 | Error |
+| 2 | Usage error, failed scan or timeout |
 
 That makes it usable as a CI gate:
 
@@ -158,37 +250,67 @@ npx -y mirasec scan source . --out cbom.json   # a non-zero exit fails the CI st
 Other commands:
 
 - `mirasec mcp [--data-dir DIR]`: the stdio MCP server.
-- `mirasec serve [--config FILE] [--addr 127.0.0.1:8020]`: the HTTP API. It binds to localhost by default and has no authentication.
+- `mirasec serve [--config FILE] [--addr 127.0.0.1:8020]`: the HTTP API. It binds to `127.0.0.1` by default and has no authentication; it warns if you bind a non-loopback address.
 - `mirasec version`: version, commit and build date.
 
-Scan data is stored in SQLite under the data directory. The directory is chosen in this order: `--data-dir`, `$MIRASEC_DATA_DIR`, `${CLAUDE_PLUGIN_DATA}`, then the user cache directory plus `mirasec`. MariaDB is an opt-in storage option for `serve`, set in the config file.
+Scan data is stored in SQLite under the data directory. The directory is chosen in this order: `--data-dir`, `$MIRASEC_DATA_DIR`, `${CLAUDE_PLUGIN_DATA}`, then the user cache directory plus `mirasec`. MariaDB is opt-in (config file only) and experimental in v0.1.
+
+Press Ctrl+C (SIGINT) to cancel running scans in `mirasec scan` and to shut `serve` down cleanly.
 
 ## Example output
 
-The summary that `scan source` prints to stderr looks like this (illustrative):
+Real output from `mirasec scan source testdata/fixtures/cryptoapp` (the small fixture in this repository; its Go and Java files use RSA and AES). The summary goes to stderr, the CBOM JSON to stdout, and the exit status is 1 because quantum-vulnerable findings were found:
 
 ```
-scan 4f0c1d2e: completed
-  files scanned:        212
-  crypto assets:        9
-  quantum-vulnerable:   5   (P0: 3, P1: 2)
-  top findings:
-    P0  RSA-2048        src/auth/signer.go:41      -> ML-DSA-65 (hybrid)
-    P0  ECDH P-256      src/tls/client.go:88       -> ML-KEM-768 (hybrid)
-    P1  SHA-1           src/legacy/hash.py:12      -> SHA-256 or SHA-3
-  cbom: cbom.json (CycloneDX 1.6)
+scan a8f02b60-bd94-5ce5-90f0-2d5a06c378a9 completed: 6 vulnerable finding(s) (P0=6)
+  [P0] RSA at KeyGen.java:5: public_key_shor
+  [P0] RSA at KeyGen.java:5: public_key_shor
+  [P0] RSA/ECB/PKCS1PADDING at Wrap.java:5: public_key_shor
+  [P0] RSA/ECB/PKCS1PADDING at Wrap.java:5: public_key_shor
+  [P0] RSA/ECB/PKCS1PADDING at Wrap.java:5: public_key_shor
+  [P0] RSA-GENERATEKEY at main.go:15: public_key_shor
 exit status 1
 ```
 
-Field names, counts and priority labels in real output depend on your code and the scanner version.
+An excerpt of the CBOM JSON on stdout (23 KB in total; the IDs differ on every run, and the order of findings and components can vary between runs):
+
+```json
+{
+  "components": [
+    {
+      "bom-ref": "a9de4efe-627b-558e-a3aa-c05a39b9e279",
+      "language": "go",
+      "name": "example.com/cryptoapp",
+      "purl": "pkg:golang/example.com/cryptoapp",
+      "type": "library"
+    },
+    {
+      "bom-ref": "61db1c3e-3652-5352-be4e-598668ef3039",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "primitive": "symmetric"
+        },
+        "assetType": "algorithm"
+      },
+      "description": "codescan",
+      "language": "java",
+      "name": "AES/GCM/NoPadding",
+      "type": "cryptographic-asset"
+    },
+    ...
+```
+
+Counts, priorities and the findings themselves depend on your code and the scanner version.
 
 ## Limitations
 
 - **Detection is rule-based.** Source detection uses regex and manifest rules, not data-flow analysis. Expect false positives and misses. An absence of findings is not proof that code is safe.
 - Source scans find crypto that is visible in code and manifests. They do not produce a full software bill of materials.
 - Live progress events are per process. With several `serve` instances sharing one MariaDB database, an instance that did not run the scan reads its events from the database.
-- `mirasec serve` has no authentication. It binds to `127.0.0.1` by default. Only bind it to other addresses on a network you trust.
-- Network scanning is not in v0.1.0. See the [roadmap](docs/roadmap.md).
+- `mirasec serve` has no authentication. It binds to `127.0.0.1` by default and warns on any other address. Only bind it elsewhere on a network you trust.
+- `serve` accepts only `https://`, `ssh://` and `git@` git URLs, but it can still reach internal hosts such as `https://localhost`. Who may call the API, and so which hosts it may reach, is the operator's responsibility.
+- MariaDB storage is opt-in and experimental in v0.1. SQLite is the default and the tested path.
+- Network scanning (CIDR ranges, port discovery) arrives in v0.2. See the [roadmap](docs/roadmap.md).
 
 ## Responsible use
 
@@ -196,6 +318,7 @@ Scan only code, hosts and networks that you own or are authorized to test.
 
 ## Documentation
 
+- [Setup for each harness](docs/setup.md)
 - [Architecture](docs/architecture.md)
 - [Signatures](docs/signatures.md)
 - [Dependency licenses](docs/licenses.md)

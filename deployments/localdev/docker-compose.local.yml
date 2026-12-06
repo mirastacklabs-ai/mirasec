@@ -10,10 +10,6 @@ services:
     environment:
       CONFIG_PATH: /app/config.yaml
       LOG_LEVEL: "debug"
-      # External services (set in .env or environment). Defaults point to local service names
-      WEAVIATE_HOST: "${WEAVIATE_HOST:-weaviate:8080}"
-      WEAVIATE_SCHEME: "${WEAVIATE_SCHEME:-http}"
-      WEAVIATE_API_KEY: "${WEAVIATE_API_KEY:-}"
     ports:
       - "8020:8020"
     healthcheck:

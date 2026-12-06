@@ -680,7 +680,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 	componentMaps = enriched
 	// When no components were detected, leave the components array empty instead of
 	// inserting a placeholder {"name":"unknown""} which pollutes CBOM outputs.
-	// Build CycloneDX BOM and enrich with mirador-specific metadata
+	// Build CycloneDX BOM and enrich with mirasec-specific metadata
 	bom := map[string]any{
 		"specVersion": "1.6",
 		"components":  componentMaps,

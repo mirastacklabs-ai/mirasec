@@ -1,6 +1,6 @@
 # localdev — Docker Compose (Local Development)
 
-This directory contains orchestration files to run the full mirasec development stack locally using Docker Compose.
+This directory contains orchestration files to run the mirasec HTTP API (`mirasec serve`) locally using Docker Compose.
 
 ## Quick Start
 
@@ -94,12 +94,6 @@ make localdev-rebuild  # Full cleanup and rebuild
 - **Container**: `mirasec-app`
 - **Built from**: `../../Dockerfile`
 
-### Weaviate (External)
-- **Purpose**: Vector database for CBOM storage and semantic search
-- **Note**: In this environment Weaviate is expected to be provided externally (not started by Docker Compose).
-- **Access**: Set `WEAVIATE_HOST` and `WEAVIATE_SCHEME` in `.env` or your environment to point to your Weaviate instance (e.g. `weaviate.example.com:8080` and `http`).
-
-
 ## API Quick Test
 
 ```bash
@@ -131,9 +125,6 @@ curl http://localhost:8020/api/v1/sourcecode-cbom/last/10
 Environment variables can be configured in a `.env` file or your environment. For examples, see `.env.example` in this directory. Important variables:
 
 - `MIRASEC_PORT`: port for `mirasec serve` when `--addr` is not given (default: 8020, loopback). The compose file passes `serve --addr 0.0.0.0:8020` explicitly.
-- `WEAVIATE_HOST`: Weaviate hostname and port (e.g. `weaviate.example.com:8080`). Default used by compose is `weaviate:8080` for local convenience.
-- `WEAVIATE_SCHEME`: Weaviate scheme (default: `http`)
-- `WEAVIATE_API_KEY`: API key for Weaviate if required (optional)
 
 ## Troubleshooting
 
@@ -157,12 +148,10 @@ make localdev-status
 
 # Check specific service logs
 docker compose -f docker-compose.local.yml logs mirasec
-
-Note: `weaviate` is not managed by this compose file; adjust the `WEAVIATE_*` environment variables to point to your instance.
 ```
 
 ### Port conflicts
-If ports 8020, 8080, or 6379 are already in use:
+If port 8020 is already in use:
 1. Update `docker-compose.local.yml` with different host ports
 2. Or stop the conflicting service
 
@@ -188,5 +177,4 @@ deployments/localdev/
 ## References
 
 - Docker Compose Docs: https://docs.docker.com/compose/
-- Weaviate Docs: https://weaviate.io/developers/weaviate
-- mirasec Backend Implementation: `dev/backend-implementation-doc.md`
+- mirasec architecture: `docs/architecture.md`

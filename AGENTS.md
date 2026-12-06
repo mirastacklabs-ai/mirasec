@@ -39,7 +39,6 @@ Once the Makefile wraps these, use `make test`, `make lint` and `make secrets` i
 - Ask the maintainer before any outward-facing or destructive action: pushing to `main`,
   force-push, publishing (npm, container registry, MCP registry), changing repo visibility,
   deleting branches, tags or releases.
-- The archived `miradorsec` repository is read-only. Never modify it.
 
 ## Clean workspace
 When work stops, everything is committed and pushed, with no stray branches or worktrees, no build
