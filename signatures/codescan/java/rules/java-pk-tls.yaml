@@ -136,9 +136,21 @@ patterns:
 
   - signatureId: keystore-load
     type: regex
-    value: '\b(?:ks|keyStore|keystore|trustStore|truststore|ts)\.load\s*\(\s*(?:[^n\s)]|n[^u])'
+    value: '\b(?:ks|keyStore|keystore)\.load\s*\(\s*(?:[^n\s)]|n[^u])'
     name: PRIVATE-KEY
     assetType: key
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: truststore-load
+    type: regex
+    value: '\b(?:trustStore|truststore|trustKeyStore|tks)\.load\s*\(\s*(?:[^n\s)]|n[^u])'
+    name: X.509
+    assetType: certificate
     usage: signature
     heuristic: true
     scope: file
