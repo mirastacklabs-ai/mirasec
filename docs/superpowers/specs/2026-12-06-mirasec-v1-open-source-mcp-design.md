@@ -196,7 +196,7 @@ Valkey service in `deployments/localdev`. Each of its three jobs gets a built-in
 
 | Job | Replacement |
 |---|---|
-| **Job queue** | The existing SQL-backed `store.ScanJobQueue`, always on. A worker pool (`internal/scan`, size configurable, default `runtime.NumCPU()`) claims pending jobs atomically and handles all three scan types. **Network jobs are included**: drop today's network exclusion. Stale running jobs are requeued after the claim lease runs out, using the existing `RequeueStaleRunningScanJobs`. On MariaDB, several `serve` instances share one queue safely. |
+| **Job queue** | The existing SQL-backed `store.ScanJobQueue`. **In `serve`:** a worker pool (`internal/scan`, size configurable, default `runtime.NumCPU()`) claims pending jobs atomically and handles all three scan types. **Network jobs are included**: drop today's network exclusion. Stale running jobs are requeued after the claim lease runs out, using the existing `RequeueStaleRunningScanJobs`. On MariaDB, several `serve` instances share one queue safely. **In `mcp` and `scan`:** jobs are persisted but run in the process that requested them (`executor: "inline"`, never claimed by the pool). Two AI windows sharing a data dir therefore never run each other's jobs. Inline jobs left running by a crashed process are marked `failed` (`interrupted`) at the next start. (Decided while writing the plan.) |
 | **Event bus** | `internal/bus`, an in-process pub/sub (see below). |
 | **Cache** | `internal/cache`, an in-memory TTL cache using `hashicorp/golang-lru/v2/expirable` (MPL-2.0, approved). It keeps the methods `valkeycache` had (`Get/SetEndpointScan`, `Stage/Release`, `StageFileLanguages`), so callers change only their import. |
 
