@@ -457,3 +457,51 @@ func TestDetector_OutputOrderIsDeterministic(t *testing.T) {
 		t.Fatalf("output order differs between runs:\n%s\n---\n%s", a, b)
 	}
 }
+
+func sigWithPatterns(id, lang, patternsJSON string) store.Signature {
+	return store.Signature{ID: id, Language: lang, PatternsJSON: patternsJSON}
+}
+
+func TestDetector_PatternNameAndAssetType(t *testing.T) {
+	src := "SecureRandom r = new SecureRandom();\nKeyPairGenerator.getInstance(\"RSA\");\nnothing here\n"
+	sigs := []store.Signature{
+		sigWithPatterns("sr", "java", `[{"type":"regex","value":"\\bnew\\s+SecureRandom\\s*\\(","name":"SecureRandom","assetType":"algorithm"}]`),
+		// a capture group wins over name
+		sigWithPatterns("kp", "java", `[{"type":"regex","value":"\\bKeyPairGenerator\\.getInstance\\(\"([A-Z]+)\"","name":"Ignored"}]`),
+		// no capture, no name: a hint
+		sigWithPatterns("hint", "java", `[{"type":"regex","value":"nothing here"}]`),
+		sigWithPatterns("lib", "java", `[{"type":"regex","value":"\\bSecureRandom r\\b","name":"org.example","assetType":"library"}]`),
+	}
+	dets := detectDir(t, sigs, 1, map[string]string{"A.java": src})
+	by := map[string]models.Detection{}
+	for _, d := range dets {
+		sid, _ := d.Metadata["signatureId"].(string)
+		by[sid] = d
+	}
+	if by["sr"].ComponentName != "SecureRandom" {
+		t.Fatalf("name pattern: %q", by["sr"].ComponentName)
+	}
+	if by["kp"].ComponentName != "RSA" {
+		t.Fatalf("capture must win over name: %q", by["kp"].ComponentName)
+	}
+	if h, _ := by["hint"].Metadata["hint"].(bool); !h {
+		t.Fatalf("capture-less, name-less pattern must be a hint: %+v", by["hint"])
+	}
+	if h, _ := by["sr"].Metadata["hint"].(bool); h {
+		t.Fatal("named pattern must not be a hint")
+	}
+	if at, _ := by["lib"].Metadata["assetType"].(string); at != "library" {
+		t.Fatalf("assetType = %v", by["lib"].Metadata["assetType"])
+	}
+}
+
+func TestDetector_ManifestMatchesAreHints(t *testing.T) {
+	dets := detectDir(t, []store.Signature{{ID: "pkg", PatternsJSON: "manifest:package.json"}}, 1,
+		map[string]string{"package.json": "{}"})
+	if len(dets) != 1 {
+		t.Fatalf("dets=%d", len(dets))
+	}
+	if h, _ := dets[0].Metadata["hint"].(bool); !h {
+		t.Fatalf("manifest match must be a hint: %+v", dets[0].Metadata)
+	}
+}

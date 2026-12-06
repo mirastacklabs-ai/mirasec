@@ -118,3 +118,31 @@ func TestNormalizeDetectionsToCrypto_EmptyNamesNeverMerged(t *testing.T) {
 		t.Fatalf("empty-name detections merged: %d assets", n)
 	}
 }
+
+func TestNormalizeDetectionsToCrypto_SkipsHints(t *testing.T) {
+	h := dupDet("pqc-hints", "K.java", 5, "pqc-hints")
+	h.Metadata["hint"] = true
+	r := dupDet("RSA", "K.java", 6, "s")
+	assets := NormalizeDetectionsToCrypto(uuid.Nil, []models.Detection{h, r})
+	if len(assets) != 1 || assets[0].Name != "RSA" {
+		t.Fatalf("hint must not become an asset: %+v", assets)
+	}
+}
+
+func TestNormalizeDetectionsToCrypto_KeepsNameAndDetectedName(t *testing.T) {
+	d := dupDet("SHA256withRSA", "K.java", 5, "sig")
+	d.Metadata["patternId"] = "signature-getinstance"
+	assets := NormalizeDetectionsToCrypto(uuid.Nil, []models.Detection{d})
+	if len(assets) != 1 {
+		t.Fatalf("assets = %d", len(assets))
+	}
+	if assets[0].Name != "SHA256WITHRSA" {
+		t.Fatalf("name = %q, want uppercased detected name (not the pattern id)", assets[0].Name)
+	}
+	if dn, _ := assets[0].Metadata["detectedName"].(string); dn != "SHA256withRSA" {
+		t.Fatalf("detectedName = %q", dn)
+	}
+	if assets[0].Metadata["patternId"] != "signature-getinstance" {
+		t.Fatal("patternId must stay in metadata for traceability")
+	}
+}

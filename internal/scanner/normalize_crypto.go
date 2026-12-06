@@ -24,6 +24,11 @@ func NormalizeDetectionsToCrypto(scanID uuid.UUID, dets []models.Detection) []mo
 	// one file:line is one asset; the matching signature ids are merged.
 	bySite := map[string]int{}
 	for _, d := range dets {
+		// hints (manifest/filename matches, patterns without a name) are recorded
+		// by the detector but never become assets or findings
+		if hint, _ := d.Metadata["hint"].(bool); hint {
+			continue
+		}
 		id := uuid.NewV5(models.NamespaceUUID, d.ID.String())
 		assetType := "algorithm"
 		// allow detectors to set assetType in metadata
@@ -38,14 +43,6 @@ func NormalizeDetectionsToCrypto(scanID uuid.UUID, dets []models.Detection) []mo
 		if name == "" && d.Metadata != nil {
 			if n, ok := d.Metadata["name"].(string); ok {
 				name = n
-			}
-		}
-		// prefer the matching pattern's own id (e.g. "rsa-generatekey") over the
-		// coarse signature id so the quantum policy can match on the algorithm;
-		// the detector sets it only when no capture group supplied the name
-		if d.Metadata != nil {
-			if pid, ok := d.Metadata["patternId"].(string); ok && pid != "" {
-				name = pid
 			}
 		}
 		// normalize to an uppercase canonical form for matching in classifier
@@ -79,13 +76,26 @@ func NormalizeDetectionsToCrypto(scanID uuid.UUID, dets []models.Detection) []mo
 			Evidence:  slices.Clone(d.Evidence),
 			// Default agility: empty when unknown to avoid noisy "unknown" labels in CBOM
 			Agility:      "",
-			Metadata:     cloneMetaWithSignatureIDs(d.Metadata),
+			Metadata:     withDetectedName(cloneMetaWithSignatureIDs(d.Metadata), name),
 			Confidence:   d.Confidence,
 			DiscoveredAt: time.Now().UTC(),
 		}
 		out = append(out, ca)
 	}
 	return out
+}
+
+// withDetectedName records the name as the detector saw it (original case);
+// the asset Name itself stays uppercased for the classifier.
+func withDetectedName(m map[string]any, name string) map[string]any {
+	if name == "" {
+		return m
+	}
+	if m == nil {
+		m = map[string]any{}
+	}
+	m["detectedName"] = name
+	return m
 }
 
 // cloneMetaWithSignatureIDs copies m (never mutating the detection's map) and

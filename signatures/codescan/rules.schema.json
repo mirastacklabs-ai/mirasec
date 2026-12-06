@@ -19,6 +19,8 @@
         "required":["signatureId","type","value"],
         "properties":{
           "signatureId": {"type":"string"},
+          "name": {"type":"string","description":"Algorithm or library name for a pattern without a capture group; with neither name nor capture the match is a hint (recorded, not reported)"},
+          "assetType": {"type":"string","enum":["algorithm","library","protocol","key","certificate"]},
           "type": {"type":"string","enum":["regex","filename","ast","manifest","symbol","binary"]},
           "value": {"oneOf":[{"type":"string"},{"type":"object"}]},
           "scope": {"type":"string","enum":["file","project","manifest"],"default":"file"},

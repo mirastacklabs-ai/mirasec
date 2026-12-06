@@ -307,6 +307,8 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 				Value       interface{} `json:"value"`
 				Scope       string      `json:"scope"`
 				Confidence  *float64    `json:"confidence"`
+				Name        string      `json:"name"`
+				AssetType   string      `json:"assetType"`
 			}
 			if err := json.Unmarshal([]byte(s.PatternsJSON), &parsed); err == nil {
 				for _, p := range parsed {
@@ -338,7 +340,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							prometheusCompileErrors.WithLabelValues("codescan", "regex").Inc()
 							continue
 						}
-						sp.regexps = append(sp.regexps, compiledPattern{re: re, id: strings.TrimSpace(p.SignatureId), confidence: patternConfidence(p.Confidence)})
+						sp.regexps = append(sp.regexps, compiledPattern{re: re, id: strings.TrimSpace(p.SignatureId), name: strings.TrimSpace(p.Name), assetType: strings.TrimSpace(p.AssetType), confidence: patternConfidence(p.Confidence)})
 						prometheusPatternsCompiled.WithLabelValues("codescan", "regex").Inc()
 						continue
 					}
@@ -346,7 +348,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 					if valStr != "" {
 						re, err := regexp.Compile(valStr)
 						if err == nil {
-							sp.regexps = append(sp.regexps, compiledPattern{re: re, id: strings.TrimSpace(p.SignatureId), confidence: patternConfidence(p.Confidence)})
+							sp.regexps = append(sp.regexps, compiledPattern{re: re, id: strings.TrimSpace(p.SignatureId), name: strings.TrimSpace(p.Name), assetType: strings.TrimSpace(p.AssetType), confidence: patternConfidence(p.Confidence)})
 							prometheusPatternsCompiled.WithLabelValues("codescan", "regex").Inc()
 						} else {
 							logging.Logger.Warnw("unsupported pattern type or invalid regex", "signature", s.ID, "type", p.Type, "value", valStr, "error", err)
@@ -538,6 +540,8 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 								Snippet:   snippet,
 							}},
 							Confidence: defaultPatternConfidence,
+							// a manifest or filename match says a file exists; it is never an asset
+							Metadata: map[string]any{"signatureId": p.sig.ID, "hint": true},
 						}
 						mu.Lock()
 						dets = append(dets, orderedDetection{det: det, sigID: p.sig.ID, pattern: -1})
@@ -561,15 +565,19 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						logging.Logger.Warnw("codescan match limit reached", "signature", p.sig.ID, "file", path, "limit", maxMatchesPerPattern)
 					}
 					for _, idxs := range all {
-						compName := p.sig.ID
-						patternID := ""
+						compName := ""
 						// prefer the first capture group as the detected component name when present
 						if len(idxs) >= 4 && idxs[2] >= 0 {
-							if s := strings.TrimSpace(content[idxs[2]:idxs[3]]); s != "" {
-								compName = s
-							}
+							compName = strings.TrimSpace(content[idxs[2]:idxs[3]])
 						}
-						patternID = cp.id
+						if compName == "" {
+							compName = cp.name
+						}
+						// no capture and no name: the match is only a hint
+						hint := compName == ""
+						if hint {
+							compName = p.sig.ID
+						}
 						line, offset := lineIdx.pos(idxs[0])
 						det := models.Detection{
 							ID:            uuid.Must(uuid.NewV4()),
@@ -586,12 +594,15 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							}},
 							Confidence: cp.confidence,
 						}
-						// a pattern that names itself (e.g. "rsa-generatekey") is a
-						// more precise algorithm name than the whole signature's id
-						// (only when no capture group already named the algorithm)
 						det.Metadata = map[string]any{"signatureId": p.sig.ID}
-						if patternID != "" && compName == p.sig.ID {
-							det.Metadata["patternId"] = patternID
+						if cp.id != "" {
+							det.Metadata["patternId"] = cp.id
+						}
+						if cp.assetType != "" {
+							det.Metadata["assetType"] = cp.assetType
+						}
+						if hint {
+							det.Metadata["hint"] = true
 						}
 						mu.Lock()
 						dets = append(dets, orderedDetection{det: det, sigID: p.sig.ID, pattern: ri})
@@ -680,6 +691,8 @@ const maxSnippetRunes = 200
 type compiledPattern struct {
 	re         *regexp.Regexp
 	id         string  // the pattern's own signatureId, when set
+	name       string  // component name for patterns without a capture group
+	assetType  string  // optional asset type (algorithm, library, ...)
 	confidence float64 // 0..1
 }
 
