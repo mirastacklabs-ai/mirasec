@@ -97,6 +97,16 @@ mcp-interop: ## tools/list + tools/call through the MCP Inspector CLI
 	$(DOCKER) -e CGO_ENABLED=0 -e GOOS=linux $(GO_IMAGE) go build -o dist/interop/mirasec ./cmd/mirasec
 	docker run --rm -v "$(CURDIR)":/src -w /src $(NODE_IMAGE) sh scripts/mcp-interop.sh
 
+# Benchmark: clone the pinned corpus, scan, score (plan v0.1.2 section C). REPO=<name> runs one repo and
+# keeps its clone in the named volume mirasec-bench-<REPO> (remove it with `docker volume rm` when done).
+BENCH_GT ?= testdata/benchmark
+.PHONY: benchmark
+benchmark: ## clone the pinned corpus in a container, scan, score (needs network, ~20-30 min)
+	mkdir -p .cache/benchmark
+	docker run --rm -v "$(CURDIR)":/src:ro -v "$(CURDIR)/.cache/benchmark":/out -v mirasec-gomod:/go/pkg/mod -v mirasec-gocache:/root/.cache/go-build \
+		--tmpfs /work:size=8g,exec $(if $(REPO),-v mirasec-bench-$(REPO):/work/$(REPO)) \
+		-e REPO=$(REPO) -e GT_DIR=/src/$(BENCH_GT) -w /src $(GO_IMAGE) sh scripts/benchmark.sh
+
 .PHONY: action-test action-lint
 ACTIONLINT_IMAGE ?= rhysd/actionlint:1.7.12
 
