@@ -151,6 +151,46 @@ patterns:
       snippetLines: 2
     confidence: 0.9
 
+  - signatureId: openssl-pk-evp-new-from-name-dh
+    type: regex
+    value: '\bEVP_PKEY_(?:CTX_new_from_name|Q_keygen)\s*\([^,)]*,[^)]*"DH(?:X)?"'
+    name: DH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-new-from-name-dsa
+    type: regex
+    value: '\bEVP_PKEY_(?:CTX_new_from_name|Q_keygen)\s*\([^,)]*,[^)]*"DSA"'
+    name: DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-new-from-name-ed448
+    type: regex
+    value: '\bEVP_PKEY_(?:CTX_new_from_name|Q_keygen)\s*\([^,)]*,[^)]*"ED448"'
+    name: Ed448
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-new-from-name-x448
+    type: regex
+    value: '\bEVP_PKEY_(?:CTX_new_from_name|Q_keygen)\s*\([^,)]*,[^)]*"X448"'
+    name: X448
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
   - signatureId: openssl-pk-evp-pkey-set-rsa
     type: regex
     value: '\bEVP_PKEY_(?:set1|assign|get0|get1)_RSA\s*\('
@@ -306,6 +346,26 @@ patterns:
       snippetLines: 2
     confidence: 0.85
 
+  - signatureId: openssl-pk-nid-x448
+    type: regex
+    value: '\bNID_X448\b'
+    name: X448
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-nid-ed448
+    type: regex
+    value: '\bNID_ED448\b'
+    name: Ed448
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
   - signatureId: openssl-pk-ecdsa-ops
     type: regex
     value: '\bECDSA_(?:do_)?(?:sign|verify)\s*\(|\b(?:d2i|i2d)_ECDSA_SIG\s*\('
@@ -418,7 +478,7 @@ patterns:
 
   - signatureId: openssl-pk-x509-sign-verify
     type: regex
-    value: '\bX509_(?:CRL_sign|CRL_verify|sign|sign_ctx|verify|REQ_sign|REQ_verify|get_signature_nid|get_signature_info|check_private_key)\s*\('
+    value: '\bX509_(?:sign|sign_ctx|verify|REQ_sign|REQ_verify|get_signature_nid|get_signature_info|check_private_key)\s*\('
     name: X.509
     assetType: certificate
     usage: signature
