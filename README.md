@@ -283,21 +283,27 @@ Press Ctrl+C (SIGINT) to cancel running scans in `mirasec scan` and to shut `ser
 Real output from `mirasec scan source testdata/fixtures/cryptoapp` (the small fixture in this repository; its Go, Java and Python files use RSA, EC and AES). The summary goes to stderr, the CBOM JSON to stdout, and the exit status is 1 because quantum-vulnerable findings were found:
 
 ```
-scan 01a24a2c-cc67-7854-8708-352a47dea41e completed: 10 vulnerable finding(s) (P0=10)
+scan 01a24c18-66f2-7cd7-a1c9-84fa47069145 completed: 10 vulnerable finding(s) (P0=10)
+result: vulnerable
+by scope: main=10 test=0 vendored=0
+coverage: complete
+  go  2 files  public-key rules: yes  packs: go-pk-ext@0.1.2,go-pk-nacl@0.1.2,go-pk-stdlib@0.1.2,go-quantum-algos@0.1.2,go-tls@0.1.2
+  java  3 files  public-key rules: yes  packs: java-pk-tls@0.1.2
+  python  1 files  public-key rules: yes  packs: python-public-key@0.1.2,python-quantum-algos@0.1.2,python-tls@0.1.2
   [P0] RSA at Crypto.java:7: public_key_shor
   [P0] EC at Crypto.java:11: public_key_shor
   [P0] RSA at KeyGen.java:5: public_key_shor
   [P0] RSA/ECB/PKCS1PADDING at Wrap.java:5: public_key_shor
-  [P0] RSA at crypto_util.py:4: public_key_shor
-  [P0] EC at crypto_util.py:4: public_key_shor
-  [P0] RSA at crypto_util.py:8: public_key_shor
-  [P0] EC at crypto_util.py:9: public_key_shor
+  [P0] RSA at crypto_util.py:8: public_key_shor -> ML-DSA-65
+  [P0] EC at crypto_util.py:9: public_key_shor -> ML-DSA-65
+  [P0] SECP256R1 at crypto_util.py:9: public_key_shor -> ML-DSA-65
   [P0] RSA at main.go:15: public_key_shor
-  [P0] ECDSA at main.go:25: public_key_shor
+  [P0] ECDSA at main.go:25: public_key_shor -> ML-DSA-65
+  [P0] EC at main.go:25: public_key_shor -> ML-DSA-65
 exit status 1
 ```
 
-An excerpt of the CBOM JSON on stdout (25 KB in total; the scan ID and the bom-refs differ on every run). Each algorithm is one component and lists every site in `evidence.occurrences`:
+An excerpt of the CBOM JSON on stdout (28 KB in total; the scan ID and the bom-refs differ on every run). Each algorithm is one component and lists every site in `evidence.occurrences`:
 
 ```json
 {
@@ -330,7 +336,11 @@ An excerpt of the CBOM JSON on stdout (25 KB in total; the scan ID and the bom-r
         ]
       },
       "name": "RSA",
-      "properties": [{ "name": "mirasec:language", "value": "go,java,python" }],
+      "properties": [
+        { "name": "mirasec:language", "value": "go,java,python" },
+        { "name": "mirasec:scope", "value": "main" },
+        { "name": "mirasec:usage", "value": "signature" }
+      ],
       "type": "cryptographic-asset"
     },
     ...
