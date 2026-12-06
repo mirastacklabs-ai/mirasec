@@ -105,7 +105,7 @@ func sarifFindings(findings []models.QuantumFinding, assets map[uuid.UUID]models
 // highest priority first (stable within a priority). root is the local scan
 // root ("" when not a local directory); URIs are made relative to the
 // working directory when it contains the root.
-func sarifDocument(ctx context.Context, a *app.App, scanID uuid.UUID, root string, stderr io.Writer, prof *profile.Profile) ([]byte, error) {
+func sarifDocument(ctx context.Context, a *app.App, scanID uuid.UUID, root string, stderr io.Writer, prof *profile.Profile, sum *app.ScanSummary) ([]byte, error) {
 	findings, err := a.QuantumFindings(ctx, scanID)
 	if err != nil {
 		return nil, err
@@ -139,7 +139,7 @@ func sarifDocument(ctx context.Context, a *app.App, scanID uuid.UUID, root strin
 		return in[i].Line < in[j].Line
 	})
 	opts := report.Options{}
-	if sum, err := a.Summary(ctx, scanID); err == nil {
+	if sum != nil {
 		opts.Result = sum.Result
 		if sum.Coverage != nil {
 			opts.Coverage = sum.Coverage

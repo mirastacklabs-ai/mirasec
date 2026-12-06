@@ -21,7 +21,7 @@ func TestCLI_ScanSource_SarifEverySite(t *testing.T) {
 	}
 	var want []string
 	for _, m := range fixturemarks.Vulnerable(marks) {
-		want = append(want, fmt.Sprintf("%s/%s:%d %s", root, m.Path, m.Line, strings.ToLower(m.Name)))
+		want = append(want, fmt.Sprintf("%s/%s:%d %s", root, m.Path, m.Line, strings.ReplaceAll(strings.ToLower(m.Name), ".", "-")))
 	}
 	code, out, errs := runArgs("scan", "source", root, "--format", "sarif", "--data-dir", t.TempDir())
 	if code != 1 {

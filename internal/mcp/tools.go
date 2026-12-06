@@ -685,6 +685,10 @@ func (s *Server) getQuantum(ctx context.Context, a args) *result {
 	if err != nil {
 		return toolError("%v", err)
 	}
+	if sum.Status != models.ScanStatusCompleted {
+		return jsonResult(map[string]any{"scanId": id.String(), "status": strings.ToLower(sum.Status),
+			"next": "The scan is not finished, so there is no result yet: call get_scan_status until it is completed, then call this again."})
+	}
 	fs, err := s.b.QuantumFindings(ctx, id)
 	if err != nil {
 		return toolError("%v", err)
@@ -738,7 +742,7 @@ func (s *Server) getQuantum(ctx context.Context, a args) *result {
 	}
 	res := map[string]any{
 		"scanId": id.String(), "status": strings.ToLower(sum.Status), "vulnerable": sum.Vulnerable,
-		"result": sum.Result, "byScope": sum.ByScope, "coverage": sum.Coverage,
+
 		"byPriority": sum.ByPriority, "totalFindings": len(fs), "truncated": len(fs) > len(out), "findings": out,
 	}
 	res["result"] = sum.Result

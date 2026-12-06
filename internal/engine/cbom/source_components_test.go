@@ -139,3 +139,9 @@ func TestSourceComponents_SameNameDifferentAssetTypeKeepsBoth(t *testing.T) {
 		t.Fatalf("bom-refs not unique: %v", refs)
 	}
 }
+
+func TestPersistFailureReasonPlural(t *testing.T) {
+	if persistFailureReason(1) != "1 write failed to persist" || persistFailureReason(3) != "3 writes failed to persist" {
+		t.Fatal(persistFailureReason(1), persistFailureReason(3))
+	}
+}

@@ -1,0 +1,37 @@
+signatureId: go-pk-stdlib
+version: "0.1.2"
+language: go
+description: Go standard library public-key APIs (crypto/rsa, ecdsa, ecdh, elliptic, ed25519, dsa, x509, tls key and certificate loading)
+tags: [public-key, crypto, go, stdlib]
+prefilter: ["rsa.", "ecdsa.", "ecdh.", "elliptic.", "ed25519.", "dsa.", "x509", "tls.", ".ECDH("]
+patterns:
+  # --- crypto/rsa ---
+  - {signatureId: go-rsa-keygen, type: regex, value: '\brsa\.(?:GenerateKey|GenerateMultiPrimeKey)\s*\(', name: RSA, confidence: 0.95, evidence: {snippetLines: 2}}
+  - {signatureId: go-rsa-pkcs1v15-sign, type: regex, value: '\brsa\.(?:SignPKCS1v15|VerifyPKCS1v15)\s*\(', name: RSASSA-PKCS1-v1_5, usage: signature, confidence: 0.95, evidence: {snippetLines: 2}}
+  - {signatureId: go-rsa-pss-sign, type: regex, value: '\brsa\.(?:SignPSS|VerifyPSS)\s*\(', name: RSA-PSS, usage: signature, confidence: 0.95, evidence: {snippetLines: 2}}
+  - {signatureId: go-rsa-oaep, type: regex, value: '\brsa\.(?:EncryptOAEP|DecryptOAEP)\s*\(', name: RSA-OAEP, usage: encryption, confidence: 0.95, evidence: {snippetLines: 2}}
+  - {signatureId: go-rsa-pkcs1v15-enc, type: regex, value: '\brsa\.(?:EncryptPKCS1v15|DecryptPKCS1v15(?:SessionKey)?)\s*\(', name: RSA, usage: encryption, confidence: 0.95, evidence: {snippetLines: 2}}
+  - {signatureId: go-rsa-literal, type: regex, value: '(?:&|=[ \t]*|\breturn[ \t]+|:[ \t]*|[(,][ \t]*)rsa\.(?:PublicKey|PrivateKey)\{', name: RSA, confidence: 0.85, evidence: {snippetLines: 2}}
+  - {signatureId: go-ed25519-convert, type: regex, value: '\bed25519\.PublicKey\(', name: Ed25519, usage: signature, confidence: 0.8, evidence: {snippetLines: 2}}
+  # --- ecdsa, ecdh, elliptic, ed25519, dsa ---
+  - {signatureId: go-ecdsa-call, type: regex, value: '\becdsa\.(?:GenerateKey|Sign|SignASN1|Verify|VerifyASN1|ParseRawPrivateKey|ParseUncompressedPublicKey)\s*\(', name: ECDSA, usage: signature, confidence: 0.95, evidence: {snippetLines: 2}}
+  - {signatureId: go-ecdh-curve, type: regex, value: '\becdh\.(?:P256|P384|P521|X25519)\s*\(\)', name: ECDH, usage: key_exchange, confidence: 0.95, evidence: {snippetLines: 2}}
+  - {signatureId: go-ecdh-method, type: regex, value: '\.ECDH\s*\(', name: ECDH, usage: key_exchange, confidence: 0.8, evidence: {snippetLines: 2}}
+  - {signatureId: go-elliptic-curve, type: regex, value: '\belliptic\.(?:P224|P256|P384|P521)\s*\(\)', name: EC, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: go-ed25519-call, type: regex, value: '\bed25519\.(?:GenerateKey|Sign|Verify|VerifyWithOptions|NewKeyFromSeed)\s*\(', name: Ed25519, usage: signature, confidence: 0.95, evidence: {snippetLines: 2}}
+  - {signatureId: go-dsa-call, type: regex, value: '\bdsa\.(?:GenerateKey|GenerateParameters|Sign|Verify)\s*\(', name: DSA, usage: signature, confidence: 0.95, evidence: {snippetLines: 2}}
+  # --- crypto/x509 algorithm constants ---
+  - {signatureId: go-x509-sigalg-const, type: regex, value: '\bx509\.(MD5WithRSA|SHA1WithRSA|SHA256WithRSA|SHA384WithRSA|SHA512WithRSA|SHA256WithRSAPSS|SHA384WithRSAPSS|SHA512WithRSAPSS|DSAWithSHA1|DSAWithSHA256|ECDSAWithSHA1|ECDSAWithSHA256|ECDSAWithSHA384|ECDSAWithSHA512)\b', usage: signature, confidence: 0.95, evidence: {snippetLines: 2}}
+  - {signatureId: go-x509-pureed25519, type: regex, value: '\bx509\.PureEd25519\b', name: Ed25519, usage: signature, confidence: 0.95, evidence: {snippetLines: 2}}
+  - {signatureId: go-x509-pubkeyalg-const, type: regex, value: '\bx509\.(RSA|ECDSA|Ed25519|DSA)\b', usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  # --- crypto/x509 operations ---
+  - {signatureId: go-x509-create, type: regex, value: '\bx509(?:util)?\.(?:CreateCertificate|CreateCertificateRequest|CreateRevocationList)\s*\(', name: X.509, assetType: certificate, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: go-tls-keypair-load, type: regex, value: '\btls\.(?:LoadX509KeyPair|X509KeyPair)\s*\(', name: X.509, assetType: certificate, usage: signature, confidence: 0.85, evidence: {snippetLines: 2}}
+  - {signatureId: go-x509-pkcs1-key, type: regex, value: '\bx509\.(?:ParsePKCS1PrivateKey|ParsePKCS1PublicKey|MarshalPKCS1PrivateKey|MarshalPKCS1PublicKey)\b', name: RSA, confidence: 0.95, evidence: {snippetLines: 2}}
+  - {signatureId: go-x509-ec-key, type: regex, value: '\bx509\.(?:ParseECPrivateKey|MarshalECPrivateKey)\b', name: EC, usage: signature, confidence: 0.95, evidence: {snippetLines: 2}}
+  - {signatureId: go-x509-pkcs8-key, type: regex, value: '\bx509\.(?:ParsePKCS8PrivateKey|MarshalPKCS8PrivateKey)\b', name: PRIVATE-KEY, assetType: key, usage: signature, confidence: 0.85, evidence: {snippetLines: 2}}
+  - {signatureId: go-x509-pkix-key, type: regex, value: '\bx509\.(?:ParsePKIXPublicKey|MarshalPKIXPublicKey)\b', name: PUBLIC-KEY, assetType: key, usage: signature, confidence: 0.85, evidence: {snippetLines: 2}}
+componentMapping:
+  type: algorithm
+  nameTemplate: "${detectedSymbol}"
+  versionSource: none

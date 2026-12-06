@@ -1,0 +1,106 @@
+name: kafka
+repo: apache/kafka
+commit: e8d04aeb66c74e833506e5769adcc8cc2b8fd9b2
+license: Apache-2.0
+extensions: [.java, .scala]
+expect:
+  exitCode: 1
+baseline: kafka.baseline-v0.1.1.tsv
+dirs:
+  main: ["*/src/main"]
+  test: ["*/src/test", "*/src/testFixtures", test-common, jmh-benchmarks, tests]
+  vendored: []
+  generated: []
+method:
+  apiList: "v0.1.1 Java rules plus v012-plan §E JVM additions (SSLContext.getInstance, quoted algorithm lists, PKCS8EncodedKeySpec)"
+  greps:
+    - 'KeyPairGenerator|KeyFactory|Signature\.getInstance|SSLContext\.getInstance|KeyAgreement|Cipher\.getInstance|KeyStore\.getInstance'
+    - '"(RSA|DSA|EC|ECDSA|DH|ECDH|EdDSA|Ed25519|X25519)"'
+    - '(RS|PS|ES)(256|384|512)\b|namedGroups|SHA[0-9]+with(RSA|ECDSA)|withRSA|withECDSA'
+    - 'X509Certificate|PrivateKey|PublicKey|KeyManagerFactory|TrustManagerFactory|SECP[0-9]+R1|secp[0-9]+r1'
+    - 'ECGenParameterSpec|RSAKeyGenParameterSpec|PKCS8EncodedKeySpec|X509EncodedKeySpec'
+    - 'AlgorithmIdentifiers|JsonWebSignature|ECDHE|ECDSA|EdDSA|Ed25519|X25519|jdk\.tls|setNamedGroups|generateKeyPair'
+  candidates: 117
+decisions:
+  - id: d-jose-lit
+    match: 'quoted RS256 / ES256 literals and constants defined from them'
+    verdict: site
+    why: literal naming a JOSE public-key algorithm
+  - id: d-keyspec
+    match: 'new PKCS8EncodedKeySpec\('
+    verdict: site
+    why: private-key load
+  - id: d-tls-ctx
+    match: 'SSLContext\.getInstance\('
+    verdict: site
+    why: TLS context creation in a file with no groups site (R5)
+  - id: d-types
+    match: 'X509Certificate / PublicKey / PrivateKey / KeyFactory / PKCS8EncodedKeySpec as a type, cast, instanceof or delegating override'
+    verdict: not-a-site
+    why: type-only reference (B.3)
+  - id: d-import
+    match: 'import java.security.* / javax.* lines'
+    verdict: not-a-site
+    why: import line
+  - id: d-kmf
+    match: 'KeyManagerFactory / TrustManagerFactory getInstance / getDefaultAlgorithm, KeyStore.getInstance'
+    verdict: not-a-site
+    why: key-manager or keystore type, not a public-key algorithm
+  - id: d-nonliteral-getinstance
+    match: '(KeyFactory|Signature|KeyPairGenerator|KeyAgreement)\.getInstance\(\w'
+    verdict: site
+    why: R25, call to a listed public-key API with a non-literal algorithm (B.3 a); asset PUBLIC-KEY
+  - id: d-keystore-load
+    match: '\.load\((in|\w+Stream)'
+    verdict: site
+    why: R6, a key or trust store file load (PRIVATE-KEY; a truststore-only load would be X.509); load(null, null) is an empty init and not a site
+  - id: d-certfactory
+    match: 'CertificateFactory\.getInstance|\.generateCertificates?\('
+    verdict: site
+    why: R6, certificate load (X.509)
+  - id: d-keystore-type
+    match: 'KeyStore\.getInstance'
+    verdict: not-a-site
+    why: the type names a container format, not an algorithm
+  - id: d-javadoc
+    match: 'RS256 / RSA inside javadoc or comments'
+    verdict: not-a-site
+    why: comment
+sites:
+  - {path: clients/src/main/java/org/apache/kafka/common/config/SaslConfigs.java, line: 207, asset: "RS256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-lit, note: default assertion algorithm literal}
+  - {path: clients/src/main/java/org/apache/kafka/common/config/SaslConfigs.java, line: 413, asset: "ES256, RS256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-lit, note: valid-values list in the config definition}
+  - {path: clients/src/main/java/org/apache/kafka/common/config/internals/BrokerSecurityConfigs.java, line: 207, asset: "ES256, RS256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-lit, note: valid-values list in the config definition}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 58, asset: "RS256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-lit, note: JOSE algorithm constant}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 59, asset: "ES256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-lit, note: JOSE algorithm constant}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 94, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-keyspec, note: PKCS8EncodedKeySpec constructor loads the private key}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 105, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: key algorithm literal returned for RS256}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 106, asset: "EC", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: key algorithm literal returned for ES256}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 112, asset: "SHA256withRSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: Signature.getInstance with a literal}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 116, asset: "SHA256withECDSAinP1363Format", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: Signature.getInstance with a literal}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 242, asset: "TLS-KEX-LIBRARY-DEFAULT", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-tls-ctx, note: SSLContext.getInstance (provider variant); no groups site in the file}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 244, asset: "TLS-KEX-LIBRARY-DEFAULT", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-tls-ctx, note: SSLContext.getInstance; no groups site in the file}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 428, asset: "RSA, DSA, EC", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: quoted key algorithm list passed to keyFactories}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 522, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-keyspec, note: PKCS8EncodedKeySpec constructor loads the private key}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 97, asset: "PUBLIC-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-nonliteral-getinstance, note: KeyFactory.getInstance with a computed algorithm}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 378, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-keystore-load, note: KeyStore.load of the configured key or trust store file}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 462, asset: "PUBLIC-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-nonliteral-getinstance, note: KeyFactory.getInstance with a variable algorithm}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 506, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-certfactory, note: CertificateFactory.getInstance X.509}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 507, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-certfactory, note: generateCertificate on a continuation line (another listed call)}
+rejected:
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 524, why: "EncryptedPrivateKeyInfo wrapper, the PKCS8 spec at 522 is the site"}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 86, why: "EncryptedPrivateKeyInfo parse is a step of the key load whose single site is the PKCS8 spec at 94 (multi-step operations count once, B.3)"}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 111, why: "project-defined constant, not a listed algorithm constant or literal (B.3 b); the literal at 58 is the site"}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 113, why: "project-defined constant, not a listed algorithm constant or literal (B.3 b); the literal at 59 is the site"}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/CommonNameLoggingTrustManagerFactoryWrapper.java, line: 400, why: delegating getPublicKey override}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 473, why: "KeyStore load(null, null) is an empty store init, not a load"}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 486, why: "KeyStore load(null, null) is an empty store init, not a load"}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 375, why: "KeyStore.getInstance(type) names a container format"}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 472, why: "KeyStore.getInstance of the default type, container format"}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 485, why: "KeyStore.getInstance of the default type, container format"}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 526, why: "SecretKeyFactory for password-based encryption, symmetric"}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 528, why: "Cipher.getInstance for password-based key encryption, symmetric"}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 540, why: "generatePrivate completes the key load whose site is the PKCS8 spec at 522"}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 88, why: "SecretKeyFactory for password-based encryption, symmetric"}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 90, why: "Cipher.getInstance for password-based key encryption, symmetric"}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 98, why: "generatePrivate completes the key load whose site is the PKCS8 spec at 94"}
+falsePositives: []
