@@ -1,8 +1,8 @@
 package signatures_test
 
 import (
-	"io"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
