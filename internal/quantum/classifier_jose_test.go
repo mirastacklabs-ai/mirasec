@@ -15,7 +15,9 @@ func TestClassifier_JOSEAndJCASignatureNames(t *testing.T) {
 		priority string
 	}{
 		{"RS256", true, "P1"}, {"RS512", true, "P1"}, {"ES256", true, "P1"}, {"ES256K", true, "P1"},
-		{"PS256", true, "P1"}, {"PS384", true, "P1"}, {"EDDSA", true, "P0"},
+		{"PS256", true, "P1"}, {"PS384", true, "P1"},
+		// direct JCA names stay P0
+		{"EDDSA", true, "P0"}, {"ED25519", true, "P0"},
 		{"SHA256WITHECDSAINP1363FORMAT", true, "P0"}, {"SHA256WITHRSA", true, "P0"},
 		{"SECURERANDOM", false, "P3"},
 	}

@@ -50,7 +50,7 @@ A signature with `language: java` also applies to Kotlin (`.kt`, `.kts`), Scala 
 
 ### JOSE algorithm names
 
-`jose-algorithms` detects exact quoted literals of JWS algorithm names (`"RS256"`, `"ES256"`, `"PS512"`, ...) in JVM files, with confidence 0.6. The policy classifies the RSA, ECDSA and RSASSA-PSS JWS names as quantum-vulnerable with priority **P1**, one below a direct JCA call (P0): the signature is made by the JWT library, the literal only names the configured algorithm. EdDSA stays P0 (elliptic-curve family). Unquoted names, longer tokens (`"RS2560"`) and non-JVM files are not matched; JavaScript and TypeScript rules come later.
+`jose-algorithms` detects exact quoted literals of JWS algorithm names (`"RS256"`, `"ES256"`, `"PS512"`, ...) in JVM files, with confidence 0.6. The policy classifies the RSA, ECDSA and RSASSA-PSS JWS names as quantum-vulnerable with priority **P1**, one below a direct JCA call (P0): the signature is made by the JWT library, the literal only names the configured algorithm. `"EdDSA"` is not matched as a literal; a direct `Signature.getInstance("EdDSA")` or `("Ed25519")` is a JCA call and stays P0. Unquoted names, longer tokens (`"RS2560"`) and non-JVM files are not matched; JavaScript and TypeScript rules come later.
 
 ## Quantum policy
 

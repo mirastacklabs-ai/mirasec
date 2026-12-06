@@ -68,7 +68,10 @@ func TestEmbeddedCodescanRules(t *testing.T) {
 			[]string{"EC@1", "RSA@1"}},
 		{"python generate", "k.py", "a = rsa.generate_private_key(public_exponent=3, key_size=2048)\nb = ec.generate_private_key(c)\n",
 			[]string{"EC@2", "RSA@1"}},
+		{"direct eddsa", "T.java", `Signature.getInstance("EdDSA");`, []string{"EdDSA@1"}},
+		{"direct ed25519", "T.java", `Signature.getInstance("Ed25519");`, []string{"Ed25519@1"}},
 		// negatives
+		{"eddsa literal is not a JOSE name", "T.java", `String a = "EdDSA";`, nil},
 		{"hybrid comment", "T.java", "// hybrid mode\n", nil},
 		{"gradle group", "deps.gradle", "compile group: 'x', name: 'y'\n", nil},
 		{"jws longer literal", "T.java", `String s = "RS2560";`, nil},
