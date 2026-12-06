@@ -1,7 +1,7 @@
 {
   "name": "mirasec",
   "version": "0.1.0",
-  "description": "Quantum-readiness scanner: CBOMs for code, TLS endpoints and networks",
+  "description": "Quantum-readiness scanner: CBOMs for code and TLS endpoints",
   "author": {"name": "Mirastack Labs"},
   "repository": "https://github.com/mirastacklabs-ai/mirasec",
   "homepage": "https://github.com/mirastacklabs-ai/mirasec",
