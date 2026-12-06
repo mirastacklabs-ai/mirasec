@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -272,8 +273,8 @@ func TestEngine_LocalPath_SymlinkRootIsScanned(t *testing.T) {
 }
 
 func TestEngine_LocalPath_UnreadableRootFailsAndCleansArtifacts(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root can read anything")
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
+		t.Skip("root can read anything; chmod 0 does not make a directory unreadable on Windows")
 	}
 	scanID := uuid.NewV5(uuid.NamespaceDNS, "local-unreadable")
 	st := newSeededStore(t, scanID)

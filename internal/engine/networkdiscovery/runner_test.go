@@ -5,11 +5,15 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"testing"
 	"time"
 )
 
 func TestRunCmdAndParse_ParsesHost(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX sh script and Unix paths")
+	}
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("needs a POSIX sh (not on Windows runners)")
 	}
