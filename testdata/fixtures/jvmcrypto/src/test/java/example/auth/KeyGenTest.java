@@ -8,6 +8,6 @@ public class KeyGenTest {
         KeyPairGenerator.getInstance("EC"); // mirasec:expect EC
         KeyPairGenerator.getInstance("DSA"); // mirasec:expect DSA
         Signature.getInstance("SHA256withECDSA"); // mirasec:expect SHA256withECDSA
-        new SecureRandom();
+        new SecureRandom(); // mirasec:safe SecureRandom
     }
 }

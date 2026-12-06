@@ -27,7 +27,7 @@ func TestApp_ScanSource_JVMCryptoEverySite(t *testing.T) {
 		t.Fatalf("markers: %d, %v", len(marks), err)
 	}
 	var want []string
-	for _, m := range marks {
+	for _, m := range fixturemarks.Vulnerable(marks) {
 		want = append(want, fmt.Sprintf("%s %s:%d", strings.ToUpper(m.Name), m.Path, m.Line))
 	}
 

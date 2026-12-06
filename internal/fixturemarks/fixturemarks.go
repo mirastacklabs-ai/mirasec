@@ -1,5 +1,6 @@
 // Package fixturemarks reads the expectation markers of the regression
-// fixtures: a line ending in "mirasec:expect NAME" must be reported once.
+// fixtures: a line ending in "mirasec:expect NAME" must be reported once as a
+// vulnerable site; "mirasec:safe NAME" is reported once but is not vulnerable.
 package fixturemarks
 
 import (
@@ -15,9 +16,24 @@ type Mark struct {
 	Path string // slash-separated, relative to the fixture root
 	Line int    // 1-based
 	Name string // the algorithm as written in the marker
+	Safe bool   // reported as an asset but not quantum-vulnerable
 }
 
-const marker = "mirasec:expect "
+const (
+	marker     = "mirasec:expect "
+	safeMarker = "mirasec:safe "
+)
+
+// Vulnerable returns the marks that must be reported as vulnerable.
+func Vulnerable(marks []Mark) []Mark {
+	var out []Mark
+	for _, m := range marks {
+		if !m.Safe {
+			out = append(out, m)
+		}
+	}
+	return out
+}
 
 // Load returns every marker under root, ordered by walk order.
 func Load(root string) ([]Mark, error) {
@@ -37,8 +53,11 @@ func Load(root string) ([]Mark, error) {
 		}
 		sc := bufio.NewScanner(f)
 		for line := 1; sc.Scan(); line++ {
-			if i := strings.Index(sc.Text(), marker); i >= 0 {
-				marks = append(marks, Mark{Path: filepath.ToSlash(rel), Line: line, Name: strings.TrimSpace(sc.Text()[i+len(marker):])})
+			text := sc.Text()
+			if i := strings.Index(text, marker); i >= 0 {
+				marks = append(marks, Mark{Path: filepath.ToSlash(rel), Line: line, Name: strings.TrimSpace(text[i+len(marker):])})
+			} else if i := strings.Index(text, safeMarker); i >= 0 {
+				marks = append(marks, Mark{Path: filepath.ToSlash(rel), Line: line, Name: strings.TrimSpace(text[i+len(safeMarker):]), Safe: true})
 			}
 		}
 		return sc.Err()

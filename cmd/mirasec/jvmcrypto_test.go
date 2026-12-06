@@ -20,8 +20,8 @@ func TestCLI_ScanSource_SarifEverySite(t *testing.T) {
 		t.Fatalf("markers: %d, %v", len(marks), err)
 	}
 	var want []string
-	for _, m := range marks {
-		want = append(want, fmt.Sprintf("%s/%s:%d", root, m.Path, m.Line))
+	for _, m := range fixturemarks.Vulnerable(marks) {
+		want = append(want, fmt.Sprintf("%s/%s:%d %s", root, m.Path, m.Line, strings.ToLower(m.Name)))
 	}
 	code, out, errs := runArgs("scan", "source", root, "--format", "sarif", "--data-dir", t.TempDir())
 	if code != 1 {
@@ -31,6 +31,7 @@ func TestCLI_ScanSource_SarifEverySite(t *testing.T) {
 	var log struct {
 		Runs []struct {
 			Results []struct {
+				RuleID    string `json:"ruleId"`
 				Locations []struct {
 					P struct {
 						A struct {
@@ -50,11 +51,12 @@ func TestCLI_ScanSource_SarifEverySite(t *testing.T) {
 	var got []string
 	for _, r := range log.Runs[0].Results {
 		p := r.Locations[0].P
-		got = append(got, fmt.Sprintf("%s:%d", p.A.URI, p.R.StartLine))
+		// the rule id ends in the algorithm: mirasec/public-key-shor/<algorithm>
+		got = append(got, fmt.Sprintf("%s:%d %s", p.A.URI, p.R.StartLine, r.RuleID[strings.LastIndex(r.RuleID, "/")+1:]))
 	}
 	sort.Strings(got)
 	sort.Strings(want)
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("SARIF sites differ.\n got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		t.Fatalf("SARIF sites (file:line algorithm) differ.\n got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

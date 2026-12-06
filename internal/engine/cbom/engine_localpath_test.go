@@ -388,11 +388,9 @@ func TestEngine_JVMCrypto_OccurrencesCoverEverySite(t *testing.T) {
 	root, _ := filepath.Abs(fixtureJVMCrypto)
 	_, bom := runLocal(t, st, scanID, root)
 
-	type site struct {
-		name, loc string
-		line      int
-	}
-	have := map[site]bool{}
+	// the exact multiset of (algorithm, file, line) over all occurrences must
+	// equal the markers: no misses, no extras, no duplicates
+	var have []string
 	comps, _ := bom["components"].([]any)
 	for _, c := range comps {
 		m := c.(map[string]any)
@@ -411,12 +409,16 @@ func TestEngine_JVMCrypto_OccurrencesCoverEverySite(t *testing.T) {
 		occs, _ := ev["occurrences"].([]any)
 		for _, o := range occs {
 			om := o.(map[string]any)
-			have[site{strings.ToUpper(name), om["location"].(string), int(om["line"].(float64))}] = true
+			have = append(have, fmt.Sprintf("%s %s:%d", strings.ToUpper(name), om["location"], int(om["line"].(float64))))
 		}
 	}
+	var want []string
 	for _, mk := range marks {
-		if !have[site{strings.ToUpper(mk.Name), mk.Path, mk.Line}] {
-			t.Errorf("no occurrence of %s at %s:%d", mk.Name, mk.Path, mk.Line)
-		}
+		want = append(want, fmt.Sprintf("%s %s:%d", strings.ToUpper(mk.Name), mk.Path, mk.Line))
+	}
+	sort.Strings(have)
+	sort.Strings(want)
+	if strings.Join(have, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("occurrences differ.\n got:\n%s\nwant:\n%s", strings.Join(have, "\n"), strings.Join(want, "\n"))
 	}
 }
