@@ -192,7 +192,7 @@ func (g GroundTruth) Validate() error {
 			add("site %s: scope %q is not valid", id, s.Scope)
 		case s.Scope != scanner.Scope(s.Path):
 			// B.4 exception: inline #[cfg(test)] modules in .rs files.
-			if !(strings.EqualFold(path.Ext(s.Path), ".rs") && s.Scope == scanner.ScopeTest && scanner.Scope(s.Path) == scanner.ScopeMain) {
+			if !strings.EqualFold(path.Ext(s.Path), ".rs") || s.Scope != scanner.ScopeTest || scanner.Scope(s.Path) != scanner.ScopeMain {
 				add("site %s: scope %q != scanner.Scope %q", id, s.Scope, scanner.Scope(s.Path))
 			}
 		}
