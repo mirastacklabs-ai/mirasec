@@ -37,3 +37,11 @@ cross: ## build for all release platforms
 	  os=$${p%/*}; arch=$${p#*/}; echo "== $$os/$$arch"; \
 	  $(DOCKER) -e CGO_ENABLED=0 -e GOOS=$$os -e GOARCH=$$arch $(GO_IMAGE) go build -o /dev/null ./... || exit 1; \
 	done
+
+.PHONY: plugin-validate skills-check
+
+plugin-validate:
+	./scripts/validate-plugin.sh
+
+skills-check:
+	./scripts/check-skills-mirror.sh
