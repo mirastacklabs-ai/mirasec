@@ -1,0 +1,29 @@
+name: synthetic
+repo: example/synthetic
+commit: 0123456789abcdef0123456789abcdef01234567
+license: Apache-2.0
+extensions: [.c, .h]
+expect:
+  coverage: complete
+  exitCode: 1
+dirs:
+  main: [src]
+  test: [test]
+method:
+  apiList: synthetic
+  greps: ['RSA_']
+  candidates: 3
+decisions:
+  - id: d-free
+    match: '_free'
+    verdict: not-a-site
+    why: lifecycle
+sites:
+  - {path: src/a.c, line: 10, asset: RSA, class: signature, quantumVulnerable: true, scope: main, note: n}
+  - {path: src/a.c, line: 20, asset: DH, class: key-establishment, quantumVulnerable: true, scope: main, note: n}
+  - {path: src/a.c, line: 30, asset: TLS-KEX-HYBRID-MLKEM, class: key-establishment, quantumVulnerable: false, pqcReady: true, scope: main, note: n}
+  - {path: test/t.c, line: 5, asset: RSA, class: signature, quantumVulnerable: true, scope: test, note: n}
+rejected:
+  - {path: src/a.c, line: 99, why: free}
+falsePositives:
+  - {path: src/b.c, line: 7, asset: EC, reason: macro}
