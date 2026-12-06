@@ -17,10 +17,19 @@ var (
 )
 
 var (
-	reAESBits  = regexp.MustCompile(`(128|192|256)`)
-	reSHABits  = regexp.MustCompile(`(224|256|384|512)`)
-	oidSHA2    = map[string]string{"224": "2.16.840.1.101.3.4.2.4", "256": "2.16.840.1.101.3.4.2.1", "384": "2.16.840.1.101.3.4.2.2", "512": "2.16.840.1.101.3.4.2.3"}
-	oidSHA3    = map[string]string{"224": "2.16.840.1.101.3.4.2.7", "256": "2.16.840.1.101.3.4.2.8", "384": "2.16.840.1.101.3.4.2.9", "512": "2.16.840.1.101.3.4.2.10"}
+	reAESBits = regexp.MustCompile(`(128|192|256)`)
+	reSHABits = regexp.MustCompile(`(224|256|384|512)`)
+	oidSHA2   = map[string]string{"224": "2.16.840.1.101.3.4.2.4", "256": "2.16.840.1.101.3.4.2.1", "384": "2.16.840.1.101.3.4.2.2", "512": "2.16.840.1.101.3.4.2.3"}
+	oidSHA3   = map[string]string{"224": "2.16.840.1.101.3.4.2.7", "256": "2.16.840.1.101.3.4.2.8", "384": "2.16.840.1.101.3.4.2.9", "512": "2.16.840.1.101.3.4.2.10"}
+	// signature-with-hash OIDs by lowercased, separator-free name
+	oidSigWith = map[string]string{
+		"sha1withrsa": "1.2.840.113549.1.1.5", "sha224withrsa": "1.2.840.113549.1.1.14", "sha256withrsa": "1.2.840.113549.1.1.11",
+		"sha384withrsa": "1.2.840.113549.1.1.12", "sha512withrsa": "1.2.840.113549.1.1.13",
+		"sha1withecdsa": "1.2.840.10045.4.1", "sha224withecdsa": "1.2.840.10045.4.3.1", "sha256withecdsa": "1.2.840.10045.4.3.2",
+		"sha384withecdsa": "1.2.840.10045.4.3.3", "sha512withecdsa": "1.2.840.10045.4.3.4",
+	}
+	reJOSE     = regexp.MustCompile(`^(rs|ps|es)(256|384|512)k?$`)
+	fnsDRBG    = []string{"generate"}
 	oidHMACSHA = map[string]string{"1": "1.2.840.113549.2.7", "224": "1.2.840.113549.2.8", "256": "1.2.840.113549.2.9", "384": "1.2.840.113549.2.10", "512": "1.2.840.113549.2.11"}
 	// AES OIDs by mode then key size
 	oidAES = map[string]map[string]string{
@@ -84,6 +93,15 @@ func canonicalizeAlgorithm(name string, keyLength any) map[string]any {
 		primitive, fns = "kem", fnsKEM
 	case hasAny(l, "mldsa", "dilithium", "slhdsa", "sphincs", "falcon", "fndsa"):
 		primitive, fns = "signature", fnsSignature
+	case hasAny(l, "prng", "drbg") || strings.HasPrefix(l, "securerandom"):
+		primitive, fns = "drbg", fnsDRBG
+	case reJOSE.MatchString(l):
+		// JOSE/JWT algorithm names (RS256, PS384, ES512, ...)
+		primitive, fns = "signature", fnsSignature
+	case strings.Contains(l, "with") && hasAny(l, "withrsa", "withecdsa", "withdsa"):
+		// JCA signature names: <hash>with<key algorithm>[format]
+		primitive, fns = "signature", fnsSignature
+		oid = oidSigWith[l]
 	case hasAny(l, "chacha") && hasAny(l, "poly1305"):
 		primitive, fns = "ae", fnsSymmetric
 	case hasPrefixAny(l, "chacha", "salsa"):

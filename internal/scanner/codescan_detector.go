@@ -10,8 +10,10 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	uuid "github.com/gofrs/uuid/v5"
@@ -115,6 +117,22 @@ func getSourceCodeLanguages() []string {
 	}
 }
 
+// languageCompatible reports whether a signature written for sigLang applies to a
+// file of fileLang. An empty side applies everywhere. The JVM languages share the
+// Java crypto APIs, so Java signatures also apply to Kotlin, Scala and Groovy files.
+func languageCompatible(sigLang, fileLang string) bool {
+	if sigLang == "" || fileLang == "" || strings.EqualFold(sigLang, fileLang) {
+		return true
+	}
+	if strings.EqualFold(sigLang, "java") {
+		switch strings.ToLower(fileLang) {
+		case "kotlin", "scala", "groovy":
+			return true
+		}
+	}
+	return false
+}
+
 // detectLanguageByExtension returns a best-effort language name using the file
 // extension or common manifest filenames. This is intentionally simple and
 // uses extension heuristics as requested.
@@ -146,6 +164,10 @@ func detectLanguageByExtension(path string) string {
 		return "swift"
 	case ".kt", ".kts":
 		return "kotlin"
+	case ".scala", ".sc":
+		return "scala"
+	case ".groovy":
+		return "groovy"
 	case ".cs":
 		return "csharp"
 	case ".php":
@@ -290,8 +312,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	// prepare compiled regex patterns per signature
 	type sigPattern struct {
 		sig       store.Signature
-		regexps   []*regexp.Regexp
-		regexIDs  []string // parallel to regexps: the pattern's own signatureId, when set
+		regexps   []compiledPattern
 		manifests []string
 	}
 
@@ -305,6 +326,9 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 				Type        string      `json:"type"`
 				Value       interface{} `json:"value"`
 				Scope       string      `json:"scope"`
+				Confidence  *float64    `json:"confidence"`
+				Name        string      `json:"name"`
+				AssetType   string      `json:"assetType"`
 			}
 			if err := json.Unmarshal([]byte(s.PatternsJSON), &parsed); err == nil {
 				for _, p := range parsed {
@@ -336,8 +360,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							prometheusCompileErrors.WithLabelValues("codescan", "regex").Inc()
 							continue
 						}
-						sp.regexps = append(sp.regexps, re)
-						sp.regexIDs = append(sp.regexIDs, strings.TrimSpace(p.SignatureId))
+						sp.regexps = append(sp.regexps, compiledPattern{re: re, id: strings.TrimSpace(p.SignatureId), name: strings.TrimSpace(p.Name), assetType: strings.TrimSpace(p.AssetType), confidence: patternConfidence(p.Confidence)})
 						prometheusPatternsCompiled.WithLabelValues("codescan", "regex").Inc()
 						continue
 					}
@@ -345,8 +368,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 					if valStr != "" {
 						re, err := regexp.Compile(valStr)
 						if err == nil {
-							sp.regexps = append(sp.regexps, re)
-							sp.regexIDs = append(sp.regexIDs, strings.TrimSpace(p.SignatureId))
+							sp.regexps = append(sp.regexps, compiledPattern{re: re, id: strings.TrimSpace(p.SignatureId), name: strings.TrimSpace(p.Name), assetType: strings.TrimSpace(p.AssetType), confidence: patternConfidence(p.Confidence)})
 							prometheusPatternsCompiled.WithLabelValues("codescan", "regex").Inc()
 						} else {
 							logging.Logger.Warnw("unsupported pattern type or invalid regex", "signature", s.ID, "type", p.Type, "value", valStr, "error", err)
@@ -371,8 +393,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							prometheusCompileErrors.WithLabelValues("codescan", "regex").Inc()
 							continue
 						}
-						sp.regexps = append(sp.regexps, re)
-						sp.regexIDs = append(sp.regexIDs, "")
+						sp.regexps = append(sp.regexps, compiledPattern{re: re, confidence: defaultPatternConfidence})
 						prometheusPatternsCompiled.WithLabelValues("codescan", "regex").Inc()
 					}
 				}
@@ -443,7 +464,18 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	fileCh := make(chan string, 256)
 	var mu sync.Mutex
 	var fileLangMu sync.RWMutex
-	var dets []models.Detection
+	var dets []orderedDetection
+	var dropped atomic.Int64
+	// add appends a detection unless the per-scan cap is reached (then it is counted as dropped).
+	add := func(od orderedDetection) {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(dets) >= maxDetectionsPerScan {
+			dropped.Add(1)
+			return
+		}
+		dets = append(dets, od)
+	}
 
 	// advanced detection: if extension-based detection didn't find a language,
 	// attempt content heuristics while scanning files. We update fileLang in-place
@@ -499,39 +531,35 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 					logging.Logger.Debugw("advanced language detection inconclusive", "file", path)
 				}
 			}
+			lineIdx := newLineIndex(content)
+			hintSeen := map[string]bool{}
 			for _, p := range patterns {
-				// indicate we are evaluating this file against this signature
-				logging.Logger.Infow("evaluating file against signature", "signature", p.sig.ID, "file", path)
+				logging.Logger.Debugw("evaluating file against signature", "signature", p.sig.ID, "file", path)
 				// language filtering: skip signatures that target a different language
 				fileLangMu.RLock()
 				flang := fileLang[path]
 				fileLangMu.RUnlock()
-				if p.sig.Language != "" && flang != "" && !strings.EqualFold(p.sig.Language, flang) {
+				if !languageCompatible(p.sig.Language, flang) {
 					logging.Logger.Debugw("skipping signature due to language mismatch", "signature", p.sig.ID, "sigLang", p.sig.Language, "fileLang", flang, "file", path)
 					continue
 				}
-				// check manifests
-				matched := false
+				detLang := flang
+				if detLang == "" {
+					detLang = p.sig.Language
+				}
+				// check manifests (a hit never skips the regex patterns below)
 				for _, m := range p.manifests {
 					if strings.EqualFold(filepath.Base(path), m) || strings.Contains(content, m) {
-						// attempt to locate manifest occurrence index for richer evidence
-						line := 0
-						offset := 0
+						line, offset := 0, 0
 						snippet := m
 						if idx := strings.Index(content, m); idx >= 0 {
-							prefix := content[:idx]
-							line = strings.Count(prefix, "\n") + 1
-							lastNL := strings.LastIndex(prefix, "\n")
-							if lastNL >= 0 {
-								offset = idx - lastNL
-							} else {
-								offset = idx + 1
-							}
+							line, offset = lineIdx.pos(idx)
+							snippet = lineIdx.lineText(content, idx)
 						}
 						det := models.Detection{
 							ID:            uuid.Must(uuid.NewV4()),
 							ScanID:        uuid.Nil,
-							Language:      p.sig.Language,
+							Language:      detLang,
 							DetectorName:  "codescan",
 							ComponentName: p.sig.ID,
 							Evidence: []models.Evidence{{
@@ -541,94 +569,52 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 								Offset:    offset,
 								Snippet:   snippet,
 							}},
-							Confidence: p.sig.Priority,
+							Confidence: defaultPatternConfidence,
+							// a manifest or filename match says a file exists; it is never an asset
+							Metadata: map[string]any{"signatureId": p.sig.ID, "hint": true},
 						}
-						mu.Lock()
-						dets = append(dets, det)
-						mu.Unlock()
+						add(orderedDetection{det: det, sigID: p.sig.ID, pattern: -1})
 						prometheusDetectionsFound.WithLabelValues("codescan", "manifest").Inc()
 						prometheusDetectionsBySignature.WithLabelValues("codescan", p.sig.ID).Inc()
-						logging.Logger.Infow("codescan manifest match", "signature", p.sig.ID, "file", path, "manifest", m)
-						matched = true
+						logging.Logger.Debugw("codescan manifest match", "signature", p.sig.ID, "file", path, "manifest", m)
 						break
 					}
 				}
-				if matched {
-					continue
-				}
-				// check regexps
-				for ri, re := range p.regexps {
-					// try to find a match and capture groups if present
-					idxs := re.FindStringSubmatchIndex(content)
-					if idxs != nil {
-						// idxs contains pairs of start/end positions for the full match and capture groups
-						compName := p.sig.ID
-						patternID := ""
-						if ri < len(p.regexIDs) {
-							patternID = p.regexIDs[ri]
-						}
-						// default snippet: full match
-						fullMatch := content[idxs[0]:idxs[1]]
-						snippet := fullMatch
-
-						// prefer first capture group as the detected component name when present
+				// every pattern is evaluated and every match is reported
+				for ri, cp := range p.regexps {
+					all := cp.re.FindAllStringSubmatchIndex(content, maxMatchesPerPattern+1)
+					if len(all) > maxMatchesPerPattern {
+						dropped.Add(int64(len(cp.re.FindAllStringIndex(content, -1)) - maxMatchesPerPattern))
+						all = all[:maxMatchesPerPattern]
+						logging.Logger.Warnw("codescan match limit reached", "signature", p.sig.ID, "file", path, "limit", maxMatchesPerPattern)
+					}
+					for _, idxs := range all {
+						compName := ""
+						// prefer the first capture group as the detected component name when present
 						if len(idxs) >= 4 && idxs[2] >= 0 {
-							if s := strings.TrimSpace(content[idxs[2]:idxs[3]]); s != "" {
-								compName = s
-							}
+							compName = strings.TrimSpace(content[idxs[2]:idxs[3]])
 						}
-
-						// if a second capture group exists, prefer it as the snippet (additional context)
-						if len(idxs) >= 6 && idxs[4] >= 0 {
-							if s := strings.TrimSpace(content[idxs[4]:idxs[5]]); s != "" {
-								snippet = s
-							}
-						} else {
-							// otherwise extract the full source line containing the match for context
-							startIdx := idxs[0]
-							if startIdx < 0 {
-								startIdx = 0
-							}
-							prefix := content[:startIdx]
-							// find line boundaries
-							lastNL := strings.LastIndex(prefix, "\n")
-							var lineStartIdx int
-							if lastNL >= 0 {
-								lineStartIdx = lastNL + 1
-							} else {
-								lineStartIdx = 0
-							}
-							nextNL := strings.Index(content[startIdx:], "\n")
-							var lineEndIdx int
-							if nextNL >= 0 {
-								lineEndIdx = startIdx + nextNL
-							} else {
-								lineEndIdx = len(content)
-							}
-							// slice the line text
-							lineText := content[lineStartIdx:lineEndIdx]
-							snippet = strings.TrimSpace(lineText)
+						if compName == "" {
+							compName = cp.name
 						}
-
-						// compute line and offset (1-based)
-						startIdx := idxs[0]
-						if startIdx < 0 {
-							startIdx = 0
+						// no capture and no name: the match is only a hint
+						hint := compName == ""
+						if hint {
+							// hints are never reported: keep one per signature and file
+							if hintSeen[p.sig.ID] {
+								continue
+							}
+							hintSeen[p.sig.ID] = true
+							compName = p.sig.ID
 						}
-						prefix := content[:startIdx]
-						line := strings.Count(prefix, "\n") + 1
-						lastNL := strings.LastIndex(prefix, "\n")
-						var offset int
-						if lastNL >= 0 {
-							offset = startIdx - lastNL
-						} else {
-							offset = startIdx + 1
+						if isCommentLine(detLang, lineIdx, content, idxs[0]) {
+							continue
 						}
-
+						line, offset := lineIdx.pos(idxs[0])
 						det := models.Detection{
 							ID:            uuid.Must(uuid.NewV4()),
 							ScanID:        uuid.Nil,
-							Language:      p.sig.Language,
+							Language:      detLang,
 							DetectorName:  "codescan",
 							ComponentName: compName,
 							Evidence: []models.Evidence{{
@@ -636,24 +622,24 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 								LineStart: line,
 								LineEnd:   line,
 								Offset:    offset,
-								Snippet:   snippet,
+								Snippet:   lineIdx.lineText(content, idxs[0]),
 							}},
-							Confidence: p.sig.Priority,
+							Confidence: cp.confidence,
 						}
-						// a pattern that names itself (e.g. "rsa-generatekey") is a
-						// more precise algorithm name than the whole signature's id
-						// (only when no capture group already named the algorithm)
 						det.Metadata = map[string]any{"signatureId": p.sig.ID}
-						if patternID != "" && compName == p.sig.ID {
-							det.Metadata["patternId"] = patternID
+						if cp.id != "" {
+							det.Metadata["patternId"] = cp.id
 						}
-						mu.Lock()
-						dets = append(dets, det)
-						mu.Unlock()
+						if cp.assetType != "" {
+							det.Metadata["assetType"] = cp.assetType
+						}
+						if hint {
+							det.Metadata["hint"] = true
+						}
+						add(orderedDetection{det: det, sigID: p.sig.ID, pattern: ri})
 						prometheusDetectionsFound.WithLabelValues("codescan", "regex").Inc()
 						prometheusDetectionsBySignature.WithLabelValues("codescan", p.sig.ID).Inc()
-						logging.Logger.Infow("codescan regex match", "signature", p.sig.ID, "file", path, "regex", re.String(), "detected", compName, "line", line, "offset", offset)
-						break
+						logging.Logger.Debugw("codescan regex match", "signature", p.sig.ID, "file", path, "regex", cp.re.String(), "detected", compName, "line", line, "offset", offset)
 					}
 				}
 			}
@@ -695,7 +681,149 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	// persist the mapping once, after content heuristics have settled (best-effort)
 	writeFileLang()
 
-	return dets, nil
+	d.WalkStats.DroppedMatches = int(dropped.Load())
+	// workers finish in any order: sort so that equal scans give equal output
+	sort.SliceStable(dets, func(i, j int) bool {
+		a, b := dets[i], dets[j]
+		ea, eb := a.det.Evidence[0], b.det.Evidence[0]
+		if ea.File != eb.File {
+			return ea.File < eb.File
+		}
+		if ea.LineStart != eb.LineStart {
+			return ea.LineStart < eb.LineStart
+		}
+		if ea.Offset != eb.Offset {
+			return ea.Offset < eb.Offset
+		}
+		if a.sigID != b.sigID {
+			return a.sigID < b.sigID
+		}
+		return a.pattern < b.pattern
+	})
+	out := make([]models.Detection, len(dets))
+	for i, od := range dets {
+		out[i] = od.det
+	}
+	return out, nil
+}
+
+// maxMatchesPerPattern caps matches per pattern per file; the excess is counted
+// in WalkStats.DroppedMatches.
+const maxMatchesPerPattern = 200
+
+// maxDetectionsPerScan caps the detections of one scan (a variable so tests can
+// lower it); further matches are counted in WalkStats.DroppedMatches.
+var maxDetectionsPerScan = 50000
+
+// defaultPatternConfidence applies when a pattern sets no confidence.
+const defaultPatternConfidence = 0.5
+
+// maxSnippetRunes caps an evidence snippet.
+const maxSnippetRunes = 200
+
+// compiledPattern is one compiled regex of a signature with its own attributes.
+type compiledPattern struct {
+	re         *regexp.Regexp
+	id         string  // the pattern's own signatureId, when set
+	name       string  // component name for patterns without a capture group
+	assetType  string  // optional asset type (algorithm, library, ...)
+	confidence float64 // 0..1
+}
+
+func patternConfidence(c *float64) float64 {
+	if c == nil || *c < 0 || *c > 1 {
+		return defaultPatternConfidence
+	}
+	return *c
+}
+
+// orderedDetection carries the sort keys of a detection.
+type orderedDetection struct {
+	det     models.Detection
+	sigID   string
+	pattern int
+}
+
+// newLineIndex indexes the newline positions of content once per file so that
+// many matches in one file stay linear.
+type lineIndex struct{ nl []int }
+
+func newLineIndex(content string) lineIndex {
+	var nl []int
+	for i := 0; i < len(content); i++ {
+		if content[i] == '\n' {
+			nl = append(nl, i)
+		}
+	}
+	return lineIndex{nl: nl}
+}
+
+// pos returns the 1-based line and column of byte index idx.
+func (l lineIndex) pos(idx int) (line, col int) {
+	n := sort.SearchInts(l.nl, idx) // newlines strictly before idx
+	if n == 0 {
+		return 1, idx + 1
+	}
+	return n + 1, idx - l.nl[n-1]
+}
+
+// lineText returns the trimmed source line containing byte index idx. A line
+// longer than maxSnippetRunes bytes is cut to a byte window centred on idx (so
+// the match start stays inside), and the result is valid UTF-8 with at most
+// maxSnippetRunes runes. It never converts the whole line to runes.
+func (l lineIndex) lineText(content string, idx int) string {
+	start, end := l.lineBounds(content, idx)
+	lo, hi := start, end
+	if hi-lo > maxSnippetRunes {
+		lo = max(start, idx-maxSnippetRunes/2)
+		hi = min(end, lo+maxSnippetRunes)
+		lo = max(start, hi-maxSnippetRunes)
+	}
+	return strings.TrimSpace(strings.ToValidUTF8(content[lo:hi], ""))
+}
+
+// isCommentLine reports whether the line holding idx starts (after leading
+// whitespace) with a comment marker of the file's language: "//", "/*" or a
+// block-comment continuation ("* ", "*/" or a lone "*") for C-like languages,
+// "#" for scripting languages. Line prefixes only: trailing comments and block
+// comment interiors without a leading "*" are not recognised.
+func isCommentLine(lang string, l lineIndex, content string, idx int) bool {
+	var slash, hash bool
+	switch strings.ToLower(lang) {
+	case "java", "kotlin", "scala", "groovy", "go", "c", "cpp", "rust", "javascript", "typescript", "csharp", "swift", "php":
+		slash = true
+	case "python", "ruby", "shell", "yaml":
+		hash = true
+	default:
+		return false
+	}
+	start, end := l.lineBounds(content, idx)
+	t := strings.TrimLeft(content[start:end], " \t")
+	if hash {
+		return strings.HasPrefix(t, "#")
+	}
+	if slash {
+		if strings.HasPrefix(t, "//") || strings.HasPrefix(t, "/*") {
+			return true
+		}
+		if strings.HasPrefix(t, "*") {
+			return len(t) == 1 || t[1] == ' ' || t[1] == '\t' || t[1] == '/' || t[1] == '\r'
+		}
+	}
+	return false
+}
+
+// lineBounds returns the byte range [start, end) of the line containing idx.
+func (l lineIndex) lineBounds(content string, idx int) (start, end int) {
+	n := sort.SearchInts(l.nl, idx)
+	if n > 0 {
+		start = l.nl[n-1] + 1
+	}
+	end = len(content)
+	if n < len(l.nl) {
+		end = l.nl[n]
+	}
+	return start, end
 }
 
 // compileSignatureRegex composes regex flags based on signature tags.

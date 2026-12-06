@@ -101,8 +101,11 @@ func TestNormalizeDetectionsToCrypto_MergesEvidenceOfDuplicates(t *testing.T) {
 	if len(assets) != 1 {
 		t.Fatalf("got %d assets, want 1", len(assets))
 	}
-	if n := len(assets[0].Evidence); n != 2 {
-		t.Fatalf("evidence = %d entries, want 2: %+v", n, assets[0].Evidence)
+	if n := len(assets[0].Evidence); n != 1 {
+		t.Fatalf("evidence = %d entries, want 1 (unique by file and line): %+v", n, assets[0].Evidence)
+	}
+	if assets[0].Evidence[0].Snippet != "one" {
+		t.Fatalf("first snippet must be kept, got %q", assets[0].Evidence[0].Snippet)
 	}
 	if len(a.Evidence) != 1 {
 		t.Fatal("input evidence slice was mutated")
@@ -113,5 +116,33 @@ func TestNormalizeDetectionsToCrypto_EmptyNamesNeverMerged(t *testing.T) {
 	a, b := dupDet("", "K.java", 5, "s1"), dupDet("", "K.java", 5, "s2")
 	if n := len(NormalizeDetectionsToCrypto(uuid.Nil, []models.Detection{a, b})); n != 2 {
 		t.Fatalf("empty-name detections merged: %d assets", n)
+	}
+}
+
+func TestNormalizeDetectionsToCrypto_SkipsHints(t *testing.T) {
+	h := dupDet("pqc-hints", "K.java", 5, "pqc-hints")
+	h.Metadata["hint"] = true
+	r := dupDet("RSA", "K.java", 6, "s")
+	assets := NormalizeDetectionsToCrypto(uuid.Nil, []models.Detection{h, r})
+	if len(assets) != 1 || assets[0].Name != "RSA" {
+		t.Fatalf("hint must not become an asset: %+v", assets)
+	}
+}
+
+func TestNormalizeDetectionsToCrypto_KeepsNameAndDetectedName(t *testing.T) {
+	d := dupDet("SHA256withRSA", "K.java", 5, "sig")
+	d.Metadata["patternId"] = "signature-getinstance"
+	assets := NormalizeDetectionsToCrypto(uuid.Nil, []models.Detection{d})
+	if len(assets) != 1 {
+		t.Fatalf("assets = %d", len(assets))
+	}
+	if assets[0].Name != "SHA256WITHRSA" {
+		t.Fatalf("name = %q, want uppercased detected name (not the pattern id)", assets[0].Name)
+	}
+	if dn, _ := assets[0].Metadata["detectedName"].(string); dn != "SHA256withRSA" {
+		t.Fatalf("detectedName = %q", dn)
+	}
+	if assets[0].Metadata["patternId"] != "signature-getinstance" {
+		t.Fatal("patternId must stay in metadata for traceability")
 	}
 }

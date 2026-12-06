@@ -1,10 +1,19 @@
 {
   "name": "mirasec",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Quantum-readiness scanner: CBOMs for code and TLS endpoints",
-  "author": {"name": "Mirastack Labs"},
+  "author": {
+    "name": "Mirastack Labs"
+  },
   "repository": "https://github.com/mirastacklabs-ai/mirasec",
   "homepage": "https://github.com/mirastacklabs-ai/mirasec",
   "license": "Apache-2.0",
-  "keywords": ["security","cryptography","post-quantum","cbom","cyclonedx","mcp"]
+  "keywords": [
+    "security",
+    "cryptography",
+    "post-quantum",
+    "cbom",
+    "cyclonedx",
+    "mcp"
+  ]
 }

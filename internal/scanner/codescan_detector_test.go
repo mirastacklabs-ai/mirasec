@@ -2,14 +2,17 @@ package scanner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	uuid "github.com/gofrs/uuid/v5"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
@@ -356,5 +359,336 @@ func TestDetector_IgnoresConfigFromScannedTree(t *testing.T) {
 	d.IgnoreDirs = []string{"src"}
 	if dets, _ = d.Detect(context.Background(), tmp); len(dets) != 0 {
 		t.Fatalf("injected IgnoreDirs ignored: %d detections", len(dets))
+	}
+}
+
+// jcaSig is a minimal Java signature with one capture-group pattern per entry.
+func jcaSig(id string, priority float64, patterns ...string) store.Signature {
+	var parts []string
+	for _, p := range patterns {
+		b, _ := json.Marshal(p)
+		parts = append(parts, `{"type":"regex","value":`+string(b)+`}`)
+	}
+	return store.Signature{ID: id, Language: "java", Priority: priority,
+		PatternsJSON: "[" + strings.Join(parts, ",") + "]"}
+}
+
+func detectDir(t *testing.T, sigs []store.Signature, workers int, files map[string]string) []models.Detection {
+	t.Helper()
+	tmp := t.TempDir()
+	for name, body := range files {
+		p := filepath.Join(tmp, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := NewCodescanDetector(&fakeStoreForDetector{sigs: sigs})
+	d.NumWorkers = workers
+	dets, err := d.Detect(context.Background(), tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dets
+}
+
+const kpgPattern = `\bKeyPairGenerator\.getInstance\s*\(\s*"([^"\n]+)"`
+
+func TestDetector_ReportsEveryMatchInAFile(t *testing.T) {
+	src := "class G {\n  void m() throws Exception {\n    // x\n    KeyPairGenerator.getInstance(\"RSA\");\n    KeyPairGenerator.getInstance(\"EC\");\n    KeyPairGenerator.getInstance(\"DSA\");\n  }\n}\n"
+	dets := detectDir(t, []store.Signature{jcaSig("kpg", 9, kpgPattern)}, 2, map[string]string{"Gen.java": src})
+	var got []string
+	for _, d := range dets {
+		got = append(got, fmt.Sprintf("%s@%d", d.ComponentName, d.Evidence[0].LineStart))
+	}
+	if strings.Join(got, ",") != "RSA@4,EC@5,DSA@6" {
+		t.Fatalf("got %v, want RSA@4,EC@5,DSA@6", got)
+	}
+}
+
+func TestDetector_EveryPatternOfASignatureIsEvaluated(t *testing.T) {
+	src := "class A {\n  Object b = \"BBB\";\n  int x;\n  int y;\n  Object a = \"AAA\";\n}\n"
+	sig := jcaSig("two", 1, `"(AAA)"`, `"(BBB)"`)
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{"A.java": src})
+	if len(dets) != 2 || dets[0].ComponentName != "BBB" || dets[1].ComponentName != "AAA" {
+		t.Fatalf("want BBB (line 2) then AAA (line 5), got %+v", dets)
+	}
+}
+
+func TestDetector_SnippetIsTheSourceLineNotTheNextLine(t *testing.T) {
+	src := "class T {\n  void m() { KeyPairGenerator.getInstance(\"RSA\") }\n}\n"
+	sig := jcaSig("kpg", 9, `\bKeyPairGenerator\.getInstance\s*\(\s*"([^"\n]+)"\s*\)\s*([^;\n]*)`)
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{"T.java": src})
+	if len(dets) != 1 {
+		t.Fatalf("dets=%d", len(dets))
+	}
+	if got := dets[0].Evidence[0].Snippet; got != `void m() { KeyPairGenerator.getInstance("RSA") }` {
+		t.Fatalf("snippet = %q", got)
+	}
+}
+
+func TestDetector_ConfidenceFromPatternNotPriority(t *testing.T) {
+	sig := store.Signature{ID: "c", Language: "java", Priority: 9,
+		PatternsJSON: `[{"type":"regex","value":"\"(AAA)\"","confidence":0.6},{"type":"regex","value":"\"(BBB)\""}]`}
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{"A.java": "\"AAA\"\n\"BBB\"\n"})
+	if len(dets) != 2 || dets[0].Confidence != 0.6 || dets[1].Confidence != 0.5 {
+		t.Fatalf("confidences: %+v", dets)
+	}
+}
+
+func TestDetector_OutputOrderIsDeterministic(t *testing.T) {
+	files := map[string]string{}
+	for i := 0; i < 30; i++ {
+		files[fmt.Sprintf("p/F%02d.java", i)] = "KeyPairGenerator.getInstance(\"RSA\");\nKeyPairGenerator.getInstance(\"EC\");\n"
+	}
+	sigs := []store.Signature{jcaSig("kpg", 9, kpgPattern)}
+	key := func(dets []models.Detection) string {
+		var b strings.Builder
+		for _, d := range dets {
+			e := d.Evidence[0]
+			fmt.Fprintf(&b, "%s|%d|%d|%s\n", filepath.Base(e.File), e.LineStart, e.Offset, d.ComponentName)
+		}
+		return b.String()
+	}
+	tmpFiles := files
+	a := key(detectDir(t, sigs, 8, tmpFiles))
+	b := key(detectDir(t, sigs, 8, tmpFiles))
+	if a != b {
+		t.Fatalf("output order differs between runs:\n%s\n---\n%s", a, b)
+	}
+}
+
+func sigWithPatterns(id, lang, patternsJSON string) store.Signature {
+	return store.Signature{ID: id, Language: lang, PatternsJSON: patternsJSON}
+}
+
+func TestDetector_PatternNameAndAssetType(t *testing.T) {
+	src := "SecureRandom r = new SecureRandom();\nKeyPairGenerator.getInstance(\"RSA\");\nnothing here\n"
+	sigs := []store.Signature{
+		sigWithPatterns("sr", "java", `[{"type":"regex","value":"\\bnew\\s+SecureRandom\\s*\\(","name":"SecureRandom","assetType":"algorithm"}]`),
+		// a capture group wins over name
+		sigWithPatterns("kp", "java", `[{"type":"regex","value":"\\bKeyPairGenerator\\.getInstance\\(\"([A-Z]+)\"","name":"Ignored"}]`),
+		// no capture, no name: a hint
+		sigWithPatterns("hint", "java", `[{"type":"regex","value":"nothing here"}]`),
+		sigWithPatterns("lib", "java", `[{"type":"regex","value":"\\bSecureRandom r\\b","name":"org.example","assetType":"library"}]`),
+	}
+	dets := detectDir(t, sigs, 1, map[string]string{"A.java": src})
+	by := map[string]models.Detection{}
+	for _, d := range dets {
+		sid, _ := d.Metadata["signatureId"].(string)
+		by[sid] = d
+	}
+	if by["sr"].ComponentName != "SecureRandom" {
+		t.Fatalf("name pattern: %q", by["sr"].ComponentName)
+	}
+	if by["kp"].ComponentName != "RSA" {
+		t.Fatalf("capture must win over name: %q", by["kp"].ComponentName)
+	}
+	if h, _ := by["hint"].Metadata["hint"].(bool); !h {
+		t.Fatalf("capture-less, name-less pattern must be a hint: %+v", by["hint"])
+	}
+	if h, _ := by["sr"].Metadata["hint"].(bool); h {
+		t.Fatal("named pattern must not be a hint")
+	}
+	if at, _ := by["lib"].Metadata["assetType"].(string); at != "library" {
+		t.Fatalf("assetType = %v", by["lib"].Metadata["assetType"])
+	}
+}
+
+func TestDetector_ManifestMatchesAreHints(t *testing.T) {
+	dets := detectDir(t, []store.Signature{{ID: "pkg", PatternsJSON: "manifest:package.json"}}, 1,
+		map[string]string{"package.json": "{}"})
+	if len(dets) != 1 {
+		t.Fatalf("dets=%d", len(dets))
+	}
+	if h, _ := dets[0].Metadata["hint"].(bool); !h {
+		t.Fatalf("manifest match must be a hint: %+v", dets[0].Metadata)
+	}
+}
+
+func TestDetector_JVMLanguageFamilySharesJavaRules(t *testing.T) {
+	call := "KeyPairGenerator.getInstance(\"RSA\")\n"
+	dets := detectDir(t, []store.Signature{jcaSig("kpg", 9, kpgPattern)}, 2, map[string]string{
+		"a/P.scala":  "package b\n\nobject P { java.security." + call + "}\n",
+		"a/K.kt":     "package b\nfun f() = " + call,
+		"a/X.groovy": "package b\n" + call,
+		"a/S.sc":     call,
+		"a/Y.py":     call,
+	})
+	got := map[string]string{}
+	for _, d := range dets {
+		got[filepath.Base(d.Evidence[0].File)] = d.Language
+	}
+	want := map[string]string{"P.scala": "scala", "K.kt": "kotlin", "X.groovy": "groovy", "S.sc": "scala"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v (a .py file must not match Java rules)", got, want)
+	}
+	for f, l := range want {
+		if got[f] != l {
+			t.Fatalf("%s: language %q, want %q (all: %v)", f, got[f], l, got)
+		}
+	}
+}
+
+func TestLanguageCompatible(t *testing.T) {
+	cases := []struct {
+		sig, file string
+		want      bool
+	}{
+		{"java", "java", true}, {"Java", "java", true}, {"java", "kotlin", true}, {"java", "scala", true},
+		{"java", "groovy", true}, {"java", "python", false}, {"java", "go", false}, {"kotlin", "java", false},
+		{"", "python", true}, {"java", "", true}, {"go", "go", true},
+	}
+	for _, c := range cases {
+		if got := languageCompatible(c.sig, c.file); got != c.want {
+			t.Errorf("languageCompatible(%q,%q) = %v, want %v", c.sig, c.file, got, c.want)
+		}
+	}
+}
+
+func writeFiles(t *testing.T, files map[string]string) string {
+	t.Helper()
+	tmp := t.TempDir()
+	for name, body := range files {
+		p := filepath.Join(tmp, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return tmp
+}
+
+// A scan stops collecting at the per-scan cap and counts every dropped match
+// (per-file cap and per-scan cap alike), not the number of capped patterns.
+func TestDetector_PerScanCapCountsDroppedMatches(t *testing.T) {
+	old := maxDetectionsPerScan
+	maxDetectionsPerScan = 500
+	defer func() { maxDetectionsPerScan = old }()
+	line := "KeyPairGenerator.getInstance(\"RSA\");\n"
+	files := map[string]string{}
+	for i := 0; i < 10; i++ {
+		files[fmt.Sprintf("F%d.java", i)] = strings.Repeat(line, 250) // 50 over the per-file cap of 200
+	}
+	d := NewCodescanDetector(&fakeStoreForDetector{sigs: []store.Signature{jcaSig("kpg", 9, kpgPattern)}})
+	dets, err := d.Detect(context.Background(), writeFiles(t, files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dets) != 500 {
+		t.Fatalf("detections = %d, want the cap 500", len(dets))
+	}
+	// 10 files x 250 matches = 2500; 500 kept
+	if d.WalkStats.DroppedMatches != 2000 {
+		t.Fatalf("DroppedMatches = %d, want 2000", d.WalkStats.DroppedMatches)
+	}
+}
+
+// A hint (no capture, no name) is stored at most once per signature and file.
+func TestDetector_HintsCappedPerSignatureAndFile(t *testing.T) {
+	sig := sigWithPatterns("hint", "java", `[{"type":"regex","value":"nothing"}]`)
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{
+		"A.java": strings.Repeat("nothing\n", 50), "B.java": "nothing\nnothing\n"})
+	if len(dets) != 2 {
+		t.Fatalf("hint detections = %d, want 1 per file (2)", len(dets))
+	}
+}
+
+func TestDetector_SnippetWindowAroundMatchOnHugeLine(t *testing.T) {
+	pad := strings.Repeat("é", 500_000) // about 2 MB of two-byte runes on one line
+	src := pad + `KeyPairGenerator.getInstance("RSA");` + pad
+	if len(src) > 2*1024*1024 {
+		t.Fatalf("fixture larger than the walk limit: %d", len(src))
+	}
+	start := time.Now()
+	dets := detectDir(t, []store.Signature{jcaSig("kpg", 9, kpgPattern)}, 1, map[string]string{"Big.java": src})
+	if el := time.Since(start); el > 5*time.Second {
+		t.Fatalf("huge single line took %v", el)
+	}
+	if len(dets) != 1 {
+		t.Fatalf("dets = %d", len(dets))
+	}
+	sn := dets[0].Evidence[0].Snippet
+	if n := len([]rune(sn)); n > maxSnippetRunes {
+		t.Fatalf("snippet has %d runes", n)
+	}
+	if !strings.Contains(sn, `KeyPairGenerator.getInstance("RSA")`) {
+		t.Fatalf("match missing from snippet %q", sn)
+	}
+}
+
+func TestDetector_MatchPastColumn200IsInsideSnippet(t *testing.T) {
+	src := "int a = 1;" + strings.Repeat(" ", 400) + `KeyPairGenerator.getInstance("EC");` + strings.Repeat(" x", 300) + "\n"
+	dets := detectDir(t, []store.Signature{jcaSig("kpg", 9, kpgPattern)}, 1, map[string]string{"A.java": src})
+	if len(dets) != 1 || !strings.Contains(dets[0].Evidence[0].Snippet, `getInstance("EC")`) {
+		t.Fatalf("got %+v", dets)
+	}
+	if n := len([]rune(dets[0].Evidence[0].Snippet)); n > maxSnippetRunes {
+		t.Fatalf("snippet has %d runes", n)
+	}
+}
+
+func TestDetector_SnippetIsValidUTF8(t *testing.T) {
+	src := "\xff\xfe " + `KeyPairGenerator.getInstance("RSA");` + " \xc3\n" + strings.Repeat("\x80", 500) + `KeyPairGenerator.getInstance("EC");` + strings.Repeat("\xe2\x82", 300) + "\n"
+	dets := detectDir(t, []store.Signature{jcaSig("kpg", 9, kpgPattern)}, 1, map[string]string{"A.java": src})
+	if len(dets) != 2 {
+		t.Fatalf("dets = %d", len(dets))
+	}
+	for _, d := range dets {
+		if !utf8.ValidString(d.Evidence[0].Snippet) {
+			t.Fatalf("invalid UTF-8 snippet %q", d.Evidence[0].Snippet)
+		}
+	}
+}
+
+func TestDetector_SkipsCommentLines(t *testing.T) {
+	call := `KeyPairGenerator.getInstance("RSA");`
+	files := map[string]string{
+		"Slash.java": "// " + call + "\n   " + call + "\n",
+		"Block.java": "/* " + call + " */\n/**\n * " + call + "\n */\n" + call + "\n",
+		"star.go":    "\t// " + call + "\n" + call + "\n",
+		"c.c":        "#include <x>\n* " + call + "\n" + call + "\n",
+		"Hash.py":    "# " + call + "\n  # " + call + "\n" + call + "\n",
+		"hash.java":  "# " + call + "\n", // '#' is not a Java comment
+	}
+	sig := store.Signature{ID: "kpg", PatternsJSON: `[{"type":"regex","value":` + strconv.Quote(kpgPattern) + `}]`}
+	dets := detectDir(t, []store.Signature{sig}, 1, files)
+	got := map[string]int{}
+	for _, d := range dets {
+		got[filepath.Base(d.Evidence[0].File)+":"+strconv.Itoa(d.Evidence[0].LineStart)]++
+	}
+	want := map[string]int{"Slash.java:2": 1, "Block.java:5": 1, "star.go:2": 1, "c.c:3": 1, "Hash.py:3": 1, "hash.java:1": 1}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestDetector_HashIncludeIsNotAComment(t *testing.T) {
+	sig := store.Signature{ID: "inc", Language: "c", PatternsJSON: `[{"type":"regex","value":"#include\\s*<openssl/([a-z]+)"}]`}
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{"a.c": "#include <openssl/evp.h>\n"})
+	if len(dets) != 1 {
+		t.Fatalf("a C preprocessor line must still match: %d", len(dets))
+	}
+}
+
+// A manifest hit on a file must not stop the signature's regex patterns from
+// running on the same file.
+func TestDetector_ManifestHitStillEvaluatesRegexPatterns(t *testing.T) {
+	sig := store.Signature{ID: "both", PatternsJSON: `[{"type":"manifest","value":"build.cfg"},{"type":"regex","value":"\"(AAA)\""}]`}
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{"build.cfg": "x = \"AAA\"\n"})
+	hints, named := 0, 0
+	for _, d := range dets {
+		if h, _ := d.Metadata["hint"].(bool); h {
+			hints++
+		} else if d.ComponentName == "AAA" {
+			named++
+		}
+	}
+	if hints != 1 || named != 1 {
+		t.Fatalf("hints=%d named=%d, want 1 and 1: %+v", hints, named, dets)
 	}
 }

@@ -13,3 +13,6 @@
 *.tgz binary
 *.db binary
 *.wasm binary
+
+# The CRLF regression fixture must keep its line endings.
+testdata/fixtures/jvmcrypto/src/main/java/example/crlf/CrlfKeys.java -text

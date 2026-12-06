@@ -267,6 +267,9 @@ func writeSummaryProfile(w io.Writer, s *app.ScanSummary, prof *profile.Profile)
 		}
 		_, _ = fmt.Fprintf(w, " (%s)", strings.Join(parts, ", "))
 	}
+	if s.DroppedMatches > 0 {
+		_, _ = fmt.Fprintf(w, "; %d matches dropped at the scan caps", s.DroppedMatches)
+	}
 	_, _ = fmt.Fprintln(w)
 	if prof != nil {
 		_, _ = fmt.Fprintf(w, "profile %s (%s): %s\n", prof.ID, prof.Instrument, prof.Scope)

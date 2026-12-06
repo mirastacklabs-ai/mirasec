@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -33,6 +34,8 @@ type ScanSummary struct {
 	ByPriority map[string]int
 	Top        []FindingRef // at most 10, highest priority first
 	Error      string
+	// DroppedMatches is the number of source matches left out at the scan caps.
+	DroppedMatches int
 }
 
 // priorityRank orders priorities: P0/critical first, unknown last.
@@ -60,6 +63,7 @@ func (a *App) Summary(ctx context.Context, scanID uuid.UUID) (*ScanSummary, erro
 	s := &ScanSummary{ScanID: scanID, Status: job.Status, ByPriority: map[string]int{}}
 	s.ScanType, _ = job.Metadata["scanType"].(string)
 	s.Error, _ = job.Metadata["error"].(string)
+	s.DroppedMatches = droppedMatches(job.Metadata)
 	if env, err := a.Store.GetCBOM(ctx, scanID); err == nil && env != nil {
 		s.CBOMID = env.ID
 	} else if v, _ := job.Metadata["cbomId"].(string); v != "" {
@@ -132,4 +136,22 @@ func location(as models.CryptoAsset, fallback string) string {
 		return ev.File
 	}
 	return fallback
+}
+
+// droppedMatches reads walkStats.droppedMatches from the job metadata, whether
+// it is still a struct (in memory) or a decoded JSON object (from the store).
+func droppedMatches(md map[string]any) int {
+	raw, ok := md["walkStats"]
+	if !ok {
+		return 0
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return 0
+	}
+	var ws struct {
+		Dropped int `json:"droppedMatches"`
+	}
+	_ = json.Unmarshal(b, &ws)
+	return ws.Dropped
 }

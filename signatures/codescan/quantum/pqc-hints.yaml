@@ -1,12 +1,9 @@
 signatureId: pqc-hints
 language: java
-description: Detect references to PQC libraries or hybrid modes
+description: Detect references to PQC algorithm names (Kyber, Dilithium)
 priority: 8
 tags: ["quantum","pqc"]
 patterns:
   - signatureId: pqc-kyber
     type: regex
-    value: "KYBER|DILITHIUM|CRYSTALS-KYBER|CRYSTALS-DILITHIUM"
-  - signatureId: tls-hybrid-hint
-    type: manifest
-    value: "hybrid"
+    value: '\b(CRYSTALS-KYBER|CRYSTALS-DILITHIUM|KYBER|DILITHIUM)\b'

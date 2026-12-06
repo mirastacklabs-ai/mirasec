@@ -180,7 +180,7 @@ func TestProcessRepo_PersistsDetectionsAndHandlesErrors(t *testing.T) {
 	}
 
 	// prepare fake store returning one signature that matches PASSWORD=\w+
-	fake := &fakeStoreCapture{listed: []store.Signature{{ID: "sig-pass", PatternsJSON: "PASSWORD=\\w+", Priority: 0.9}}}
+	fake := &fakeStoreCapture{listed: []store.Signature{{ID: "sig-pass", PatternsJSON: `[{"type":"regex","value":"PASSWORD=\\w+","signatureId":"pw","name":"PASSWORD"}]`, Priority: 0.9}}}
 	eng := &CBOMEngine{scanner: scanner.NewManager(scanner.NewGoDetector(), scanner.NewPythonDetector()), store: fake}
 
 	// run ProcessScan with repo path (go-git can clone a local path)

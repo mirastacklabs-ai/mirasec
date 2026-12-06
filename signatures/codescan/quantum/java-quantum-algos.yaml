@@ -1,32 +1,79 @@
 signatureId: java-quantum-algos
-version: 1.0.0
+version: 1.1.0
 language: java
-description: Detect Java usages of asymmetric/symmetric algorithms and digest algorithms relevant for quantum readiness assessment
+description: Detect Java usages of asymmetric/symmetric algorithms and digest algorithms relevant for quantum readiness assessment. The same rules apply to Kotlin, Scala and Groovy files.
 tags: [crypto,java,quantum]
 patterns:
   - signatureId: cipher-getinstance-algo
     type: regex
-    # capture algorithm as group 1, and rest-of-line (call site) as group 2
-    value: 'Cipher\.getInstance\s*\(\s*"([A-Za-z0-9_\-\./]+)"\s*\)\s*([^;\n]*)'
+    value: '\bCipher\.getInstance\s*\(\s*"([^"\n]+)"'
     scope: file
     evidence:
       snippetLines: 3
     confidence: 0.95
 
-  - signatureId: messagedigest-getinstance-sha
+  - signatureId: messagedigest-getinstance-algo
     type: regex
-    value: 'MessageDigest\.getInstance\s*\(\s*"([A-Za-z0-9_\-]+)"\s*\)\s*([^;\n]*)'
+    value: '\bMessageDigest\.getInstance\s*\(\s*"([^"\n]+)"'
     scope: file
     evidence:
       snippetLines: 3
     confidence: 0.95
 
-  - signatureId: keypairgenerator-getinstance
+  - signatureId: keypairgenerator-getinstance-algo
     type: regex
-    value: 'KeyPairGenerator\.getInstance\s*\(\s*"([A-Za-z0-9_\-]+)"\s*\)\s*([^;\n]*)'
+    value: '\bKeyPairGenerator\.getInstance\s*\(\s*"([^"\n]+)"'
     scope: file
     evidence:
       snippetLines: 3
+    confidence: 0.9
+
+  - signatureId: mac-getinstance-algo
+    type: regex
+    value: '\bMac\.getInstance\s*\(\s*"([^"\n]+)"'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.9
+
+  - signatureId: signature-getinstance-algo
+    type: regex
+    value: '\bSignature\.getInstance\s*\(\s*"([^"\n]+)"'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.95
+
+  - signatureId: keyfactory-getinstance-algo
+    type: regex
+    value: '\bKeyFactory\.getInstance\s*\(\s*"([^"\n]+)"'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.9
+
+  - signatureId: keyagreement-getinstance-algo
+    type: regex
+    value: '\bKeyAgreement\.getInstance\s*\(\s*"([^"\n]+)"'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.9
+
+  - signatureId: keygenerator-getinstance-algo
+    type: regex
+    value: '\bKeyGenerator\.getInstance\s*\(\s*"([^"\n]+)"'
+    scope: file
+    evidence:
+      snippetLines: 3
+    confidence: 0.9
+
+  - signatureId: ecgenparameterspec-algo
+    type: regex
+    value: '\bnew\s+ECGenParameterSpec\s*\(\s*"([^"\n]+)"'
+    scope: file
+    evidence:
+      snippetLines: 2
     confidence: 0.9
 
   - signatureId: import-java-security

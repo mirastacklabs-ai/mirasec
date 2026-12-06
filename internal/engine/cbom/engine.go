@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -276,21 +277,16 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 				logging.Logger.Errorw("failed to persist detection", "signature", det.ComponentName, "file", file, "snippet", snippet, "error", err)
 			}
 		}
-		// convert detection to Component and append for visibility / crypto evidence
-		components = append(components, scanner.Component{
-			Type:        "library",
-			Language:    det.Language,
-			Name:        det.ComponentName,
-			Description: det.DetectorName,
-		})
 	}
 	// analyze cryptographic assets and compute a quantum readiness summary
 	// Use the scanner normalization + classifier to produce structured crypto assets and findings.
 	var cryptAssets []map[string]any
+	var srcAssets []models.CryptoAsset
 	var qr map[string]any
 	if len(dets) > 0 {
 		// produce assets and findings using scanner helper
 		assets, findings := scanner.ProduceCryptoAssetsAndFindings(scanID, dets, c.policyPath)
+		srcAssets = assets
 
 		// Persist assets and findings as first-class objects when a store is configured.
 		if c.store != nil {
@@ -333,109 +329,26 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		cryptAssets, qr = nil, map[string]any{"score": "unknown", "notes": "no crypto detections"}
 	}
 
-	// Convert incoming components into maps for flexible post-processing
-	componentMaps := make([]map[string]any, 0, len(components))
+	// Components: manifest-detector components (purl-bearing libraries) plus one
+	// component per crypto asset (sourceComponents), each with its occurrences.
+	manifestComps := make([]map[string]any, 0, len(components))
 	for _, comp := range components {
-		componentMaps = append(componentMaps, comp.ToMap())
+		manifestComps = append(manifestComps, comp.ToMap())
 	}
-
-	// Post-process components: dedupe, classify crypto assets, attach cryptoProperties
-	enriched := make([]map[string]any, 0, len(componentMaps)+len(cryptAssets))
+	enriched := make([]map[string]any, 0, len(manifestComps))
 	seen := map[string]bool{}
-
-	// prepare quick lookup of analyzed crypto assets by lowercase name/algorithm
-	cryptoLookup := map[string]map[string]any{}
-	for _, a := range cryptAssets {
-		if alg, ok := a["algorithm"].(string); ok && alg != "" {
-			k := strings.ToLower(alg)
-			cryptoLookup[k] = a
-			// also add normalized key without separators for flexible matching
-			nk := strings.ReplaceAll(strings.ReplaceAll(k, "-", ""), "_", "")
-			cryptoLookup[nk] = a
-		}
-		if compName, ok := a["component"].(string); ok && compName != "" {
-			k := strings.ToLower(compName)
-			cryptoLookup[k] = a
-			nk := strings.ReplaceAll(strings.ReplaceAll(k, "-", ""), "_", "")
-			cryptoLookup[nk] = a
-		}
-	}
-
-	// Helper to create deterministic bom-ref using scanID + repoURL + name
-	makeBomRef := func(name string) string {
-		base := name
-		if repoURL != "" {
-			base = fmt.Sprintf("%s|%s", repoURL, name)
-		}
-		if scanID != uuid.Nil {
-			base = fmt.Sprintf("%s|%s", scanID.String(), base)
-		}
-		u := uuid.NewV5(uuid.Nil, base)
-		return u.String()
-	}
-
-	// If no cryptographic assets were discovered, avoid heuristic classification
-	// of components as cryptographic assets. This prevents noisy "unknown" or
-	// speculative entries when there is no evidence of crypto usage in the
-	// scan. The detection-driven path (cryptoLookup) remains active when
-	// cryptAssets is non-empty.
-
-	for _, comp := range componentMaps {
+	for _, comp := range manifestComps {
 		name, _ := comp["name"].(string)
-		lname := strings.ToLower(name)
-		lnameNorm := strings.ReplaceAll(strings.ReplaceAll(lname, "-", ""), "_", "")
-
-		// Skip noisy aggregator signature components when we already have crypto assets
-		if strings.Contains(lname, "java-crypto") && len(cryptAssets) > 0 {
-			continue
-		}
-
-		// if this component matches a crypto asset, convert and enrich it
-		// try strict then normalized lookup
-		var a map[string]any
-		var ok bool
-		if a, ok = cryptoLookup[lname]; !ok {
-			a, ok = cryptoLookup[lnameNorm]
-		}
-		if ok {
-			comp["type"] = "cryptographic-asset"
-			// attach cryptoProperties using canonicalization helper
-			algName := name
-			if aAlg, ok2 := a["algorithm"].(string); ok2 && aAlg != "" {
-				algName = aAlg
-			}
-			cp := canonicalizeAlgorithm(algName, a["keyLength"])
-			if len(cp) > 0 {
-				comp["cryptoProperties"] = cp
-			}
-			// prefer evidence from analyzed asset if not present
-			if comp["evidence"] == nil {
-				if ev, ok := a["evidence"]; ok {
-					comp["evidence"] = ev
-				}
-			}
-		} else {
-			// only attempt heuristic classification when we have some crypto assets
-			// discovered by detectors; otherwise skip to avoid noisy/logging of
-			// speculative cryptographic-asset components.
-			if shouldClassifyAsCrypto(name, cryptAssets) {
-				comp["type"] = "cryptographic-asset"
-				// canonicalize heuristically
-				if cp := canonicalizeAlgorithm(name, nil); len(cp) > 0 {
-					comp["cryptoProperties"] = cp
-				} else {
-					comp["cryptoProperties"] = map[string]any{"algorithm": name}
-				}
-			}
-		}
-
-		// generate deterministic bom-ref for component
 		if comp["bom-ref"] == nil {
-			if br := makeBomRef(name); br != "" {
-				comp["bom-ref"] = br
+			base := name
+			if repoURL != "" {
+				base = fmt.Sprintf("%s|%s", repoURL, name)
 			}
+			if scanID != uuid.Nil {
+				base = fmt.Sprintf("%s|%s", scanID.String(), base)
+			}
+			comp["bom-ref"] = uuid.NewV5(uuid.Nil, base).String()
 		}
-
 		key := fmt.Sprintf("%s|%s", comp["type"], strings.ToLower(name))
 		if seen[key] {
 			continue
@@ -443,44 +356,21 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		seen[key] = true
 		enriched = append(enriched, comp)
 	}
+	// source components are already unique per (type, asset type, name) with
+	// distinct bom-refs: never drop one for sharing a type and name
+	enriched = append(enriched, sourceComponents(scanID, repoURL, srcAssets)...)
+	sort.SliceStable(enriched, func(i, j int) bool {
+		ti, _ := enriched[i]["type"].(string)
+		tj, _ := enriched[j]["type"].(string)
+		if ti != tj {
+			return ti < tj
+		}
+		ni, _ := enriched[i]["name"].(string)
+		nj, _ := enriched[j]["name"].(string)
+		return ni < nj
+	})
 
-	// Ensure all analyzed cryptAssets are represented as components
-	for _, a := range cryptAssets {
-		// determine canonical name (prefer algorithm then component)
-		name := ""
-		if v, ok := a["algorithm"].(string); ok && v != "" {
-			name = v
-		} else if v, ok := a["component"].(string); ok && v != "" {
-			name = v
-		}
-		// Skip assets without a usable name to avoid adding spurious "unknown" components
-		if name == "" {
-			continue
-		}
-		key := fmt.Sprintf("%s|%s", "cryptographic-asset", strings.ToLower(name))
-		if seen[key] {
-			continue
-		}
-		compMap := map[string]any{"type": "cryptographic-asset", "name": name}
-		if ev, ok := a["evidence"]; ok {
-			compMap["evidence"] = ev
-		}
-		// canonicalize cryptoProperties for asset
-		algName := name
-		if aAlg, ok := a["algorithm"].(string); ok && aAlg != "" {
-			algName = aAlg
-		}
-		if cp := canonicalizeAlgorithm(algName, a["keyLength"]); len(cp) > 0 {
-			compMap["cryptoProperties"] = cp
-		}
-		if br := makeBomRef(name); br != "" {
-			compMap["bom-ref"] = br
-		}
-		enriched = append(enriched, compMap)
-		seen[key] = true
-	}
-
-	componentMaps = enriched
+	componentMaps := enriched
 	// When no components were detected, leave the components array empty instead of
 	// inserting a placeholder {"name":"unknown""} which pollutes CBOM outputs.
 	// Build CycloneDX BOM and enrich with mirasec-specific metadata
@@ -489,21 +379,14 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		"specVersion": "1.6",
 		"components":  componentMaps,
 	}
-	// attach file->language mapping to metadata.properties (the schema allows no
-	// vendor keys at the top level), keyed by path relative to the scan root
-	// (never absolute)
-	var langProp map[string]string
-	if len(fileLang) > 0 {
-		rel := make(map[string]string, len(fileLang))
-		for p, l := range fileLang {
-			if r, err := filepath.Rel(tmp, p); err == nil && !strings.HasPrefix(r, "..") {
-				p = filepath.ToSlash(r)
-			} else {
-				p = filepath.Base(p)
-			}
-			rel[p] = l
+	// count files per language (the schema allows no vendor keys at the top level,
+	// so this lives in metadata.properties; the full file map stays out of the BOM)
+	langCounts := map[string]int{}
+	for _, l := range fileLang {
+		if l == "" {
+			l = "unknown"
 		}
-		langProp = rel
+		langCounts[l]++
 	}
 	ws := cd.WalkStats
 	props := []map[string]any{
@@ -512,6 +395,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		{"name": "mirasec:walk.skippedLarge", "value": strconv.Itoa(ws.SkippedLarge)},
 		{"name": "mirasec:walk.skippedUnreadable", "value": strconv.Itoa(ws.SkippedUnreadable)},
 		{"name": "mirasec:walk.skippedSymlinks", "value": strconv.Itoa(ws.SkippedSymlinks)},
+		{"name": "mirasec:walk.truncatedMatches", "value": strconv.Itoa(ws.DroppedMatches)},
 	}
 	if localPath != "" {
 		props = append(props, map[string]any{"name": "mirasec:source.name", "value": filepath.Base(localPath)})
@@ -521,8 +405,8 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 			}
 		}
 	}
-	if langProp != nil {
-		props = appendJSONProp(props, "mirasec:file-languages", langProp)
+	if len(langCounts) > 0 {
+		props = appendJSONProp(props, "mirasec:languages", langCounts)
 	}
 	if len(cryptAssets) > 0 {
 		props = appendJSONProp(props, "mirasec:cryptographic-assets", cryptAssets)
@@ -956,19 +840,6 @@ func endpointComponents(scanID uuid.UUID, input map[string]any) ([]map[string]an
 		addComp("certificate", certName, map[string]any{"assetType": "certificate", "certificateProperties": certProps})
 	}
 	return comps, assets
-}
-
-// shouldClassifyAsCrypto returns true when the given component name looks like
-// an algorithm and we have at least one cryptographic asset discovered in the
-// current scan. This avoids producing speculative cryptographic-asset
-// components when there is no detector evidence.
-func shouldClassifyAsCrypto(name string, cryptAssets []map[string]any) bool {
-	if len(cryptAssets) == 0 {
-		return false
-	}
-	lname := strings.ToLower(name)
-	re := regexp.MustCompile(`(?i)^(sha|sha-?\d+|hmacsha|rsa|ecdsa|ed25519|aes|bls|dsa)`)
-	return re.MatchString(lname)
 }
 
 // extractKeyExchangeFromCipher returns a heuristic key-exchange algorithm name derived from a cipher-suite string.

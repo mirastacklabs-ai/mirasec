@@ -39,6 +39,7 @@ patterns:
   - signatureId: openssl-rsa-public-encrypt
     type: regex
     value: '\bRSA_public_encrypt\s*\('
+    name: RSA
     scope: file
     evidence:
       snippetLines: 2

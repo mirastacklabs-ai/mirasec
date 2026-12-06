@@ -257,6 +257,17 @@ var algRows = []struct {
 	{"PBKDF2", nil, "kdf", []string{"keyderive"}, ""},
 	{"scrypt", nil, "kdf", []string{"keyderive"}, ""},
 	{"argon2id", nil, "kdf", []string{"keyderive"}, ""},
+	{"SHA256withRSA", nil, "signature", []string{"sign", "verify"}, "1.2.840.113549.1.1.11"},
+	{"SHA256withECDSA", nil, "signature", []string{"sign", "verify"}, "1.2.840.10045.4.3.2"},
+	{"SHA256withECDSAinP1363Format", nil, "signature", []string{"sign", "verify"}, ""},
+	{"RS256", nil, "signature", []string{"sign", "verify"}, ""},
+	{"PS256", nil, "signature", []string{"sign", "verify"}, ""},
+	{"ES256", nil, "signature", []string{"sign", "verify"}, ""},
+	{"EC", nil, "signature", []string{"sign", "verify"}, ""},
+	{"SecureRandom", nil, "drbg", []string{"generate"}, ""},
+	{"SHA1PRNG", nil, "drbg", []string{"generate"}, ""},
+	{"DRBG", nil, "drbg", []string{"generate"}, ""},
+	{"NativePRNG", nil, "drbg", []string{"generate"}, ""},
 	{"frobnicate-9000", nil, "other", nil, ""},
 }
 
