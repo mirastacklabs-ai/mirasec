@@ -1,0 +1,62 @@
+signatureId: java-pk-tls
+version: "0.1.2"
+language: java
+description: JVM public-key gap fills found by the Kafka ground truth - TLS context creation and named groups, quoted key-algorithm lists, algorithm literals returned from a key-algorithm mapping and PKCS8 private-key loads. The same rules apply to Kotlin, Scala and Groovy files.
+tags: [crypto, java, public-key, tls]
+prefilter: ["SSLContext", "namedGroups", "NamedGroups", "List.of", "Arrays.asList", "Set.of", "return \"", "PKCS8EncodedKeySpec"]
+patterns:
+  - signatureId: sslcontext-getinstance
+    type: regex
+    value: '\bSSLContext\.getInstance\s*\('
+    role: tls-context
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: tls-set-named-groups
+    type: regex
+    value: '\bsetNamedGroups\s*\(\s*(new\s+String\s*\[\s*\]\s*\{[^}]*\}|[\w.]+)'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: tls-named-groups-property
+    type: regex
+    value: '"jdk\.tls\.namedGroups"\s*,\s*("[^"]*"|[\w.]+)'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: key-algorithm-list
+    type: regex
+    value: '\b(?:List\.of|Arrays\.asList|Set\.of)\s*\(\s*"(RSA|DSA|EC|ECDSA|DH|ECDH|EdDSA|Ed25519|X25519|RSASSA-PSS)"'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: key-algorithm-return
+    type: regex
+    value: '\breturn\s+"(RSA|DSA|EC|ECDSA|DH|ECDH|EdDSA|Ed25519|X25519|RSASSA-PSS)"\s*;'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: pkcs8-keyspec-new
+    type: regex
+    value: '\bnew\s+PKCS8EncodedKeySpec\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8

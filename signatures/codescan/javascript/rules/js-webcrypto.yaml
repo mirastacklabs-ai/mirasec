@@ -1,0 +1,14 @@
+signatureId: js-webcrypto
+version: "0.1.2"
+language: javascript
+description: WebCrypto public-key algorithm names (RSA-OAEP, RSA-PSS, RSASSA-PKCS1-v1_5, ECDSA, ECDH, Ed25519, X25519). Applies to JS and TS files.
+tags: [crypto, javascript, typescript, public-key]
+prefilter: ["name"]
+patterns:
+  - signatureId: webcrypto-algorithm-name
+    type: regex
+    value: '\bname\s*:\s*[''"](RSA-OAEP|RSA-PSS|RSASSA-PKCS1-v1_5|ECDSA|ECDH|Ed25519|Ed448|X25519|X448)[''"]'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85

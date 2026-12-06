@@ -7,6 +7,7 @@ patterns:
   - signatureId: jose-alg-literal
     type: regex
     value: '"(RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)"'
+    usage: signature
     scope: file
     evidence:
       snippetLines: 2
