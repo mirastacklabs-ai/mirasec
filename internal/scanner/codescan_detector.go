@@ -39,6 +39,9 @@ type CodescanDetector struct {
 	IgnoreExts []string
 	// WalkStats describes the last Detect walk.
 	WalkStats WalkStats
+	// Coverage says which languages the last Detect could and could not
+	// check for public-key cryptography.
+	Coverage Coverage
 }
 
 // NewCodescanDetector creates a new detector backed by the provided store.
@@ -389,6 +392,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	var fileLangMu sync.RWMutex
 	var dets []orderedDetection
 	var dropped atomic.Int64
+	covCounter := newCoverageCounter()
 	// add appends a detection unless 4x the per-scan cap is reached (then it is
 	// counted as dropped); the cap itself is applied after the walk, main first.
 	add := func(od orderedDetection) {
@@ -438,6 +442,10 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 			}
 			b, err := os.ReadFile(path)
 			if err != nil {
+				fileLangMu.RLock()
+				ul := fileLang[path]
+				fileLangMu.RUnlock()
+				covCounter.add(ul, Scope(relOf[path]), "")
 				continue
 			}
 			content := string(b)
@@ -456,6 +464,10 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 					logging.Logger.Debugw("advanced language detection inconclusive", "file", path)
 				}
 			}
+			fileLangMu.RLock()
+			finalLang := fileLang[path]
+			fileLangMu.RUnlock()
+			covCounter.add(finalLang, Scope(relOf[path]), content)
 			lineIdx := newLineIndex(content)
 			hintSeen := map[string]bool{}
 			// regex matches are buffered per file for the TLS post-pass
@@ -653,6 +665,8 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 		dets = dets[:maxDetectionsPerScan]
 	}
 	d.WalkStats.DroppedMatches = int(dropped.Load())
+	// coverage keys on the public-key tag of every loaded source-code signature
+	d.Coverage = buildCoverage(covCounter.by, sigs, d.WalkStats.DroppedMatches)
 	// workers finish in any order: sort so that equal scans give equal output
 	sort.SliceStable(dets, func(i, j int) bool {
 		a, b := dets[i], dets[j]

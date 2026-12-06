@@ -84,3 +84,54 @@ func TestStatus_UnknownScanIsError(t *testing.T) {
 		t.Fatal("expected not-found error")
 	}
 }
+
+func summaryScan(t *testing.T, a *App, md map[string]any) uuid.UUID {
+	t.Helper()
+	id := uuid.Must(uuid.NewV4())
+	if err := a.Store.CreateScanJob(context.Background(), models.ScanJob{ID: id, Status: models.ScanStatusCompleted, CreatedAt: time.Now().UTC(), Metadata: md}); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestSummary_ResultValues(t *testing.T) {
+	a := newTestApp(t, t.TempDir())
+	ctx := context.Background()
+	incomplete := map[string]any{"coverage": map[string]any{"overall": "incomplete", "reasons": []any{"ruby: 3 crypto-relevant files, no public-key rules"}, "languages": []any{}}}
+	complete := map[string]any{"coverage": map[string]any{"overall": "complete", "languages": []any{}}}
+
+	for name, tc := range map[string]struct {
+		md   map[string]any
+		vuln bool
+		want string
+	}{
+		"endpoint without coverage": {nil, false, "no-vulnerable-findings"},
+		"complete":                  {complete, false, "no-vulnerable-findings"},
+		"incomplete":                {incomplete, false, "incomplete"},
+		"vulnerable beats coverage": {incomplete, true, "vulnerable"},
+	} {
+		id := summaryScan(t, a, tc.md)
+		if tc.vuln {
+			as := models.CryptoAsset{ID: uuid.Must(uuid.NewV4()), ScanID: id, Name: "RSA", Usage: "signature", Confidence: 0.6,
+				Metadata:     map[string]any{"scope": "test", "heuristic": true},
+				DiscoveredAt: time.Now().UTC()}
+			_ = a.Store.CreateCryptoAsset(ctx, as)
+			_ = a.Store.CreateQuantumFinding(ctx, models.QuantumFinding{ID: uuid.Must(uuid.NewV4()), ScanID: id, AssetID: as.ID, Vulnerable: true, Priority: "P1"})
+		}
+		s, err := a.Summary(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Result != tc.want {
+			t.Errorf("%s: result = %q, want %q", name, s.Result, tc.want)
+		}
+		if tc.md != nil && (s.Coverage == nil || s.Coverage.Overall != tc.md["coverage"].(map[string]any)["overall"]) {
+			t.Errorf("%s: coverage = %+v", name, s.Coverage)
+		}
+		if tc.vuln {
+			if s.ByScope["test"] != 1 || len(s.Top) != 1 || s.Top[0].Scope != "test" || !s.Top[0].Heuristic || s.Top[0].Confidence != 0.6 {
+				t.Errorf("%s: scope/heuristic: %+v %+v", name, s.ByScope, s.Top)
+			}
+		}
+	}
+}

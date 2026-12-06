@@ -280,6 +280,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 	}
 	// analyze cryptographic assets and compute a quantum readiness summary
 	// Use the scanner normalization + classifier to produce structured crypto assets and findings.
+	coverage := cd.Coverage
 	var cryptAssets []map[string]any
 	var srcAssets []models.CryptoAsset
 	var qr map[string]any
@@ -305,6 +306,9 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		for _, a := range assets {
 			// include the asset id so consumers can correlate findings -> asset -> evidence
 			m := map[string]any{"id": a.ID.String(), "name": a.Name, "assetType": a.AssetType, "language": a.Language, "confidence": a.Confidence}
+			if a.Usage != "" {
+				m["usage"] = a.Usage
+			}
 			if a.Metadata != nil {
 				m["metadata"] = a.Metadata
 			}
@@ -320,13 +324,10 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 				vulnerable = append(vulnerable, f.AssetID.String())
 			}
 		}
-		score := "resistant-or-unknown"
-		if len(vulnerable) > 0 {
-			score = "vulnerable"
-		}
+		score := scanner.Result(len(vulnerable), &coverage)
 		qr = map[string]any{"score": score, "vulnerable": vulnerable, "recommendation": "Consider migrating vulnerable classical algorithms to post-quantum equivalents where practical", "findings": findings}
 	} else {
-		cryptAssets, qr = nil, map[string]any{"score": "unknown", "notes": "no crypto detections"}
+		cryptAssets, qr = nil, map[string]any{"score": scanner.Result(0, &coverage), "notes": "no crypto detections"}
 	}
 
 	// Components: manifest-detector components (purl-bearing libraries) plus one
@@ -408,6 +409,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 	if len(langCounts) > 0 {
 		props = appendJSONProp(props, "mirasec:languages", langCounts)
 	}
+	props = appendJSONProp(props, "mirasec:coverage", coverage)
 	if len(cryptAssets) > 0 {
 		props = appendJSONProp(props, "mirasec:cryptographic-assets", cryptAssets)
 	}
@@ -449,6 +451,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 			if len(qr) > 0 {
 				env.Metadata["quantumReadiness"] = qr
 			}
+			env.Metadata["coverage"] = coverage
 			if len(cryptAssets) > 0 {
 				env.Metadata["cryptographicAssets"] = cryptAssets
 			}
@@ -465,7 +468,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 				// Only update scan metadata if the ScanJob exists; avoid creating orphan scan records.
 				if sj, err := c.store.GetScanJob(ctx, scanID); err == nil && sj != nil {
 					// include gitUrl (when available) in scan metadata and CBOM metadata for traceability
-					meta := map[string]any{"quantumReadiness": qr, "walkStats": cd.WalkStats}
+					meta := map[string]any{"quantumReadiness": qr, "walkStats": cd.WalkStats, "coverage": coverage}
 					if repoURL != "" {
 						meta["gitUrl"] = repoURL
 					}

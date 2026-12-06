@@ -88,7 +88,8 @@ func sarifFindings(findings []models.QuantumFinding, assets map[uuid.UUID]models
 			}
 			in = append(in, report.Finding{Reason: f.Reason, Priority: f.Priority, RecommendedTarget: f.RecommendedTarget,
 				TransitionMode: f.TransitionMode, Notes: f.Notes, Asset: as.Name, Usage: as.Usage,
-				File: file, Line: ev.LineStart, EndLine: ev.LineEnd, Snippet: ev.Snippet})
+				File: file, Line: ev.LineStart, EndLine: ev.LineEnd, Snippet: ev.Snippet,
+				Scope: scopeOf(as), Heuristic: heuristicOf(as), Confidence: as.Confidence})
 		}
 	}
 	if omitted > 0 {
@@ -138,6 +139,12 @@ func sarifDocument(ctx context.Context, a *app.App, scanID uuid.UUID, root strin
 		return in[i].Line < in[j].Line
 	})
 	opts := report.Options{}
+	if sum, err := a.Summary(ctx, scanID); err == nil {
+		opts.Result = sum.Result
+		if sum.Coverage != nil {
+			opts.Coverage = sum.Coverage
+		}
+	}
 	if prof != nil {
 		opts.Profile, opts.ProfileScope = prof.ID, prof.Scope
 	}
@@ -156,4 +163,14 @@ func applyProfile(in []report.Finding, prof *profile.Profile) {
 			f.Deadline, f.DeadlineInstrument, f.DeadlineScope, f.DeadlineSource = m.Date, prof.Instrument, prof.Scope, m.Source
 		}
 	}
+}
+
+func scopeOf(as models.CryptoAsset) string {
+	s, _ := as.Metadata["scope"].(string)
+	return s
+}
+
+func heuristicOf(as models.CryptoAsset) bool {
+	h, _ := as.Metadata["heuristic"].(bool)
+	return h
 }

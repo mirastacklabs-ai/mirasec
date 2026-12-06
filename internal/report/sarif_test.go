@@ -244,3 +244,41 @@ func TestSARIFNoOptionsHasNoRunProperties(t *testing.T) {
 		t.Fatal("run properties must be absent without a profile")
 	}
 }
+
+func TestSARIF_CoverageResultAndScopeProperties(t *testing.T) {
+	cov := map[string]any{"overall": "incomplete", "reasons": []string{"ruby: 3 crypto-relevant files, no public-key rules"}}
+	out, err := SARIFWithOptions([]Finding{
+		{Asset: "RSA", Reason: "public_key_shor", Priority: "P1", File: "a.go", Line: 3, Scope: "vendored", Heuristic: true, Confidence: 0.6},
+		{Asset: "ECDSA", Reason: "public_key_shor", Priority: "P1", File: "b.go", Line: 4},
+	}, "1.2.3", Options{Result: "vulnerable", Coverage: cov})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Runs []struct {
+			Properties map[string]any `json:"properties"`
+			Results    []struct {
+				Properties map[string]any `json:"properties"`
+			} `json:"results"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	rp := doc.Runs[0].Properties
+	if rp["result"] != "vulnerable" || rp["coverage"].(map[string]any)["overall"] != "incomplete" {
+		t.Fatalf("run properties = %v", rp)
+	}
+	r0, r1 := doc.Runs[0].Results[0].Properties, doc.Runs[0].Results[1].Properties
+	if r0["scope"] != "vendored" || r0["heuristic"] != true || r0["confidence"] != 0.6 {
+		t.Fatalf("result 0 properties = %v", r0)
+	}
+	if _, ok := r1["scope"]; ok || r1["heuristic"] != false {
+		t.Fatalf("result 1 properties = %v", r1)
+	}
+	// no options, no run properties
+	out, _ = SARIF(nil, "1.2.3")
+	if strings.Contains(string(out), `"properties": {`) && strings.Contains(string(out), `"coverage"`) {
+		t.Fatalf("unexpected run properties: %s", out)
+	}
+}
