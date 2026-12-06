@@ -7,7 +7,7 @@ import (
 )
 
 // ErrNmapNotFound is returned when the nmap binary is not on PATH.
-var ErrNmapNotFound = errors.New("nmap not found on PATH; install nmap or use the Docker image ghcr.io/mirastacklabs-ai/mirasec")
+var ErrNmapNotFound = errors.New("nmap not found on PATH; install nmap")
 
 // nmapBinary locates nmap (nmap.exe on Windows) via PATH.
 func nmapBinary() (string, error) {

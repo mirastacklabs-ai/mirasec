@@ -1074,3 +1074,84 @@ func TestFailStaleInlineJobs(t *testing.T) {
 		t.Fatalf("requeue n=%d err=%v", n, err)
 	}
 }
+
+func newJobStore(t *testing.T) *sqliteStore {
+	t.Helper()
+	st, err := NewSQLiteStore(config.SQLiteConfig{Path: filepath.Join(t.TempDir(), "test.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if err := st.EnsureSchema(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func mkJob(t *testing.T, st Store, name string, created time.Time, status string, meta map[string]any) uuid.UUID {
+	t.Helper()
+	id := uuid.NewV5(models.NamespaceUUID, name)
+	if err := st.CreateScanJob(context.Background(), models.ScanJob{ID: id, ProjectIdentifier: "p", Status: status, CreatedAt: created, Metadata: meta}); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestHeartbeat_KeepsJobsFromStaleHandling(t *testing.T) {
+	st := newJobStore(t)
+	ctx := context.Background()
+	hourAgo := time.Now().UTC().Add(-time.Hour)
+	queued := mkJob(t, st, "q", hourAgo, models.ScanStatusPending, map[string]any{"scanType": "sourcecode"})
+	inline := mkJob(t, st, "i", hourAgo, models.ScanStatusPending, map[string]any{"executor": "inline"})
+	for _, id := range []uuid.UUID{queued, inline} {
+		if err := st.UpdateScanStatus(ctx, id, models.ScanStatusRunning, &hourAgo, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.HeartbeatScanJob(ctx, id, time.Now().UTC()); err != nil {
+			t.Fatalf("HeartbeatScanJob: %v", err)
+		}
+	}
+	cutoff := time.Now().UTC().Add(-time.Minute)
+	if n, err := st.RequeueStaleRunningScanJobs(ctx, cutoff); err != nil || n != 0 {
+		t.Fatalf("requeue n=%d err=%v, want 0", n, err)
+	}
+	if n, err := st.FailStaleInlineJobs(ctx, cutoff, "interrupted"); err != nil || n != 0 {
+		t.Fatalf("fail inline n=%d err=%v, want 0", n, err)
+	}
+}
+
+func TestFinishScanJob_OnlyWhenRunning(t *testing.T) {
+	st := newJobStore(t)
+	ctx := context.Background()
+	id := mkJob(t, st, "f", time.Now().UTC(), models.ScanStatusPending, nil)
+	now := time.Now().UTC()
+	ok, err := st.FinishScanJob(ctx, id, models.ScanStatusCompleted, now)
+	if err != nil || ok {
+		t.Fatalf("pending job finished: ok=%v err=%v", ok, err)
+	}
+	if err := st.UpdateScanStatus(ctx, id, models.ScanStatusRunning, &now, nil); err != nil {
+		t.Fatal(err)
+	}
+	ok, err = st.FinishScanJob(ctx, id, models.ScanStatusCompleted, now)
+	if err != nil || !ok {
+		t.Fatalf("running job not finished: ok=%v err=%v", ok, err)
+	}
+	if j, _ := st.GetScanJob(ctx, id); j.Status != models.ScanStatusCompleted || j.FinishedAt == nil {
+		t.Fatalf("job %+v", j)
+	}
+}
+
+func TestClaim_InlineRowsDoNotStarveQueueJob(t *testing.T) {
+	st := newJobStore(t)
+	ctx := context.Background()
+	base := time.Now().UTC().Add(-time.Hour)
+	const limit = 3
+	for i := 0; i < limit+1; i++ {
+		mkJob(t, st, fmt.Sprintf("inl%d", i), base.Add(time.Duration(i)*time.Second), models.ScanStatusPending, map[string]any{"executor": "inline"})
+	}
+	q := mkJob(t, st, "queue", base.Add(time.Minute), models.ScanStatusPending, map[string]any{"scanType": "sourcecode"})
+	job, ok, err := st.ClaimPendingScanJob(ctx, time.Now().UTC(), limit)
+	if err != nil || !ok || job.ID != q {
+		t.Fatalf("claim: job=%v ok=%v err=%v", job, ok, err)
+	}
+}

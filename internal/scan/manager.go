@@ -3,6 +3,7 @@ package scan
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -60,13 +61,21 @@ type ProcessManager struct {
 
 	workerCtx context.Context
 	cancel    context.CancelFunc
+	closed    bool
+	lease     time.Duration
 	wg        sync.WaitGroup
 }
+
+// defaultLease is the liveness lease used until SetLease overrides it.
+const defaultLease = 300 * time.Second
+
+// terminalWriteTimeout bounds the final status/event writes of a job.
+const terminalWriteTimeout = 10 * time.Second
 
 // NewProcessManager constructs a manager backed by the provided dependencies.
 // b may be nil, in which case events are persisted straight to the store.
 func NewProcessManager(e engine.Engine, s store.Store, b *bus.Bus, d Dispatch) *ProcessManager {
-	pm := &ProcessManager{engine: e, store: s, bus: b, dispatch: d, runners: map[string]Runner{}}
+	pm := &ProcessManager{engine: e, store: s, bus: b, dispatch: d, runners: map[string]Runner{}, lease: defaultLease}
 	pm.workerCtx, pm.cancel = context.WithCancel(context.Background())
 	pm.runners[ScanTypeSourceCode] = pm.runSourceJob
 	pm.runners[ScanTypeEndpoint] = pm.runEndpointJob
@@ -78,6 +87,16 @@ func (pm *ProcessManager) SetRunner(scanType string, r Runner) {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
 	pm.runners[scanType] = r
+}
+
+// SetLease sets the liveness lease; running jobs heartbeat every lease/3.
+func (pm *ProcessManager) SetLease(d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	pm.mu.Lock()
+	pm.lease = d
+	pm.mu.Unlock()
 }
 
 // SetEndpointDetector sets the HTTP endpoint detector for endpoint scans.
@@ -96,10 +115,14 @@ func (pm *ProcessManager) Start(ctx context.Context) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	pm.mu.Lock()
 	pm.cancel()
 	pm.workerCtx, pm.cancel = context.WithCancel(ctx)
+	pm.closed = false
+	wctx := pm.workerCtx
+	pm.mu.Unlock()
 	if pm.store != nil {
-		if err := pm.store.EnsureSchema(pm.workerCtx); err != nil {
+		if err := pm.store.EnsureSchema(wctx); err != nil {
 			logging.Logger.Errorw("failed to ensure store schema", "error", err)
 		}
 	}
@@ -107,6 +130,9 @@ func (pm *ProcessManager) Start(ctx context.Context) {
 
 // RequestScan persists the job metadata and enqueues or executes the work.
 func (pm *ProcessManager) RequestScan(ctx context.Context, req ScanRequest) (uuid.UUID, uuid.UUID, error) {
+	if pm.isClosed() {
+		return uuid.Nil, uuid.Nil, errManagerStopped
+	}
 	if strings.TrimSpace(req.GitURL) == "" {
 		return uuid.Nil, uuid.Nil, fmt.Errorf("gitUrl is required")
 	}
@@ -153,12 +179,17 @@ func (pm *ProcessManager) RequestScan(ctx context.Context, req ScanRequest) (uui
 		logging.Logger.Infow("persisted scan job", "scanId", job.ID.String())
 		logging.Logger.Debugw("persisted ScanJob to store", "scanId", job.ID.String(), "metadata", job.Metadata)
 	}
-	pm.launch(ctx, job, "scan failed")
+	if err := pm.launch(ctx, job, "scan failed"); err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
 	return scanID, cbomID, nil
 }
 
 // RequestEndpointScan requests an endpoint scan (deterministic scan ID derived from endpoint)
 func (pm *ProcessManager) RequestEndpointScan(ctx context.Context, endpoint string, sni string, offensive bool, projectIdentifier string) (uuid.UUID, uuid.UUID, error) {
+	if pm.isClosed() {
+		return uuid.Nil, uuid.Nil, errManagerStopped
+	}
 	if strings.TrimSpace(endpoint) == "" {
 		return uuid.Nil, uuid.Nil, fmt.Errorf("endpoint is required")
 	}
@@ -194,32 +225,54 @@ func (pm *ProcessManager) RequestEndpointScan(ctx context.Context, endpoint stri
 		}
 		logging.Logger.Infow("persisted endpoint scan job", "scanId", job.ID.String(), "endpoint", endpoint, "project", projectIdentifier)
 	}
-	pm.launch(ctx, job, "endpoint scan failed")
+	if err := pm.launch(ctx, job, "endpoint scan failed"); err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
 	return scanID, reportID, nil
 }
 
-// markExecutor tags inline jobs so queue workers never claim them.
+// markExecutor tags inline jobs so queue workers never claim them. In queue
+// mode it removes any caller-supplied executor so the job stays claimable.
 func (pm *ProcessManager) markExecutor(meta map[string]any) {
 	if pm.dispatch == DispatchInline {
 		meta["executor"] = "inline"
+		return
 	}
+	delete(meta, "executor")
+}
+
+var errManagerStopped = errors.New("process manager is stopped")
+
+func (pm *ProcessManager) isClosed() bool {
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+	return pm.closed
 }
 
 // launch runs the job in the background for inline dispatch; for queue dispatch
-// the job stays pending until a worker claims it.
-func (pm *ProcessManager) launch(ctx context.Context, job models.ScanJob, failMsg string) {
-	if pm.dispatch != DispatchInline {
-		logging.Logger.Infow("job queued for scan worker", "scanId", job.ID.String())
-		return
+// the job stays pending until a worker claims it. It errors after Stop.
+func (pm *ProcessManager) launch(ctx context.Context, job models.ScanJob, failMsg string) error {
+	pm.mu.Lock()
+	if pm.closed {
+		pm.mu.Unlock()
+		return errManagerStopped
 	}
+	if pm.dispatch != DispatchInline {
+		pm.mu.Unlock()
+		logging.Logger.Infow("job queued for scan worker", "scanId", job.ID.String())
+		return nil
+	}
+	runCtx := pm.requestContextLocked(ctx)
 	pm.wg.Add(1)
+	pm.mu.Unlock()
 	go func() {
 		defer pm.wg.Done()
-		if err := pm.runJob(pm.requestContext(ctx), job); err != nil {
+		if err := pm.runJob(runCtx, job); err != nil {
 			logging.Logger.Errorw(failMsg, "scanId", job.ID.String(), "error", err)
 		}
 	}()
 	logging.Logger.Infow("executing scan job inline", "scanId", job.ID.String())
+	return nil
 }
 
 func (pm *ProcessManager) runJob(ctx context.Context, job models.ScanJob) error {
@@ -235,14 +288,19 @@ func (pm *ProcessManager) runJob(ctx context.Context, job models.ScanJob) error 
 		}
 	}
 
+	stopBeat := pm.startHeartbeat(ctx, job.ID)
 	err := pm.execute(ctx, job, scanType)
+	stopBeat()
 
 	finish := time.Now().UTC()
 	status := models.ScanStatusCompleted
 	if err != nil {
 		status = models.ScanStatusFailed
 	}
-	pm.updateStatus(ctx, job.ID, status, nil, &finish)
+	// The terminal write must survive cancellation of the job context (Stop).
+	tctx, tcancel := context.WithTimeout(context.WithoutCancel(ctx), terminalWriteTimeout)
+	defer tcancel()
+	pm.finishJob(tctx, job.ID, status, finish)
 	logging.Logger.Infow("scan job finished", "scanId", job.ID.String(), "status", status, "duration", finish.Sub(start))
 	return err
 }
@@ -425,7 +483,79 @@ func (pm *ProcessManager) runEndpointJob(ctx context.Context, job models.ScanJob
 	return err
 }
 
+// startHeartbeat refreshes the job's liveness timestamp every lease/3 until the
+// returned stop function is called.
+func (pm *ProcessManager) startHeartbeat(ctx context.Context, id uuid.UUID) func() {
+	q, ok := pm.store.(store.ScanJobQueue)
+	if !ok {
+		return func() {}
+	}
+	pm.mu.RLock()
+	interval := pm.lease / 3
+	pm.mu.RUnlock()
+	if interval <= 0 {
+		interval = defaultLease / 3
+	}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				hctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), terminalWriteTimeout)
+				if err := q.HeartbeatScanJob(hctx, id, time.Now().UTC()); err != nil {
+					logging.Logger.Warnw("scan heartbeat failed", "scanId", id.String(), "error", err)
+				}
+				cancel()
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			close(stop)
+			<-done
+		})
+	}
+}
+
+// finishJob writes the terminal status (only if the job is still running) and
+// publishes the final scan.status event.
+func (pm *ProcessManager) finishJob(ctx context.Context, id uuid.UUID, status string, finishedAt time.Time) {
+	if q, ok := pm.store.(store.ScanJobQueue); ok {
+		applied, err := q.FinishScanJob(ctx, id, status, finishedAt)
+		if err != nil {
+			logging.Logger.Errorw("failed to finish scan job", "scanId", id.String(), "error", err)
+		}
+		if !applied {
+			logging.Logger.Warnw("scan job no longer running; terminal status not written", "scanId", id.String(), "status", status)
+			return
+		}
+		pm.publishStatus(ctx, id, status, nil, &finishedAt)
+		return
+	}
+	pm.updateStatus(ctx, id, status, nil, &finishedAt)
+}
+
 func (pm *ProcessManager) updateStatus(ctx context.Context, scanID uuid.UUID, status string, startedAt, finishedAt *time.Time) {
+	pm.publishStatus(ctx, scanID, status, startedAt, finishedAt)
+	if pm.store != nil {
+		// Also update the ScanJob status and timestamps so status is visible
+		// when clients query the ScanJob directly (e.g., GET /api/v1/scan/{scanId}).
+		if err := pm.store.UpdateScanStatus(ctx, scanID, status, startedAt, finishedAt); err != nil {
+			logging.Logger.Errorw("failed to update scan status on job", "scanId", scanID.String(), "error", err)
+		}
+	}
+}
+
+// publishStatus emits a scan.status event on the bus (which persists it), or
+// straight to the store when there is no bus.
+func (pm *ProcessManager) publishStatus(ctx context.Context, scanID uuid.UUID, status string, startedAt, finishedAt *time.Time) {
 	// Construct ProgressEvent for status updates
 	now := time.Now().UTC()
 	ev := models.ProgressEvent{
@@ -449,13 +579,6 @@ func (pm *ProcessManager) updateStatus(ctx context.Context, scanID uuid.UUID, st
 			logging.Logger.Errorw("failed to append scan event", "scanId", scanID.String(), "error", err)
 		}
 	}
-	if pm.store != nil {
-		// Also update the ScanJob status and timestamps so status is visible
-		// when clients query the ScanJob directly (e.g., GET /api/v1/scan/{scanId}).
-		if err := pm.store.UpdateScanStatus(ctx, scanID, status, startedAt, finishedAt); err != nil {
-			logging.Logger.Errorw("failed to update scan status on job", "scanId", scanID.String(), "error", err)
-		}
-	}
 }
 
 func (pm *ProcessManager) engineInput(job models.ScanJob) map[string]any {
@@ -475,7 +598,8 @@ func (pm *ProcessManager) engineInput(job models.ScanJob) map[string]any {
 	return input
 }
 
-func (pm *ProcessManager) requestContext(ctx context.Context) context.Context {
+// requestContextLocked picks the context an inline job runs under; pm.mu must be held.
+func (pm *ProcessManager) requestContextLocked(ctx context.Context) context.Context {
 	if pm.workerCtx != nil {
 		return pm.workerCtx
 	}
@@ -485,10 +609,14 @@ func (pm *ProcessManager) requestContext(ctx context.Context) context.Context {
 	return context.Background()
 }
 
-// Stop cancels workers and waits for shutdown.
+// Stop cancels workers and waits for shutdown. Later inline launches fail.
 func (pm *ProcessManager) Stop(ctx context.Context) error {
-	if pm.cancel != nil {
-		pm.cancel()
+	pm.mu.Lock()
+	pm.closed = true
+	cancel := pm.cancel
+	pm.mu.Unlock()
+	if cancel != nil {
+		cancel()
 	}
 	pm.wg.Wait()
 	return nil

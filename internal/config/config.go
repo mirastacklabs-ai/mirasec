@@ -1,7 +1,9 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"strconv"
 	"strings"
@@ -180,15 +182,20 @@ func Default() Config {
 // Load reads the configuration from the supplied path, layered over Default().
 func Load(path string) (Config, error) {
 	cfg := Default()
-	if path == "" {
+	implicit := path == ""
+	if implicit {
 		path = "config.yaml"
 	}
 	data, err := os.ReadFile(path)
-	if err != nil {
+	switch {
+	case err == nil:
+		if err := yaml.Unmarshal(data, &cfg); err != nil {
+			return cfg, fmt.Errorf("failed to parse config %s: %w", path, err)
+		}
+	case implicit && errors.Is(err, fs.ErrNotExist):
+		// No config.yaml next to the binary: run on built-in defaults.
+	default:
 		return cfg, fmt.Errorf("failed to read config %s: %w", path, err)
-	}
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return cfg, fmt.Errorf("failed to parse config %s: %w", path, err)
 	}
 
 	if v := os.Getenv("MIRASEC_STORAGE_DRIVER"); v != "" {

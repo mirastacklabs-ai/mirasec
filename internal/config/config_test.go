@@ -222,3 +222,24 @@ func TestLoad_EmptyConfigResolvesToSQLite(t *testing.T) {
 		t.Fatalf("Default driver = %q", d)
 	}
 }
+
+func TestLoad_EmptyPathMissingFileUsesDefaultsAndEnv(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("MIRASEC_SQLITE_PATH", "/tmp/override.db")
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatalf("Load(\"\") with no config.yaml: %v", err)
+	}
+	if cfg.Storage.NormalizedDriver() != "sqlite" {
+		t.Fatalf("driver %q", cfg.Storage.Driver)
+	}
+	if cfg.Storage.SQLite.Path != "/tmp/override.db" {
+		t.Fatalf("env override not applied: %q", cfg.Storage.SQLite.Path)
+	}
+}
+
+func TestLoad_ExplicitMissingPathIsError(t *testing.T) {
+	if _, err := Load(filepath.Join(t.TempDir(), "nope.yaml")); err == nil {
+		t.Fatal("expected error for explicit missing path")
+	}
+}

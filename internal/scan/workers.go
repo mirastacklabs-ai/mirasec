@@ -21,9 +21,10 @@ func RunScanWorkers(ctx context.Context, q store.ScanJobQueue, pm *ProcessManage
 		workers = runtime.NumCPU()
 	}
 	logging.Logger.Infow("scan workers started", "workers", workers)
+	pm.SetLease(cfg.ClaimLease())
 
-	// Inline jobs still running when workers start belong to a dead process.
-	if n, err := q.FailStaleInlineJobs(ctx, time.Now().UTC(), "interrupted"); err != nil {
+	// Inline jobs whose heartbeat expired belong to a dead process.
+	if n, err := q.FailStaleInlineJobs(ctx, time.Now().UTC().Add(-cfg.ClaimLease()), "interrupted"); err != nil {
 		logging.Logger.Errorw("scan workers: fail stale inline jobs", "error", err)
 	} else if n > 0 {
 		logging.Logger.Infow("scan workers: failed interrupted inline jobs", "count", n)

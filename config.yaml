@@ -21,10 +21,6 @@ storage:
 signatures:
   base_dir: "signatures/codescan"
 
-kms:
-  provider: "aws"
-  key_id: "${KMS_KEY_ID}"
-
 quantum:
   policy_path: ""  # empty = policy embedded in the binary
 

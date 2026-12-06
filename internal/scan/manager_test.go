@@ -113,3 +113,56 @@ func TestProcessManager_QueueLeavesPending(t *testing.T) {
 		t.Fatalf("queued job must not be marked inline: %v", job.Metadata)
 	}
 }
+
+func TestProcessManager_StopMidJobLeavesJobFailed(t *testing.T) {
+	st := newSQLite(t)
+	pm := NewProcessManager(&fakeEngine{}, st, bus.New(st.AppendEvent, 0), DispatchInline)
+	started := make(chan struct{})
+	pm.SetRunner(ScanTypeSourceCode, func(ctx context.Context, job models.ScanJob) error {
+		close(started)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	id, _, err := pm.RequestScan(context.Background(), ScanRequest{ProjectIdentifier: "p", GitURL: "https://example.com/r.git"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	_ = pm.Stop(context.Background())
+	j, _ := st.GetScanJob(context.Background(), id)
+	if j.Status != models.ScanStatusFailed || j.FinishedAt == nil {
+		t.Fatalf("job after Stop: %+v", j)
+	}
+}
+
+func TestProcessManager_QueueModeStripsCallerExecutor(t *testing.T) {
+	st := newSQLite(t)
+	pm := NewProcessManager(&fakeEngine{}, st, nil, DispatchQueue)
+	id, _, err := pm.RequestScan(context.Background(), ScanRequest{ProjectIdentifier: "p", GitURL: "https://example.com/r.git", Metadata: map[string]any{"executor": "inline"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, _ := st.GetScanJob(context.Background(), id)
+	if _, has := j.Metadata["executor"]; has {
+		t.Fatalf("executor survived in queue mode: %v", j.Metadata)
+	}
+	eid, _, err := pm.RequestEndpointScan(context.Background(), "example.com:443", "", false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j, _ := st.GetScanJob(context.Background(), eid); j.Metadata["executor"] != nil {
+		t.Fatalf("endpoint job executor: %v", j.Metadata)
+	}
+}
+
+func TestProcessManager_LaunchAfterStopErrors(t *testing.T) {
+	st := newSQLite(t)
+	pm := NewProcessManager(&fakeEngine{}, st, nil, DispatchInline)
+	_ = pm.Stop(context.Background())
+	if _, _, err := pm.RequestScan(context.Background(), ScanRequest{ProjectIdentifier: "p", GitURL: "https://example.com/r.git"}); err == nil {
+		t.Fatal("RequestScan after Stop must error")
+	}
+	if _, _, err := pm.RequestEndpointScan(context.Background(), "example.com:443", "", false, ""); err == nil {
+		t.Fatal("RequestEndpointScan after Stop must error")
+	}
+}
