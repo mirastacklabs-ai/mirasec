@@ -34,16 +34,24 @@ decisions:
   - {id: d-curve-literal, match: 'case "P-(256|384|521)"', verdict: site, why: "curve-name literal compared to select an algorithm (B.3 b)"}
   - {id: d-ssh-const, match: 'ssh\.(Insecure)?KeyAlgo(RSA|DSA)', verdict: site, why: "SSH key algorithm constant in a case"}
   - {id: d-tls-load, match: 'tls\.(Load)?X509KeyPair\(', verdict: site, why: "certificate and key load for TLS (X.509)"}
-  - {id: d-pem-load, match: 'pemutil\.(Read|Parse|ParseKey)\(', verdict: site, why: "key file or PEM key parse (plan E, PRIVATE-KEY / PUBLIC-KEY)"}
+  - {id: d-pem-load, match: '(pemutil\.(Read|Parse|ParseKey)|jose\.ParseKey)\(', verdict: site, why: "key file or PEM/JWK key load (R26: key loads are sites)"}
   - {id: d-mldsa, match: 'mldsa\.Verify\(', verdict: site, why: "post-quantum ML-DSA verification (pqcReady)"}
   - {id: d-tls-ctx, match: 'tls\.Config\{', verdict: site, why: "TLS context creation; no file in main scope configures CurvePreferences (R5)"}
-  - {id: d-type-ref, match: '\*?(rsa|ecdsa|dsa|mldsa)\.(Public|Private)Key|ed25519\.(Public|Private)Key|x25519\.PublicKey', verdict: not-a-site, why: "type-only reference, type switch/assertion, field or conversion (B.3)"}
+  - {id: d-type-ref, match: '\*?(rsa|ecdsa|dsa|mldsa)\.(Public|Private)Key|ed25519\.(Public|Private)Key[^(]', verdict: not-a-site, why: "type-only reference, type switch/assertion, declaration or field (B.3); a value conversion that decodes raw key bytes is d-key-convert"}
   - {id: d-x509-parse, match: 'x509\.Parse(Certificate|CertificateRequest)|pemutil\.(ParseCertificate|ReadCertificate|ReadCertificateBundle|Serialize)', verdict: not-a-site, why: "certificate parse carries no algorithm choice; not in plan E list"}
-  - {id: d-jose-process, match: 'jose\.(ParseSigned|ParseJWS|ParseKey|ParseX5cInsecure|ValidateX5C|Verify|Decrypt|ParseEncrypted|NewSigner|SigningKey|HS\d+)', verdict: not-a-site, why: "JWS/JWE processing with a data-driven or symmetric algorithm; not in plan E list"}
+  - {id: d-jose-process, match: 'jose\.(ParseSigned|ParseJWS|ParseX5cInsecure|ValidateX5C|Verify|Decrypt|ParseEncrypted|NewSigner|SigningKey|HS\d+)', verdict: not-a-site, why: "JWS/JWE processing with a data-driven or symmetric algorithm; not in plan E list"}
   - {id: d-x509-misc, match: 'x509\.(Certificate|CertificateRequest|NewCertPool|CertPool|VerifyOptions|ExtKeyUsage|KeyUsage|SignatureAlgorithm|SystemCertPool|Template|RevocationList)|x509util\.(Option|TemplateData|CreateTemplateData|Default|With|Subject|Fingerprint)|keyutil\.(MinRSAKeyBytes|Fingerprint)', verdict: not-a-site, why: "types, constants, helpers and size getters"}
-  - {id: d-ciphersuite, match: 'TLS_(ECDHE|RSA)_[A-Z0-9_]+', verdict: not-a-site, why: "cipher-suite names are neither a key-exchange group nor a listed algorithm constant (Ruling)"}
+  - {id: d-ciphersuite, match: 'TLS_(ECDHE|RSA)_[A-Z0-9_]+', verdict: not-a-site, why: "cipher-suite strings are a documented non-detection (plan: roadmap item, R23-style config vocabulary); ~100+ main lines, almost all in authority/config/tls_options.go, are a known out-of-scope group, so GT recall does not cover them"}
   - {id: d-tls-misc, match: 'tls\.(Certificate|ClientHelloInfo|Conn|Dial|Version|Renegotiate|NoClientCert|RequireAndVerify|VerifyClientCert|CertificateRequestInfo|ConnectionState|NewListener|Dialer)', verdict: not-a-site, why: "TLS types and options, no context creation or group"}
   - {id: d-enum-def, match: 'cas/apiv1/requests.go enum members', verdict: not-a-site, why: "definition of an algorithm enum (code-point style), no selection"}
+  - {id: d-key-convert, match: '(ed25519|x25519)\.PublicKey\(', verdict: site, why: "conversion decodes raw key bytes as a named algorithm key (B.3 a, key decode)"}
+  - {id: d-tls-cert-literal, match: 'tls\.Certificate\{[^}]*PrivateKey', verdict: site, why: "private-key use in a TLS certificate literal (B.3 c, R26)"}
+  - {id: d-aws-option, match: 'WithRSA2048Signature\(', verdict: site, why: "call that selects an RSA-2048 signature algorithm by name (B.3 b)"}
+  - {id: d-serialize, match: 'pemutil\.Serialize\(', verdict: not-a-site, why: "key serialization output, not a load (B.3 c covers load/use; R26)"}
+  - {id: d-config-vocab, match: '"(rsa2048|rsa|ecdsa)" option strings', verdict: not-a-site, why: "CLI/config option vocabulary (R23)"}
+  - {id: d-literals-sweep, match: '"(EC|RSA|OKP|P-256|P-384|P-521|ES256|ES384|ES512|EdDSA|ed25519)"', verdict: site, why: "main-scope hits: 5 lines, all sites (sshtest/cert.go:22, acmeClient.go:69, x5c_issuer.go:172/174/176); no other literal selects or compares an algorithm"}
+  - {id: d-nonliteral-wrapper, match: 'keyutil\.Generate(Key|Signer|KeyPair)\(', verdict: not-a-site, why: "0 main-scope calls (R25 would make them sites); only GenerateDefault* and literal jose.GenerateJWK exist"}
+  - {id: d-tls-dial, match: 'tls\.(Dial|DialWithDialer)\(', verdict: not-a-site, why: "0 main-scope tls.Dial with a nil config; DialWithDialer receives an existing config (context creation is the tls.Config{ line)"}
 sites:
   - path: authority/internal/sshtest/cert.go
     line: 22
@@ -1015,16 +1023,66 @@ sites:
     heuristic: false
     decision: d-tls-ctx
     note: "tls.Config{ context creation"
+  - path: authority/provisioner/nebula.go
+    line: 350
+    asset: "Ed25519"
+    class: signature
+    quantumVulnerable: true
+    pqcReady: false
+    scope: main
+    heuristic: false
+    decision: d-key-convert
+    note: "ed25519.PublicKey(...) decodes the Nebula Ed25519 key"
+  - path: authority/provisioner/nebula.go
+    line: 352
+    asset: "X25519"
+    class: key-establishment
+    quantumVulnerable: true
+    pqcReady: false
+    scope: main
+    heuristic: false
+    decision: d-key-convert
+    note: "x25519.PublicKey(...) decodes the Nebula X25519 key"
+  - path: cas/vaultcas/auth/aws/aws.go
+    line: 64
+    asset: "RSA"
+    class: signature
+    quantumVulnerable: true
+    pqcReady: false
+    scope: main
+    heuristic: false
+    decision: d-aws-option
+    note: "aws.WithRSA2048Signature selects the RSA-2048 login signature"
+  - path: ca/client.go
+    line: 371
+    asset: "PRIVATE-KEY"
+    class: signature
+    quantumVulnerable: true
+    pqcReady: false
+    scope: main
+    heuristic: false
+    decision: d-pem-load
+    note: "jose.ParseKey loads the x5c private key"
+  - path: authority/linkedca.go
+    line: 581
+    asset: "PRIVATE-KEY"
+    class: signature
+    quantumVulnerable: true
+    pqcReady: false
+    scope: main
+    heuristic: false
+    decision: d-tls-cert-literal
+    note: "tls.Certificate literal carries the private key"
 rejected:
   - {path: cas/apiv1/requests.go, line: 32, why: "SignatureAlgorithm enum member definitions (lines 32-50), no selection"}
   - {path: cas/cloudcas/certificate.go, line: 100, why: "PEM label string 'RSA PUBLIC KEY'; the marshal call on line 101 is the site"}
-  - {path: cas/vaultcas/auth/aws/aws.go, line: 64, why: "third-party option aws.WithRSA2048Signature, not a listed API"}
-  - {path: authority/provisioner/nebula.go, line: 350, why: "ed25519.PublicKey(...) type conversion"}
-  - {path: authority/provisioner/nebula.go, line: 352, why: "x25519.PublicKey(...) type conversion"}
+  - {path: cas/vaultcas/auth/aws/aws.go, line: 63, why: "case \"rsa2048\" option vocabulary (R23)"}
   - {path: authority/provisioner/nebula.go, line: 357, why: "jose.Verify, data-driven JWS verification"}
   - {path: authority/provisioner/aws.go, line: 269, why: "jose.NewSigner with HS256 (symmetric)"}
   - {path: authority/provisioner/sign_options.go, line: 118, why: "error message naming RSA"}
   - {path: authority/provisioner/scep.go, line: 394, why: "error message naming RSA"}
   - {path: cas/softcas/softcas.go, line: 585, why: "x509util.CreateCertificateTemplate builds a template, does not sign"}
-  - {path: authority/config/tls_options.go, line: 20, why: "cipher-suite name strings (lines 20-151)"}
+  - {path: authority/config/tls_options.go, line: 20, why: "cipher-suite name strings (lines 20-151 and more): known out-of-scope group, see d-ciphersuite"}
+  - {path: cas/softcas/softcas.go, line: 272, why: "x509.CreateCertificate appears in a comment only"}
+  - {path: authority/tls.go, line: 972, why: "pemutil.Serialize output, see d-serialize"}
 falsePositives: []
