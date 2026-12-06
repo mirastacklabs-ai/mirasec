@@ -1,12 +1,12 @@
 import hashlib
 
 from Crypto.Cipher import AES
-from cryptography.hazmat.primitives.asymmetric import rsa, ec
+from cryptography.hazmat.primitives.asymmetric import rsa, ec  # mirasec:expect RSA,EC
 
 
 def make_keys():
-    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    signing = ec.generate_private_key(ec.SECP256R1())
+    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)  # mirasec:expect RSA
+    signing = ec.generate_private_key(ec.SECP256R1())  # mirasec:expect EC
     return private, signing
 
 

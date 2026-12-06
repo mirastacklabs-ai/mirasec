@@ -117,89 +117,6 @@ func getSourceCodeLanguages() []string {
 	}
 }
 
-// languageCompatible reports whether a signature written for sigLang applies to a
-// file of fileLang. An empty side applies everywhere. The JVM languages share the
-// Java crypto APIs, so Java signatures also apply to Kotlin, Scala and Groovy files.
-func languageCompatible(sigLang, fileLang string) bool {
-	if sigLang == "" || fileLang == "" || strings.EqualFold(sigLang, fileLang) {
-		return true
-	}
-	if strings.EqualFold(sigLang, "java") {
-		switch strings.ToLower(fileLang) {
-		case "kotlin", "scala", "groovy":
-			return true
-		}
-	}
-	return false
-}
-
-// detectLanguageByExtension returns a best-effort language name using the file
-// extension or common manifest filenames. This is intentionally simple and
-// uses extension heuristics as requested.
-func detectLanguageByExtension(path string) string {
-	name := strings.ToLower(filepath.Base(path))
-	ext := strings.ToLower(filepath.Ext(path))
-	switch ext {
-	case ".go":
-		return "go"
-	case ".py":
-		return "python"
-	case ".java":
-		return "java"
-	case ".js", ".jsx":
-		return "javascript"
-	case ".ts", ".tsx":
-		return "typescript"
-	case ".c":
-		return "c"
-	case ".h":
-		return "c"
-	case ".cpp", ".cc", ".cxx", ".hpp":
-		return "cpp"
-	case ".rs":
-		return "rust"
-	case ".rb":
-		return "ruby"
-	case ".swift":
-		return "swift"
-	case ".kt", ".kts":
-		return "kotlin"
-	case ".scala", ".sc":
-		return "scala"
-	case ".groovy":
-		return "groovy"
-	case ".cs":
-		return "csharp"
-	case ".php":
-		return "php"
-	case ".xml":
-		// xml is ambiguous; check common manifest basenames below
-		break
-	case ".json":
-		// json ambiguous
-		break
-	case ".toml":
-		// toml ambiguous
-		break
-	}
-	// check common manifest filenames
-	switch name {
-	case "package.json":
-		return "javascript"
-	case "pyproject.toml", "requirements.txt", "setup.py":
-		return "python"
-	case "go.mod":
-		return "go"
-	case "cargo.toml":
-		return "rust"
-	case "pom.xml", "build.gradle", "build.gradle.kts":
-		return "java"
-	case "composer.json":
-		return "php"
-	}
-	return ""
-}
-
 // detectLanguageAdvanced attempts to identify a language using file content heuristics.
 // It's a fallback used when extension-based detection is inconclusive. This is
 // intentionally conservative and returns empty string when uncertain.
@@ -408,11 +325,12 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 
 	// Build a map of file -> detected language (basic extension-based detection)
 	fileLang := make(map[string]string)
+	relOf := make(map[string]string) // absolute path -> slash-separated path relative to root
 	var filePaths []string
 	// Ignore lists come only from mirasec itself (IgnoreDirs/IgnoreExts) and
 	// built-in defaults. The scanned tree and the process cwd are untrusted: a
 	// config.yaml there must never change what is scanned.
-	defaultDirs := []string{".git", ".github", ".gitlab", "node_modules", "vendor", "__pycache__", "dist", "target", "build"}
+	defaultDirs := []string{".git", ".github", ".gitlab", "node_modules", "__pycache__", "dist", "target", "build"}
 	defaultExts := []string{".md", ".markdown", ".rst"}
 
 	// construct lookup maps merging defaults with config values
@@ -448,7 +366,8 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 		}
 		path := filepath.Join(root, rel)
 		filePaths = append(filePaths, path)
-		fileLang[path] = detectLanguageByExtension(path)
+		relOf[path] = filepath.ToSlash(rel)
+		fileLang[path] = LanguageOf(rel)
 		return nil
 	})
 	d.WalkStats = ws
@@ -470,11 +389,12 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	var fileLangMu sync.RWMutex
 	var dets []orderedDetection
 	var dropped atomic.Int64
-	// add appends a detection unless the per-scan cap is reached (then it is counted as dropped).
+	// add appends a detection unless 4x the per-scan cap is reached (then it is
+	// counted as dropped); the cap itself is applied after the walk, main first.
 	add := func(od orderedDetection) {
 		mu.Lock()
 		defer mu.Unlock()
-		if len(dets) >= maxDetectionsPerScan {
+		if len(dets) >= 4*maxDetectionsPerScan {
 			dropped.Add(1)
 			return
 		}
@@ -521,11 +441,12 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 				continue
 			}
 			content := string(b)
-			// if no language detected by extension, try content heuristics
+			// content heuristics only for files without an extension (R9): an
+			// unmapped extension stays "" and gets only generic signatures
 			fileLangMu.RLock()
 			fl := fileLang[path]
 			fileLangMu.RUnlock()
-			if fl == "" {
+			if fl == "" && filepath.Ext(path) == "" {
 				if detected := detectLanguageAdvanced(path, content); detected != "" {
 					fileLangMu.Lock()
 					fileLang[path] = detected
@@ -537,6 +458,8 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 			}
 			lineIdx := newLineIndex(content)
 			hintSeen := map[string]bool{}
+			// regex matches are buffered per file for the TLS post-pass
+			var fileBuf []orderedDetection
 			for _, p := range patterns {
 				logging.Logger.Debugw("evaluating file against signature", "signature", p.sig.ID, "file", path)
 				// language filtering: skip signatures that target a different language
@@ -575,7 +498,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							}},
 							Confidence: defaultPatternConfidence,
 							// a manifest or filename match says a file exists; it is never an asset
-							Metadata: map[string]any{"signatureId": p.sig.ID, "hint": true},
+							Metadata: map[string]any{"signatureId": p.sig.ID, "hint": true, "scope": Scope(relOf[path])},
 						}
 						add(orderedDetection{det: det, sigID: p.sig.ID, pattern: -1})
 						prometheusDetectionsFound.WithLabelValues("codescan", "manifest").Inc()
@@ -604,8 +527,19 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						if compName == "" {
 							compName = cp.name
 						}
+						quoted := false
+						switch cp.role {
+						case "tls-context":
+							compName = tlsKexDefault // the pattern's name and capture are ignored
+						case "tls-groups":
+							compName = ""
+							if len(idxs) >= 4 && idxs[2] >= 0 {
+								compName = strings.Join(strings.Fields(content[idxs[2]:idxs[3]]), " ")
+								quoted = isQuotedAt(content, idxs[2], idxs[3])
+							}
+						}
 						// no capture and no name: the match is only a hint
-						hint := compName == ""
+						hint := compName == "" && cp.role == ""
 						if hint {
 							// hints are never reported: keep one per signature and file
 							if hintSeen[p.sig.ID] {
@@ -633,7 +567,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							}},
 							Confidence: cp.confidence,
 						}
-						det.Metadata = map[string]any{"signatureId": p.sig.ID}
+						det.Metadata = map[string]any{"signatureId": p.sig.ID, "scope": ScopeAt(relOf[path], detLang, content, idxs[0])}
 						if cp.id != "" {
 							det.Metadata["patternId"] = cp.id
 						}
@@ -652,12 +586,18 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						if hint {
 							det.Metadata["hint"] = true
 						}
-						add(orderedDetection{det: det, sigID: p.sig.ID, pattern: ri})
+						if quoted {
+							det.Metadata["tlsQuoted"] = true
+						}
+						fileBuf = append(fileBuf, orderedDetection{det: det, sigID: p.sig.ID, pattern: ri})
 						prometheusDetectionsFound.WithLabelValues("codescan", "regex").Inc()
 						prometheusDetectionsBySignature.WithLabelValues("codescan", p.sig.ID).Inc()
 						logging.Logger.Debugw("codescan regex match", "signature", p.sig.ID, "file", path, "regex", cp.re.String(), "detected", compName, "line", line, "offset", offset)
 					}
 				}
+			}
+			for _, od := range applyTLSRoles(fileBuf) {
+				add(od)
 			}
 		}
 	}
@@ -697,6 +637,21 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	// persist the mapping once, after content heuristics have settled (best-effort)
 	writeFileLang()
 
+	// the per-scan cap keeps main first, then test, then vendored matches
+	if len(dets) > maxDetectionsPerScan {
+		rank := func(od orderedDetection) int {
+			switch od.det.Metadata["scope"] {
+			case ScopeMain:
+				return 0
+			case ScopeTest:
+				return 1
+			}
+			return 2
+		}
+		sort.SliceStable(dets, func(i, j int) bool { return rank(dets[i]) < rank(dets[j]) })
+		dropped.Add(int64(len(dets) - maxDetectionsPerScan))
+		dets = dets[:maxDetectionsPerScan]
+	}
 	d.WalkStats.DroppedMatches = int(dropped.Load())
 	// workers finish in any order: sort so that equal scans give equal output
 	sort.SliceStable(dets, func(i, j int) bool {
@@ -962,4 +917,14 @@ func hasAnyLiteral(content string, lits []string) bool {
 		}
 	}
 	return false
+}
+
+// isQuotedAt reports whether content[start:end] is a string literal: it starts
+// with a quote or sits directly after one.
+func isQuotedAt(content string, start, end int) bool {
+	const quotes = "\"'`"
+	if start < end && strings.IndexByte(quotes, content[start]) >= 0 {
+		return true
+	}
+	return start > 0 && strings.IndexByte(quotes, content[start-1]) >= 0
 }
