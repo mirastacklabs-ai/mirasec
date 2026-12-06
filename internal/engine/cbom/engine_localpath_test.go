@@ -19,6 +19,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 	uuid "github.com/gofrs/uuid/v5"
 	"github.com/mirastacklabs-ai/mirasec/internal/config"
+	"github.com/mirastacklabs-ai/mirasec/internal/fixturemarks"
 	"github.com/mirastacklabs-ai/mirasec/internal/scanner"
 	"github.com/mirastacklabs-ai/mirasec/internal/signatures"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
@@ -370,5 +371,52 @@ func TestEngine_LocalPath_ComponentsAreAlgorithmsWithOccurrences(t *testing.T) {
 	}
 	if manifest != 1 {
 		t.Fatalf("go.mod component with purl and bom-ref: %d, want 1", manifest)
+	}
+}
+
+const fixtureJVMCrypto = "../../../testdata/fixtures/jvmcrypto"
+
+// Every marked site of the JVM fixture is an occurrence of a
+// cryptographic-asset component named after its algorithm; no noise components.
+func TestEngine_JVMCrypto_OccurrencesCoverEverySite(t *testing.T) {
+	marks, err := fixturemarks.Load(fixtureJVMCrypto)
+	if err != nil || len(marks) == 0 {
+		t.Fatalf("markers: %d, %v", len(marks), err)
+	}
+	scanID := uuid.NewV5(uuid.NamespaceDNS, "jvm-1")
+	st := newSeededStore(t, scanID)
+	root, _ := filepath.Abs(fixtureJVMCrypto)
+	_, bom := runLocal(t, st, scanID, root)
+
+	type site struct {
+		name, loc string
+		line      int
+	}
+	have := map[site]bool{}
+	comps, _ := bom["components"].([]any)
+	for _, c := range comps {
+		m := c.(map[string]any)
+		name, _ := m["name"].(string)
+		switch strings.ToLower(name) {
+		case "pqc-hints", "manifest-gradle-gav", "bouncycastle-algorithms":
+			t.Errorf("noise component %q", name)
+		}
+		if strings.Contains(name, "(") {
+			t.Errorf("component named after a call site: %q", name)
+		}
+		if m["type"] != "cryptographic-asset" {
+			continue
+		}
+		ev, _ := m["evidence"].(map[string]any)
+		occs, _ := ev["occurrences"].([]any)
+		for _, o := range occs {
+			om := o.(map[string]any)
+			have[site{strings.ToUpper(name), om["location"].(string), int(om["line"].(float64))}] = true
+		}
+	}
+	for _, mk := range marks {
+		if !have[site{strings.ToUpper(mk.Name), mk.Path, mk.Line}] {
+			t.Errorf("no occurrence of %s at %s:%d", mk.Name, mk.Path, mk.Line)
+		}
 	}
 }

@@ -1,0 +1,3 @@
+dependencies {
+    implementation group: 'org.example', name: 'util', version: '1.0'
+}
