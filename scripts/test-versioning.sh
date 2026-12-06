@@ -19,4 +19,9 @@ out=$(cd "$tmp" && ./scripts/verify-versions.sh v9.9.8 2>&1) && { echo "FAIL: ve
 for f in plugin/.claude-plugin/plugin.json plugin/.mcp.json .claude-plugin/marketplace.json server.json npm/mirasec/package.json.tmpl; do
   grep -qF "$f" <<<"$out" || { echo "FAIL: mismatch output does not name $f"; echo "$out"; exit 1; }
 done
+# '+' build metadata is not a valid Docker tag: reject it.
+(cd "$tmp" && ./scripts/bump-version.sh 1.0.0+build >/dev/null 2>&1) && { echo "FAIL: bump should reject +"; exit 1; }
+# No mirasec@ arg: verify must fail, not pass vacuously.
+sed -i.bak 's/mirasec@/other@/' "$tmp/plugin/.mcp.json"
+(cd "$tmp" && ./scripts/verify-versions.sh v9.9.9 >/dev/null 2>&1) && { echo "FAIL: verify should fail without a mirasec@ arg"; exit 1; }
 echo "OK: versioning"

@@ -15,8 +15,37 @@ function binaryPath(platform, arch) {
   return `@mirastacklabs/mirasec-${os}-${cpu}/bin/${exe}`;
 }
 
-function main() {
+// Exit status for a finished child: its own code, or 128+signal number when a signal killed it.
+function exitCodeFor(code, signal) {
+  if (signal) {
+    const n = require('node:os').constants.signals[signal];
+    return 128 + (n || 0);
+  }
+  return code ?? 1;
+}
+
+function run(bin, args) {
   const { spawn } = require('node:child_process');
+  const child = spawn(bin, args, { stdio: 'inherit' });
+  const forwarders = {};
+  for (const sig of ['SIGINT', 'SIGTERM']) {
+    forwarders[sig] = () => child.kill(sig);
+    process.on(sig, forwarders[sig]);
+  }
+  child.on('error', (err) => {
+    console.error(`mirasec: ${err.message}`);
+    process.exit(1);
+  });
+  child.on('exit', (code, signal) => {
+    // Drop the forwarders so a late signal is not sent to a dead child, then mirror the exit
+    // status (never 0 after a signal kill).
+    for (const sig of Object.keys(forwarders)) process.removeListener(sig, forwarders[sig]);
+    process.exit(exitCodeFor(code, signal));
+  });
+  return child;
+}
+
+function main() {
   let bin;
   try {
     bin = require.resolve(binaryPath(process.platform, process.arch));
@@ -26,24 +55,10 @@ function main() {
       : err.message}`);
     process.exit(1);
   }
-  const child = spawn(bin, process.argv.slice(2), { stdio: 'inherit' });
-  for (const sig of ['SIGINT', 'SIGTERM']) {
-    process.on(sig, () => child.kill(sig));
-  }
-  child.on('error', (err) => {
-    console.error(`mirasec: ${err.message}`);
-    process.exit(1);
-  });
-  child.on('exit', (code, signal) => {
-    if (signal) {
-      process.kill(process.pid, signal);
-    } else {
-      process.exit(code ?? 1);
-    }
-  });
+  run(bin, process.argv.slice(2));
 }
 
-module.exports = { binaryPath };
+module.exports = { binaryPath, exitCodeFor, run };
 
 if (require.main === module) {
   main();

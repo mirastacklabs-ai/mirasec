@@ -63,7 +63,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.25'
-      - run: go run github.com/google/go-licenses@latest check ./... --allowed_licenses=Apache-2.0,MIT,BSD-2-Clause,BSD-3-Clause,ISC,MPL-2.0
+      - run: go run github.com/google/go-licenses/v2@v2.0.1 check ./... --allowed_licenses=Apache-2.0,MIT,BSD-2-Clause,BSD-3-Clause,ISC,MPL-2.0
 
   cross:
     runs-on: ubuntu-latest
@@ -107,4 +107,13 @@ jobs:
         with:
           context: .
           push: false
+          load: true
           tags: mirasec:ci
+          build-args: |
+            VERSION=ci
+      # Needs the Phase 3 version command (cmd/mirasec/version.go); fails until that lands.
+      - name: Smoke test the image
+        run: |
+          out=$(docker run --rm mirasec:ci version)
+          echo "$out"
+          test -n "$out"

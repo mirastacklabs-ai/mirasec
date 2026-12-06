@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,12 +26,14 @@ function fakeDist() {
     mkdirSync(d, { recursive: true });
     writeFileSync(join(d, os === 'windows' ? 'mirasec.exe' : 'mirasec'), 'fake-binary');
   }
+  writeFileSync(join(root, 'LICENSE'), 'license text');
+  writeFileSync(join(root, 'README.md'), '# readme');
   return { root, dist, out: join(root, 'npm-dist') };
 }
 
 test('build produces the launcher and six platform packages', () => {
-  const { dist, out } = fakeDist();
-  const r = spawnSync('node', [buildScript, '--dist', dist, '--version', '1.2.3', '--out', out], { encoding: 'utf8' });
+  const { root, dist, out } = fakeDist();
+  const r = spawnSync('node', [buildScript, '--dist', dist, '--version', '1.2.3', '--out', out, '--root', root], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
 
   const dirs = readdirSync(out, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
@@ -45,6 +47,9 @@ test('build produces the launcher and six platform packages', () => {
     assert.deepEqual(p.cpu, [nodeCpu]);
     assert.equal(p.version, '1.2.3');
     assert.equal(p.scripts, undefined);
+    assert.ok(p.files.includes('LICENSE') && p.files.includes('README.md'));
+    assert.equal(readFileSync(join(out, `mirasec-${os}-${arch}`, 'LICENSE'), 'utf8'), 'license text');
+    assert.ok(existsSync(join(out, `mirasec-${os}-${arch}`, 'README.md')));
     assert.ok(existsSync(join(out, `mirasec-${os}-${arch}`, 'bin', os === 'windows' ? 'mirasec.exe' : 'mirasec')));
   }
 
@@ -61,10 +66,29 @@ test('build produces the launcher and six platform packages', () => {
     assert.equal(v, '1.2.3');
   }
   assert.ok(existsSync(join(out, 'mirasec', 'bin', 'mirasec.js')));
+  assert.deepEqual(l.files, ['bin/mirasec.js', 'LICENSE', 'README.md']);
+  assert.ok(existsSync(join(out, 'mirasec', 'LICENSE')) && existsSync(join(out, 'mirasec', 'README.md')));
 });
 
 test('build fails when a binary is missing', () => {
-  const { dist, out } = fakeDist();
-  const r = spawnSync('node', [buildScript, '--dist', join(dist, 'nope'), '--version', '1.2.3', '--out', out], { encoding: 'utf8' });
+  const { root, dist, out } = fakeDist();
+  const r = spawnSync('node', [buildScript, '--dist', join(dist, 'nope'), '--version', '1.2.3', '--out', out, '--root', root], { encoding: 'utf8' });
   assert.notEqual(r.status, 0);
+});
+
+test('build refuses an --out that would delete the working tree', () => {
+  const { root, dist } = fakeDist();
+  for (const bad of ['.', '/', root, dist, dirname(root)]) {
+    const r = spawnSync('node', [buildScript, '--dist', dist, '--version', '1.2.3', '--out', bad, '--root', root], { cwd: root, encoding: 'utf8' });
+    assert.equal(r.status, 2, `--out ${bad}: ${r.stderr}`);
+    assert.ok(existsSync(join(dist, 'mirasec_linux_amd64_v1', 'mirasec')), `dist survived --out ${bad}`);
+  }
+});
+
+test('build fails when LICENSE is missing', () => {
+  const { root, dist, out } = fakeDist();
+  rmSync(join(root, 'LICENSE'));
+  const r = spawnSync('node', [buildScript, '--dist', dist, '--version', '1.2.3', '--out', out, '--root', root], { encoding: 'utf8' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /LICENSE/);
 });

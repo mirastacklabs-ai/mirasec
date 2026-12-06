@@ -1,6 +1,6 @@
 name: Publish to the MCP registry
 
-# Manual: run after the npm package and the GHCR image for server.json's version are live.
+# Manual, and only on a tag ref (pick the release tag when dispatching). Run after the npm package and the GHCR image for server.json's version are live.
 on:
   workflow_dispatch:
 
@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   registry:
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -22,6 +23,9 @@ jobs:
           base="https://github.com/modelcontextprotocol/registry/releases/download/v${MCP_PUBLISHER_VERSION}"
           curl -fsSLO "$base/mcp-publisher_linux_amd64.tar.gz"
           curl -fsSLO "$base/registry_${MCP_PUBLISHER_VERSION}_checksums.txt"
+          # Pinned digest of mcp-publisher_linux_amd64.tar.gz for v1.8.1 (from the release checksums).
+          want=a06c9096dcb9727c13555b6be26c7effa707b01f06a4c561ba7a3635443cf2cc
+          echo "$want  mcp-publisher_linux_amd64.tar.gz" | sha256sum -c -
           grep ' mcp-publisher_linux_amd64.tar.gz$' "registry_${MCP_PUBLISHER_VERSION}_checksums.txt" | sha256sum -c -
           tar -xzf mcp-publisher_linux_amd64.tar.gz mcp-publisher
       - run: ./mcp-publisher login github-oidc

@@ -1,7 +1,7 @@
 # All tooling runs in containers; nothing is installed on the host.
 GO_IMAGE       ?= golang:1.25
 LINT_IMAGE     ?= golangci/golangci-lint:v2.15.0
-GITLEAKS_IMAGE ?= zricethezav/gitleaks:latest
+GITLEAKS_IMAGE ?= ghcr.io/gitleaks/gitleaks:v8.30.1
 TEST_IMAGE     ?= mirasec-test:local
 PKG            ?= ./...
 RUN            ?=
@@ -30,7 +30,7 @@ fmt:
 	$(DOCKER) $(GO_IMAGE) gofmt -w cmd internal pkg tools
 
 secrets:
-	docker run --rm -v "$(CURDIR)":/src -w /src $(GITLEAKS_IMAGE) dir /src
+	docker run --rm -v "$(CURDIR)":/src -w /src $(GITLEAKS_IMAGE) git --no-banner /src
 
 cross: ## build for all release platforms
 	@for p in $(PLATFORMS); do \
@@ -48,7 +48,7 @@ skills-check:
 
 .PHONY: snapshot npm-test docker-build version-test
 
-GORELEASER_IMAGE ?= goreleaser/goreleaser:latest
+GORELEASER_IMAGE ?= goreleaser/goreleaser:v2.20.4
 NODE_IMAGE       ?= node:22
 
 snapshot: ## GoReleaser snapshot build into dist/

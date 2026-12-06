@@ -38,6 +38,7 @@ changelog:
   sort: asc
 
 release:
+  prerelease: auto
   github:
     owner: mirastacklabs-ai
     name: mirasec

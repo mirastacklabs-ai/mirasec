@@ -13,10 +13,15 @@ const rd = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
 const bad = [];
 const check = (f, got) => { const wrong = got.filter(([, x]) => x !== want); if (wrong.length) bad.push(f + ": " + wrong.map(([k, x]) => k + "=" + x).join(", ") + " (want " + want + ")"); };
 check("plugin/.claude-plugin/plugin.json", [["version", rd("plugin/.claude-plugin/plugin.json").version]]);
-check("plugin/.mcp.json", rd("plugin/.mcp.json").mirasec.args.filter((a) => a.startsWith("mirasec@")).map((a) => ["args", a.slice(8)]));
+const pinned = rd("plugin/.mcp.json").mirasec.args.filter((a) => a.startsWith("mirasec@")).map((a) => ["args", a.slice(8)]);
+if (pinned.length === 0) bad.push("plugin/.mcp.json: no mirasec@<version> arg found");
+check("plugin/.mcp.json", pinned);
 check(".claude-plugin/marketplace.json", rd(".claude-plugin/marketplace.json").plugins.map((p) => [p.name, p.version]));
 const s = rd("server.json");
-check("server.json", [["version", s.version], ["packages[0].version", s.packages[0].version], ["packages[1].tag", s.packages[1].identifier.replace(/^.*:/, "")]]);
+const sn = s.packages.find((p) => p.registryType === "npm");
+const so = s.packages.find((p) => p.registryType === "oci");
+if (!sn || !so) bad.push("server.json: needs an npm and an oci package");
+else check("server.json", [["version", s.version], ["npm.version", sn.version], ["oci.tag", so.identifier.replace(/^.*:/, "")]]);
 const n = rd("npm/mirasec/package.json.tmpl");
 check("npm/mirasec/package.json.tmpl", [["version", n.version], ...Object.entries(n.optionalDependencies)]);
 if (bad.length) { console.error("version mismatch:\n  " + bad.join("\n  ")); process.exit(1); }
