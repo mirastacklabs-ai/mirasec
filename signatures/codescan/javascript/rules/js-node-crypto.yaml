@@ -3,11 +3,20 @@ version: "0.1.2"
 language: javascript
 description: Node.js crypto public-key APIs (generateKeyPair, createSign/Verify, crypto.sign/verify, ECDH, Diffie-Hellman, RSA encrypt/decrypt, key import, asymmetricKeyType). Applies to JS and TS files.
 tags: [crypto, javascript, typescript, public-key]
-prefilter: ["generateKeyPair", "createSign", "createVerify", "crypto.sign", "crypto.verify", "createECDH", "DiffieHellman", "diffieHellman", "Encrypt", "Decrypt", "createPrivateKey", "createPublicKey", "asymmetricKeyType", "secp", "prime256v1", "brainpool", "case "]
+prefilter: ["generateKeyPair", "createSign", "createVerify", "crypto.sign", "crypto.verify", "createECDH", "DiffieHellman", "diffieHellman", "Encrypt", "Decrypt", "createPrivateKey", "createPublicKey", "asymmetricKeyType", "jws.", "secp", "prime256v1", "brainpool", "case "]
 patterns:
-  - signatureId: node-generatekeypair
+  - signatureId: node-generatekeypair-kx
     type: regex
-    value: '\bgenerateKeyPair(?:Sync)?\s*\(\s*[''"\x60](rsa-pss|rsa|dsa|ec|ed25519|ed448|x25519|x448|dh)[''"\x60]'
+    value: '\bgenerateKeyPair(?:Sync)?\s*\(\s*[''"\x60](x25519|x448|dh)[''"\x60]'
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: node-generatekeypair-sig
+    type: regex
+    value: '\bgenerateKeyPair(?:Sync)?\s*\(\s*[''"\x60](rsa-pss|rsa|dsa|ec|ed25519|ed448)[''"\x60]'
     usage: signature
     scope: file
     evidence:
@@ -109,6 +118,28 @@ patterns:
       snippetLines: 2
     confidence: 0.8
 
+  - signatureId: jws-sign-call
+    type: regex
+    value: '\bjws\.sign\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: jws-verify-call
+    type: regex
+    value: '\bjws\.verify\s*\('
+    name: PUBLIC-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
   - signatureId: node-createpublickey
     type: regex
     value: '\bcreatePublicKey\s*\('
@@ -123,7 +154,6 @@ patterns:
   - signatureId: node-asymmetrickeytype-compare
     type: regex
     value: '\.asymmetricKeyType\s*[!=]==?\s*[''"]([A-Za-z][\w-]*)[''"]'
-    usage: signature
     scope: file
     evidence:
       snippetLines: 2
@@ -132,7 +162,6 @@ patterns:
   - signatureId: node-asymmetrickeytype-includes
     type: regex
     value: '\[\s*[''"](rsa-pss|rsa|dsa|ec|ed25519|ed448|x25519|x448|dh)[''"][^\]\n]*\]\s*\.includes\s*\([^)\n]*asymmetricKeyType'
-    usage: signature
     scope: file
     evidence:
       snippetLines: 2
@@ -141,7 +170,6 @@ patterns:
   - signatureId: node-keytype-case
     type: regex
     value: '\bcase\s+[''"](rsa-pss|rsa|ec|dsa|ed25519|ed448|x25519|x448)[''"]\s*:'
-    usage: signature
     scope: file
     evidence:
       snippetLines: 2
@@ -150,7 +178,6 @@ patterns:
   - signatureId: node-curve-literal
     type: regex
     value: '[''"](prime256v1|secp256r1|secp384r1|secp521r1|secp256k1|brainpoolP256r1|brainpoolP384r1|brainpoolP512r1)[''"]'
-    usage: signature
     scope: file
     evidence:
       snippetLines: 2

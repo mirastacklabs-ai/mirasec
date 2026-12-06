@@ -22,8 +22,21 @@ public class TlsFactory {
 
     PrivateKey load(byte[] der) throws Exception {
         PKCS8EncodedKeySpec spec = new PKCS8EncodedKeySpec(der); // mirasec:expect PRIVATE-KEY
-        KeyFactory factory = KeyFactory.getInstance(keyAlgorithm(true));
+        KeyFactory factory = KeyFactory.getInstance(keyAlgorithm(true)); // mirasec:expect PUBLIC-KEY
         return factory.generatePrivate(spec);
+    }
+
+    Object others(String alg, byte[] der, java.io.InputStream in, char[] pw) throws Exception {
+        java.security.Signature sig = java.security.Signature.getInstance(alg); // mirasec:expect PUBLIC-KEY
+        java.security.KeyPairGenerator kpg = java.security.KeyPairGenerator.getInstance(alg); // mirasec:expect PUBLIC-KEY
+        javax.crypto.KeyAgreement ka = javax.crypto.KeyAgreement.getInstance(alg); // mirasec:expect PUBLIC-KEY
+        java.security.cert.CertificateFactory cf = java.security.cert.CertificateFactory.getInstance("X.509"); // mirasec:expect X.509
+        cf.generateCertificate(in); // mirasec:expect X.509
+        java.security.KeyStore ks = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType());
+        ks.load(null, null);
+        ks.load(in, pw); // mirasec:expect PRIVATE-KEY heuristic
+        new java.security.spec.X509EncodedKeySpec(der); // mirasec:expect PUBLIC-KEY
+        return new Object[] {sig, kpg, ka};
     }
 
     // List.of("RSA", "DSA") and SSLContext.getInstance(protocol) in a comment

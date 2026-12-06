@@ -6,3 +6,7 @@ export function verify(data: string, sig: string, key: string): boolean {
   return createVerify('RSA-SHA256').update(data).verify(key, sig); // mirasec:expect PUBLIC-KEY
 }
 export const webcrypto = { name: 'RSA-OAEP', hash: 'SHA-256' }; // mirasec:expect RSA-OAEP
+export const split = {
+  name: // mirasec:expect RSA-OAEP
+    'RSA-OAEP',
+};

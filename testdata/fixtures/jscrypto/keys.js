@@ -8,6 +8,7 @@ function generate() {
   crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }); // mirasec:expect RSA
   crypto.generateKeyPair('ec', { namedCurve: 'P-256' }, () => {}); // mirasec:expect EC
   crypto.generateKeyPairSync('ed25519'); // mirasec:expect ED25519
+  crypto.generateKeyPairSync('x25519'); // mirasec:expect X25519
   crypto.generateKeyPairSync('aes', { length: 256 });
 }
 
@@ -38,4 +39,15 @@ const ALGS = ['RS256', 'HS256']; // mirasec:expect RS256
 const HMAC = ['HS256', 'HS384'];
 const server = tls.createServer({ cert: 'a', key: 'b' }); // mirasec:expect TLS-KEX-LIBRARY-DEFAULT
 // crypto.generateKeyPairSync('rsa') and "RS256" in a comment
+const jws = require('jws');
+function wrapped(token, alg, key) {
+  jws.sign({ header: { alg }, payload: 'p', secret: key }); // mirasec:expect PRIVATE-KEY
+  return jws.verify(token, alg, key); // mirasec:expect PUBLIC-KEY
+}
+
+/**
+ * @param {'RS256'} alg documented in a block comment
+ */
+/* const hidden = ['ES384']; */
+const ALG_TYPE = 1;
 module.exports = { generate, sign, agree, load, ALGS, HMAC, server };
