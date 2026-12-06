@@ -4,11 +4,34 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+// errNotRegular marks a manifest path that is a symlink, device or other
+// non-regular file; it is treated as absent.
+var errNotRegular = errors.New("not a regular file")
+
+// readManifest reads a manifest from a scanned (untrusted) tree. It refuses
+// symlinks and special files and reads at most maxWalkFileSize bytes.
+func readManifest(path string) ([]byte, error) {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, errNotRegular
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, maxWalkFileSize))
+}
 
 // goDetector detects Go modules by parsing go.mod files.
 type goDetector struct{}
@@ -20,9 +43,9 @@ func (d *goDetector) Name() string { return "go" }
 
 func (d *goDetector) Detect(ctx context.Context, workspace string) ([]Component, error) {
 	path := filepath.Join(workspace, "go.mod")
-	data, err := os.ReadFile(path)
+	data, err := readManifest(path)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNotRegular) {
 			return nil, nil
 		}
 		return nil, err
@@ -62,9 +85,9 @@ func (d *pythonDetector) Detect(ctx context.Context, workspace string) ([]Compon
 	candidates := []string{"pyproject.toml", "requirements.txt"}
 	for _, file := range candidates {
 		path := filepath.Join(workspace, file)
-		data, err := os.ReadFile(path)
+		data, err := readManifest(path)
 		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
+			if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNotRegular) {
 				continue
 			}
 			return nil, err
