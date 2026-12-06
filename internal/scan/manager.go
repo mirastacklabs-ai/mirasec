@@ -466,6 +466,9 @@ func (pm *ProcessManager) runJob(ctx context.Context, job models.ScanJob) error 
 						if cerr := pm.store.CreateEndpointScanReport(ctx, rep); cerr != nil {
 							logging.Logger.Errorw("failed to persist endpoint scan report", "scanId", job.ID.String(), "error", cerr)
 						}
+						if err == nil {
+							err = pm.buildEndpointCBOM(ctx, job, rep)
+						}
 					} else {
 						logging.Logger.Warnw("failed to marshal endpoint scan report", "scanId", job.ID.String(), "error", merr)
 					}
