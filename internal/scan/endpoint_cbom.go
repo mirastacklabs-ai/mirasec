@@ -7,6 +7,7 @@ import (
 
 	uuid "github.com/gofrs/uuid/v5"
 
+	"github.com/mirastacklabs-ai/mirasec/internal/logging"
 	endpoint "github.com/mirastacklabs-ai/mirasec/internal/scanner/endpoint"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 )
@@ -20,12 +21,14 @@ type endpointCBOMBuilder interface {
 // endpointCBOMInput converts a stored endpoint scan report into the input map
 // documented on CBOMEngine.ProcessEndpointScan: scanId, endpoint, protocols,
 // cipherSuites and certificates.
-func endpointCBOMInput(scanID uuid.UUID, r models.EndpointScanReport) map[string]any {
+func endpointCBOMInput(scanID uuid.UUID, r models.EndpointScanReport) (map[string]any, error) {
 	protocols := []string{}
 	ciphers := []string{}
 	var assets []models.CryptoAsset
 	if len(r.CryptoJson) > 0 {
-		_ = json.Unmarshal(r.CryptoJson, &assets)
+		if err := json.Unmarshal(r.CryptoJson, &assets); err != nil {
+			return nil, fmt.Errorf("decode crypto assets: %w", err)
+		}
 	}
 	for _, a := range assets {
 		switch a.AssetType {
@@ -42,7 +45,9 @@ func endpointCBOMInput(scanID uuid.UUID, r models.EndpointScanReport) map[string
 	certs := []map[string]any{}
 	var rawCerts []map[string]any
 	if len(r.CertificatesJson) > 0 {
-		_ = json.Unmarshal(r.CertificatesJson, &rawCerts)
+		if err := json.Unmarshal(r.CertificatesJson, &rawCerts); err != nil {
+			return nil, fmt.Errorf("decode certificates: %w", err)
+		}
 	}
 	for _, m := range rawCerts {
 		c := map[string]any{}
@@ -74,7 +79,7 @@ func endpointCBOMInput(scanID uuid.UUID, r models.EndpointScanReport) map[string
 		"protocols":    protocols,
 		"cipherSuites": ciphers,
 		"certificates": certs,
-	}
+	}, nil
 }
 
 // dnString renders a subject/issuer value that is either a string or the
@@ -106,13 +111,18 @@ func (pm *ProcessManager) buildEndpointCBOM(ctx context.Context, job models.Scan
 	}
 	b, ok := pm.engine.(endpointCBOMBuilder)
 	if !ok {
-		return nil
+		return fmt.Errorf("endpoint cbom: engine cannot build a CBOM from endpoint results")
 	}
-	input := endpointCBOMInput(job.ID, rep)
+	input, err := endpointCBOMInput(job.ID, rep)
+	if err != nil {
+		return fmt.Errorf("endpoint cbom: %w", err)
+	}
 	input["projectIdentifier"] = job.ProjectIdentifier
 	cbomID, err := b.ProcessEndpoints(ctx, job.ID, job.ProjectIdentifier, []map[string]any{input})
 	if err != nil {
 		return fmt.Errorf("endpoint cbom: %w", err)
 	}
-	return pm.store.UpdateScanMetadata(ctx, job.ID, map[string]any{"cbomId": cbomID})
+	// the engine records cbomId and cbomObjectId in the job metadata itself
+	logging.Logger.Infow("endpoint cbom stored", "scanId", job.ID.String(), "cbomId", cbomID)
+	return nil
 }

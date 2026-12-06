@@ -17,6 +17,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 	uuid "github.com/gofrs/uuid/v5"
 	"github.com/mirastacklabs-ai/mirasec/internal/config"
+	"github.com/mirastacklabs-ai/mirasec/internal/scanner"
 	"github.com/mirastacklabs-ai/mirasec/internal/signatures"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
@@ -125,8 +126,22 @@ func TestEngine_LocalPath_ProducesCBOMWithoutClone(t *testing.T) {
 	if bom["specVersion"] != "1.6" {
 		t.Fatalf("specVersion = %v", bom["specVersion"])
 	}
-	if got := bomProps(bom)["mirasec:source.path"]; got != root {
-		t.Fatalf("source.path = %q want %q", got, root)
+	props := bomProps(bom)
+	if _, leaked := props["mirasec:source.path"]; leaked {
+		t.Fatalf("absolute source path leaked into the BOM: %v", props)
+	}
+	if got := props["mirasec:source.name"]; got != filepath.Base(root) {
+		t.Fatalf("source.name = %q want %q", got, filepath.Base(root))
+	}
+	if props["mirasec:walk.files"] == "" || props["mirasec:walk.skippedLarge"] == "" || props["mirasec:walk.skippedDirs"] == "" {
+		t.Fatalf("walk stats missing from BOM properties: %v", props)
+	}
+	if langs, _ := bom["x-mirasec-file-languages"].(map[string]any); len(langs) > 0 {
+		for k := range langs {
+			if filepath.IsAbs(k) || strings.Contains(k, root) {
+				t.Fatalf("file-language key not relative to the scan root: %q", k)
+			}
+		}
 	}
 	qf, err := st.ListQuantumFindings(context.Background(), scanID, 1000, 0)
 	if err != nil {
@@ -203,5 +218,110 @@ func TestEngine_LocalPath_RecordsGitCommit(t *testing.T) {
 	_, bom := runLocal(t, st, scanID, root)
 	if got := bomProps(bom)["mirasec:source.commit"]; got != h.String() {
 		t.Fatalf("source.commit = %q want %q", got, h.String())
+	}
+}
+
+func TestEngine_LocalPath_JavaCaptureNameIsClassified(t *testing.T) {
+	scanID := uuid.NewV5(uuid.NamespaceDNS, "local-java")
+	st := newSeededStore(t, scanID)
+	root, _ := filepath.Abs(fixtureCryptoApp)
+	runLocal(t, st, scanID, root)
+	ctx := context.Background()
+	assets, _ := st.ListCryptoAssets(ctx, scanID, 1000, 0)
+	qf, _ := st.ListQuantumFindings(ctx, scanID, 1000, 0)
+	vulnByAsset := map[uuid.UUID]bool{}
+	for _, f := range qf {
+		vulnByAsset[f.AssetID] = f.Vulnerable
+	}
+	// file -> expected asset name
+	want := map[string]string{"KeyGen.java": "RSA", "Wrap.java": "RSA/ECB/PKCS1PADDING"}
+	for file, name := range want {
+		found := false
+		for _, a := range assets {
+			for _, ev := range a.Evidence {
+				if filepath.Base(ev.File) == file && a.Name == name {
+					found = true
+					if !vulnByAsset[a.ID] {
+						t.Errorf("%s asset %q not vulnerable", file, name)
+					}
+				}
+			}
+		}
+		if !found {
+			for _, a := range assets {
+				t.Logf("asset %q %v", a.Name, a.Evidence)
+			}
+			t.Errorf("no asset %q from %s", name, file)
+		}
+	}
+}
+
+func TestEngine_LocalPath_SymlinkRootIsScanned(t *testing.T) {
+	scanID := uuid.NewV5(uuid.NamespaceDNS, "local-symroot")
+	st := newSeededStore(t, scanID)
+	link := filepath.Join(t.TempDir(), "link")
+	abs, _ := filepath.Abs(fixtureCryptoApp)
+	if err := os.Symlink(abs, link); err != nil {
+		t.Skip("symlinks unavailable")
+	}
+	runLocal(t, st, scanID, link)
+	assets, _ := st.ListCryptoAssets(context.Background(), scanID, 1000, 0)
+	if len(assets) == 0 {
+		t.Fatal("symlinked root produced no assets")
+	}
+}
+
+func TestEngine_LocalPath_UnreadableRootFailsAndCleansArtifacts(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read anything")
+	}
+	scanID := uuid.NewV5(uuid.NamespaceDNS, "local-unreadable")
+	st := newSeededStore(t, scanID)
+	root := t.TempDir()
+	copyTree(t, fixtureCryptoApp, root)
+	if err := os.Chmod(root, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	eng := New(st, nil, "").(*CBOMEngine)
+	_, err := eng.ProcessScan(context.Background(), map[string]any{"path": root, "scanId": scanID.String(), "projectIdentifier": "p"})
+	if err == nil {
+		t.Fatal("expected ProcessScan to fail for an unreadable root")
+	}
+	left, _ := os.ReadDir(tmp)
+	if len(left) != 0 {
+		t.Fatalf("artifact dir left behind after error: %v", left)
+	}
+}
+
+func TestCodescanDetect_MissingRootReturnsError(t *testing.T) {
+	st := newSeededStore(t, uuid.NewV5(uuid.NamespaceDNS, "missing-root"))
+	cd := scanner.NewCodescanDetector(st)
+	cd.ArtifactDir = t.TempDir()
+	if _, err := cd.Detect(context.Background(), filepath.Join(t.TempDir(), "nope")); err == nil {
+		t.Fatal("expected Detect to propagate the walk error")
+	}
+}
+
+type failingSigStore struct{ store.Store }
+
+func (failingSigStore) ListSignatures(context.Context, string, int, int) ([]store.Signature, error) {
+	return nil, fmt.Errorf("boom")
+}
+
+func TestEngine_LocalPath_ArtifactDirRemovedAfterError(t *testing.T) {
+	scanID := uuid.NewV5(uuid.NamespaceDNS, "local-err")
+	st := newSeededStore(t, scanID)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	eng := New(failingSigStore{st}, nil, "").(*CBOMEngine)
+	root, _ := filepath.Abs(fixtureCryptoApp)
+	if _, err := eng.ProcessScan(context.Background(), map[string]any{"path": root, "scanId": scanID.String(), "projectIdentifier": "p"}); err == nil {
+		t.Fatal("expected ProcessScan to fail")
+	}
+	if left, _ := os.ReadDir(tmp); len(left) != 0 {
+		t.Fatalf("artifact dir left behind after error: %v", left)
 	}
 }

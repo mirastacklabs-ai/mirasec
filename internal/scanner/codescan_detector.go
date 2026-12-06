@@ -3,6 +3,7 @@ package scanner
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -418,7 +419,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 		ignoreExts[strings.ToLower(e)] = true
 	}
 
-	ws, _ := WalkSource(root, func(rel string, _ fs.DirEntry) error {
+	ws, walkErr := WalkSource(root, func(rel string, _ fs.DirEntry) error {
 		// extra, configurable ignore lists on top of WalkSource's built-ins
 		for _, part := range strings.Split(filepath.ToSlash(filepath.Dir(rel)), "/") {
 			if ignoreDirs[part] {
@@ -434,6 +435,9 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 		return nil
 	})
 	d.WalkStats = ws
+	if walkErr != nil {
+		return nil, fmt.Errorf("walk %s: %w", root, walkErr)
+	}
 
 	writeFileLang := func() {
 		if d.ArtifactDir == "" {
@@ -443,9 +447,6 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 			_ = os.WriteFile(filepath.Join(d.ArtifactDir, "mirasec_file_languages.json"), jb, 0o644)
 		}
 	}
-	// attempt to persist a small mapping file for later inspection (best-effort)
-	writeFileLang()
-
 	// Build file path channel and worker pool for concurrent scanning
 	fileCh := make(chan string, 256)
 	var mu sync.Mutex
@@ -480,8 +481,6 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 				if detected := detectLanguageAdvanced(path, content); detected != "" {
 					fileLangMu.Lock()
 					fileLang[path] = detected
-					// best-effort: rewrite mapping file
-					writeFileLang()
 					fileLangMu.Unlock()
 					logging.Logger.Infow("advanced language detection used", "file", path, "language", detected)
 				} else {
@@ -631,7 +630,8 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						}
 						// a pattern that names itself (e.g. "rsa-generatekey") is a
 						// more precise algorithm name than the whole signature's id
-						if patternID != "" {
+						// (only when no capture group already named the algorithm)
+						if patternID != "" && compName == p.sig.ID {
 							det.Metadata = map[string]any{"patternId": patternID}
 						}
 						mu.Lock()
@@ -671,6 +671,9 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 		close(fileCh)
 	}()
 	wg.Wait()
+
+	// persist the mapping once, after content heuristics have settled (best-effort)
+	writeFileLang()
 
 	return dets, nil
 }

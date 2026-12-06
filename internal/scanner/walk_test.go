@@ -111,3 +111,34 @@ func TestWalkSource_SkipsLargeAndUnreadable(t *testing.T) {
 		t.Fatalf("seen = %v", seen)
 	}
 }
+
+func TestWalkSource_SymlinkRootIsResolved(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on windows")
+	}
+	real := t.TempDir()
+	writeFile(t, filepath.Join(real, "a.go"), []byte("package a"))
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	seen, st := collect(t, link)
+	if len(seen) != 1 || st.Files != 1 {
+		t.Fatalf("seen = %v stats = %+v", seen, st)
+	}
+}
+
+func TestWalkSource_UnreadableRootErrors(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("cannot make a directory unreadable here")
+	}
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "a.go"), []byte("package a"))
+	if err := os.Chmod(root, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
+	if _, err := WalkSource(root, func(string, fs.DirEntry) error { return nil }); err == nil {
+		t.Fatal("expected an error for an unreadable root")
+	}
+}

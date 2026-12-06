@@ -30,7 +30,13 @@ type WalkStats struct {
 // it cannot read instead of failing. It never writes to root.
 func WalkSource(root string, fn func(rel string, d fs.DirEntry) error) (WalkStats, error) {
 	var st WalkStats
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+	// WalkDir does not descend into a symlinked root; resolve it first.
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return st, err
+	}
+	root = resolved
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			if path == root {
 				return walkErr

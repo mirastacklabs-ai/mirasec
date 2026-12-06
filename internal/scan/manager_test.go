@@ -2,6 +2,9 @@ package scan
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -663,5 +666,57 @@ func TestRequestScan_RequiresExactlyOneSource(t *testing.T) {
 	}
 	if _, _, err := pm.RequestScan(ctx, ScanRequest{ProjectIdentifier: "p"}); err == nil || err.Error() != "exactly one of gitUrl or path is required" {
 		t.Fatalf("neither set: err = %v", err)
+	}
+}
+
+func TestRequestScan_RejectsFileAndMissingPaths(t *testing.T) {
+	pm := NewProcessManager(nil, &spyStore{}, nil, nil, nil)
+	ctx := context.Background()
+	file := filepath.Join(t.TempDir(), "f.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := pm.RequestScan(ctx, ScanRequest{ProjectIdentifier: "p", Path: file}); err == nil {
+		t.Fatal("a regular file must be rejected")
+	}
+	if _, _, err := pm.RequestScan(ctx, ScanRequest{ProjectIdentifier: "p", Path: filepath.Join(t.TempDir(), "nope")}); err == nil {
+		t.Fatal("a missing path must be rejected")
+	}
+}
+
+func TestRequestScan_CallerMetadataCannotSetLocalPath(t *testing.T) {
+	var lastJob models.ScanJob
+	fs := &fakeStoreForTest{createHook: func(job models.ScanJob) error { lastJob = job; return nil }}
+	pm := NewProcessManager(nil, fs, nil, nil, nil)
+	pm.SetDurableQueueDispatch(true)
+	meta := map[string]any{"path": "/etc", localPathKey: "/etc"}
+	if _, _, err := pm.RequestScan(context.Background(), ScanRequest{GitURL: "https://example.com/org/repo.git", Metadata: meta}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := lastJob.Metadata[localPathKey]; ok {
+		t.Fatalf("caller-supplied local path survived: %v", lastJob.Metadata)
+	}
+	if in := pm.engineInput(lastJob); in["path"] != nil || in["repo"] != "https://example.com/org/repo.git" {
+		t.Fatalf("engine input = %v", in)
+	}
+	dir := t.TempDir()
+	if _, _, err := pm.RequestScan(context.Background(), ScanRequest{Path: dir, Metadata: map[string]any{localPathKey: "/etc"}}); err != nil {
+		t.Fatal(err)
+	}
+	if lastJob.Metadata[localPathKey] != dir {
+		t.Fatalf("metadata local path = %v, want %s", lastJob.Metadata[localPathKey], dir)
+	}
+	if got := pm.engineInput(lastJob)["path"]; got != dir {
+		t.Fatalf("engine path = %v, want %s", got, dir)
+	}
+}
+
+func TestScanRequest_PathIsNotDecodedFromJSON(t *testing.T) {
+	var req ScanRequest
+	if err := json.Unmarshal([]byte(`{"gitUrl":"https://x/y.git","path":"/etc"}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	if req.Path != "" {
+		t.Fatalf("Path decoded from JSON: %q", req.Path)
 	}
 }
