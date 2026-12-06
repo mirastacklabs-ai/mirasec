@@ -316,6 +316,31 @@ paths:
         "503":
           description: Store service unavailable
 
+  /api/v1/scan/{scanId}/events:
+    get:
+      summary: Stream scan events
+      description: Server-Sent Events. Sends the stored events oldest first, then live events, and closes after a terminal scan.status event.
+      operationId: streamScanEvents
+      tags:
+      - Scanning
+      parameters:
+      - name: scanId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: UUID of the scan job
+      responses:
+        "200":
+          description: Event stream (event is the event type, data is the JSON event)
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          description: Invalid scanId format
+
   /api/v1/sourcecode-cbom/list:
     get:
       summary: List recently generated CBOMs
