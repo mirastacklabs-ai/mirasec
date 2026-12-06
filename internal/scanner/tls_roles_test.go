@@ -33,6 +33,10 @@ func TestClassifyTLSGroups(t *testing.T) {
 		{`"FFDHE2048:X25519Kyber768Draft00"`, true, "TLS-KEX-HYBRID-MLKEM", []string{"FFDHE2048", "X25519KYBER768DRAFT00"}},
 		{`without_mlkem(groups)`, false, "TLS-KEX-CONFIGURABLE", []string{"WITHOUTMLKEM", "GROUPS"}},
 		{`strip_kyber(g)`, false, "TLS-KEX-CONFIGURABLE", []string{"STRIPKYBER", "G"}},
+		{`DEFAULT_KX_GROUPS,`, false, "", nil},
+		{`Cow::Borrowed(crate::ALL_KX_GROUPS)`, false, "", nil},
+		{`MY_GROUPS,`, false, "TLS-KEX-CONFIGURABLE", []string{"MYGROUPS"}},
+		{`usize,`, false, "", nil},
 		{`vec![X25519MLKEM768, filter_mlkem(x)]`, false, "TLS-KEX-CONFIGURABLE", []string{"VEC!", "X25519MLKEM768", "FILTERMLKEM", "X"}},
 	}
 	for _, c := range cases {

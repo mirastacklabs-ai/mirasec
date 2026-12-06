@@ -70,7 +70,7 @@ patterns:
 
   - signatureId: rustls-kx-groups-field
     type: regex
-    value: '\bkx_groups\s*:\s*(?:Cow::\w+\(\s*)?(vec!\[[^\]]*\]|&?\[[^\]]*\]|[a-z_][\w:.]*(?:\([^)]*\))?\s*\)*\s*[,}\n])'
+    value: '\bkx_groups\s*:\s*(?:Cow::\w+\(\s*)?(vec!\[[^\]]*\]|&?\[[^\]]*\]|[A-Za-z_&][^,{}\n;<]*[,}\n;])'
     role: tls-groups
     scope: file
     evidence:
@@ -79,7 +79,7 @@ patterns:
 
   - signatureId: webpki-algorithm
     type: regex
-    value: '\bwebpki::(?:ring|aws_lc_rs)::((?:RSA_|ECDSA_)\w+|ED25519)\b'
+    value: '(?:(?:[&(,=|:\[]|=>)[ \t]*|(?m:^)[ \t]*)(?:\w+::)*webpki::(?:ring|aws_lc_rs)::((?:RSA_|ECDSA_)\w+|ED25519)\b'
     usage: signature
     scope: file
     evidence:

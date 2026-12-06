@@ -29,6 +29,19 @@ var classicalGroupTokens = map[string]bool{
 // identifier or call name that merely contains MLKEM or KYBER is not one.
 var hybridGroupConstant = regexp.MustCompile(`^(?:X25519|X448|SECP256R1|SECP384R1|P256|P384|CURVEP256|CURVEP384)?(?:MLKEM|KYBER)\d+(?:DRAFT\d+)?$`)
 
+// delegatedGroups matches an unquoted expression that is only a reference to a
+// library default group list (DEFAULT_KX_GROUPS, ALL_KX_GROUPS), optionally
+// wrapped in Cow::Borrowed(...), & or .to_vec(): the list's own definition is
+// reported as a site, so the reference is not a second one.
+var delegatedGroups = regexp.MustCompile(`^&?\s*(?:Cow::Borrowed\(\s*&?\s*)?(?:\w+::)*(?:DEFAULT|ALL)_KX_GROUPS\s*\)?(?:\.to_vec\(\))?\s*[,}\n;]?$`)
+
+// notGroupExprs are single-word captures that are placeholders or type names
+// (a struct field declaration, a pattern), not group expressions.
+var notGroupExprs = map[string]bool{
+	"_": true, "usize": true, "isize": true, "u8": true, "u16": true, "u32": true, "u64": true,
+	"i32": true, "i64": true, "bool": true, "str": true, "String": true,
+}
+
 // tlsGroupTokens parses a group-list expression into normalized tokens.
 func tlsGroupTokens(expr string) []string {
 	var out []string
@@ -59,6 +72,12 @@ func tlsGroupTokens(expr string) []string {
 // expression is a string literal. name is "" when the expression is a literal
 // that names no known group (not a group list: dropped).
 func classifyTLSGroups(expr string, quoted bool) (name string, tokens []string) {
+	if !quoted {
+		trimmed := strings.TrimRight(strings.TrimSpace(expr), ",};\n \t")
+		if notGroupExprs[trimmed] || delegatedGroups.MatchString(strings.TrimSpace(expr)) {
+			return "", nil
+		}
+	}
 	tokens = tlsGroupTokens(expr)
 	hybrid, classical, opaque := false, false, false
 	for _, t := range tokens {
