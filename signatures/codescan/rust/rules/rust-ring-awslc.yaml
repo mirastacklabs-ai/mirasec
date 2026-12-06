@@ -1,0 +1,60 @@
+signatureId: rust-ring-awslc
+version: "0.1.2"
+language: rust
+description: "Public-key APIs of the ring and aws-lc-rs crates: signature and agreement algorithm constants and key-pair loads."
+tags: [crypto,rust,public-key]
+prefilter: ["signature::", "agreement::", "KeyPair::"]
+patterns:
+  - signatureId: ring-signature-const
+    type: regex
+    value: '(?:[&(,=|:]|=>)\s*(?:\w+::)*signature::((?:RSA_|ECDSA_)\w+|ED25519)\b'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: ring-signature-mldsa
+    type: regex
+    value: '(?:[&(,=|:]|=>)\s*(?:\w+::)*signature::(ML_DSA_\d+)\w*\b'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: ring-agreement-const
+    type: regex
+    value: '(?:[&(,=|:]|=>)\s*(?:\w+::)*agreement::(X25519|ECDH_P\d+)\b'
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: ring-keypair-load
+    type: regex
+    value: '\b(RsaKeyPair|EcdsaKeyPair|Ed25519KeyPair)::(?:from_\w+|generate_\w+)\s*\('
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: ring-unparsed-public-key
+    type: regex
+    value: '\bUnparsedPublicKey::new\s*\(\s*&?(?:\w+::)*((?:RSA_|ECDSA_|ED25519|X25519|ECDH_)\w*)'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: ring-private-key-generate
+    type: regex
+    value: '\b(?:EphemeralPrivateKey|PrivateKey)::generate\s*\(\s*&?(?:\w+::)*(X25519|ECDH_P\w+)'
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9

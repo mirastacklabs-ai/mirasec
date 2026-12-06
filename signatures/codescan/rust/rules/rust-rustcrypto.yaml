@@ -1,0 +1,62 @@
+signatureId: rust-rustcrypto
+version: "0.1.2"
+language: rust
+description: Public-key APIs of the RustCrypto crates (rsa, p256/p384/p521/k256, x25519-dalek, ed25519-dalek).
+tags: [crypto,rust,public-key]
+prefilter: ["Rsa", "Pkcs1v15", "Oaep", "Pss::", "p256", "p384", "p521", "k256", "dalek"]
+patterns:
+  - signatureId: rustcrypto-rsa-key
+    type: regex
+    value: '\b(Rsa(?:Private|Public)Key)::(?:new|new_with_exp|from_components|from_pkcs1_\w+|from_pkcs8_\w+|from_public_key_\w+)\s*\('
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.95
+
+  - signatureId: rustcrypto-rsa-padding
+    type: regex
+    value: '\b(Pkcs1v15Sign|Pkcs1v15Encrypt|Oaep|Pss)::new\w*'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rustcrypto-ecdsa
+    type: regex
+    value: '\b(?:p256|p384|p521|k256)::ecdsa::(?:SigningKey|VerifyingKey)::\w+\s*\('
+    name: ECDSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.95
+
+  - signatureId: rustcrypto-ecdh
+    type: regex
+    value: '\b(?:p256|p384|p521|k256)::ecdh::EphemeralSecret::\w+'
+    name: ECDH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.95
+
+  - signatureId: rustcrypto-x25519
+    type: regex
+    value: '\bx25519_dalek::(?:EphemeralSecret|StaticSecret|PublicKey)::\w+'
+    name: X25519
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.95
+
+  - signatureId: rustcrypto-ed25519
+    type: regex
+    value: '\bed25519_dalek::(?:SigningKey|VerifyingKey)::\w+\s*\('
+    name: Ed25519
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.95
