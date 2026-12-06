@@ -769,22 +769,32 @@ func (l lineIndex) pos(idx int) (line, col int) {
 	return n + 1, idx - l.nl[n-1]
 }
 
-// lineText returns the trimmed source line containing byte index idx, capped at maxSnippetRunes.
+// lineText returns the trimmed source line containing byte index idx. A line
+// longer than maxSnippetRunes bytes is cut to a byte window centred on idx (so
+// the match start stays inside), and the result is valid UTF-8 with at most
+// maxSnippetRunes runes. It never converts the whole line to runes.
 func (l lineIndex) lineText(content string, idx int) string {
+	start, end := l.lineBounds(content, idx)
+	lo, hi := start, end
+	if hi-lo > maxSnippetRunes {
+		lo = max(start, idx-maxSnippetRunes/2)
+		hi = min(end, lo+maxSnippetRunes)
+		lo = max(start, hi-maxSnippetRunes)
+	}
+	return strings.TrimSpace(strings.ToValidUTF8(content[lo:hi], ""))
+}
+
+// lineBounds returns the byte range [start, end) of the line containing idx.
+func (l lineIndex) lineBounds(content string, idx int) (start, end int) {
 	n := sort.SearchInts(l.nl, idx)
-	start := 0
 	if n > 0 {
 		start = l.nl[n-1] + 1
 	}
-	end := len(content)
+	end = len(content)
 	if n < len(l.nl) {
 		end = l.nl[n]
 	}
-	text := strings.TrimSpace(content[start:end])
-	if r := []rune(text); len(r) > maxSnippetRunes {
-		text = string(r[:maxSnippetRunes])
-	}
-	return text
+	return start, end
 }
 
 // compileSignatureRegex composes regex flags based on signature tags.

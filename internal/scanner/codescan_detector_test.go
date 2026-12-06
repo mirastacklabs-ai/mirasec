@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	uuid "github.com/gofrs/uuid/v5"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
@@ -593,5 +594,52 @@ func TestDetector_HintsCappedPerSignatureAndFile(t *testing.T) {
 		"A.java": strings.Repeat("nothing\n", 50), "B.java": "nothing\nnothing\n"})
 	if len(dets) != 2 {
 		t.Fatalf("hint detections = %d, want 1 per file (2)", len(dets))
+	}
+}
+
+func TestDetector_SnippetWindowAroundMatchOnHugeLine(t *testing.T) {
+	pad := strings.Repeat("é", 500_000) // about 2 MB of two-byte runes on one line
+	src := pad + `KeyPairGenerator.getInstance("RSA");` + pad
+	if len(src) > 2*1024*1024 {
+		t.Fatalf("fixture larger than the walk limit: %d", len(src))
+	}
+	start := time.Now()
+	dets := detectDir(t, []store.Signature{jcaSig("kpg", 9, kpgPattern)}, 1, map[string]string{"Big.java": src})
+	if el := time.Since(start); el > 5*time.Second {
+		t.Fatalf("huge single line took %v", el)
+	}
+	if len(dets) != 1 {
+		t.Fatalf("dets = %d", len(dets))
+	}
+	sn := dets[0].Evidence[0].Snippet
+	if n := len([]rune(sn)); n > maxSnippetRunes {
+		t.Fatalf("snippet has %d runes", n)
+	}
+	if !strings.Contains(sn, `KeyPairGenerator.getInstance("RSA")`) {
+		t.Fatalf("match missing from snippet %q", sn)
+	}
+}
+
+func TestDetector_MatchPastColumn200IsInsideSnippet(t *testing.T) {
+	src := "int a = 1;" + strings.Repeat(" ", 400) + `KeyPairGenerator.getInstance("EC");` + strings.Repeat(" x", 300) + "\n"
+	dets := detectDir(t, []store.Signature{jcaSig("kpg", 9, kpgPattern)}, 1, map[string]string{"A.java": src})
+	if len(dets) != 1 || !strings.Contains(dets[0].Evidence[0].Snippet, `getInstance("EC")`) {
+		t.Fatalf("got %+v", dets)
+	}
+	if n := len([]rune(dets[0].Evidence[0].Snippet)); n > maxSnippetRunes {
+		t.Fatalf("snippet has %d runes", n)
+	}
+}
+
+func TestDetector_SnippetIsValidUTF8(t *testing.T) {
+	src := "\xff\xfe " + `KeyPairGenerator.getInstance("RSA");` + " \xc3\n" + strings.Repeat("\x80", 500) + `KeyPairGenerator.getInstance("EC");` + strings.Repeat("\xe2\x82", 300) + "\n"
+	dets := detectDir(t, []store.Signature{jcaSig("kpg", 9, kpgPattern)}, 1, map[string]string{"A.java": src})
+	if len(dets) != 2 {
+		t.Fatalf("dets = %d", len(dets))
+	}
+	for _, d := range dets {
+		if !utf8.ValidString(d.Evidence[0].Snippet) {
+			t.Fatalf("invalid UTF-8 snippet %q", d.Evidence[0].Snippet)
+		}
 	}
 }
