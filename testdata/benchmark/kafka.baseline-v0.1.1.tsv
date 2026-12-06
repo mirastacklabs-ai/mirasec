@@ -1,4 +1,4 @@
-path	line	name	priority
+# path	line	name	priority
 clients/src/main/java/org/apache/kafka/common/config/SaslConfigs.java	207	RS256	P1
 clients/src/main/java/org/apache/kafka/common/config/SaslConfigs.java	413	ES256	P1
 clients/src/main/java/org/apache/kafka/common/config/SaslConfigs.java	413	RS256	P1

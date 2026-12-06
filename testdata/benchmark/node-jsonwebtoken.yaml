@@ -72,10 +72,10 @@ sites:
 rejected:
   - {path: verify.js, line: 9, why: destructured require of createPublicKey (import)}
   - {path: sign.js, line: 12, why: destructured require of createPrivateKey (import)}
-  - {path: sign.js, line: 128, why: prefix regex RS|PS|ES, no literal algorithm}
+  - {path: sign.js, line: 128, why: "prefix regex RS|PS|ES, no literal algorithm"}
   - {path: sign.js, line: 133, why: startsWith ES prefix check}
-  - {path: sign.js, line: 240, why: prefix regex RS|PS, signature length check}
-  - {path: sign.js, line: 248, why: prefix regex RS|PS, signature length check}
+  - {path: sign.js, line: 240, why: "prefix regex RS|PS, signature length check"}
+  - {path: sign.js, line: 248, why: "prefix regex RS|PS, signature length check"}
   - {path: sign.js, line: 246, why: jws.sign wrapper call}
   - {path: verify.js, line: 165, why: jws.verify wrapper call}
   - {path: lib/validateAsymmetricKey.js, line: 19, why: asymmetricKeyType property read}

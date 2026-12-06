@@ -27,11 +27,11 @@ decisions:
     verdict: site
     why: literal naming a JOSE public-key algorithm
   - id: d-keyspec
-    match: 'new PKCS8EncodedKeySpec('
+    match: 'new PKCS8EncodedKeySpec\('
     verdict: site
     why: private-key load
   - id: d-tls-ctx
-    match: 'SSLContext.getInstance('
+    match: 'SSLContext\.getInstance\('
     verdict: site
     why: TLS context creation in a file with no groups site (R5)
   - id: d-types
@@ -72,8 +72,8 @@ sites:
 rejected:
   - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 97, why: KeyFactory.getInstance with a computed argument (d-nonliteral-kf)}
   - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 462, why: KeyFactory.getInstance with a variable argument (d-nonliteral-kf)}
-  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 524, why: EncryptedPrivateKeyInfo wrapper, the PKCS8 spec at 522 is the site}
-  - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 86, why: EncryptedPrivateKeyInfo wrapper, the PKCS8 spec at 94 is the site}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/DefaultSslEngineFactory.java, line: 524, why: "EncryptedPrivateKeyInfo wrapper, the PKCS8 spec at 522 is the site"}
+  - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 86, why: "EncryptedPrivateKeyInfo wrapper, the PKCS8 spec at 94 is the site"}
   - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 111, why: constant reference only (d-jose-lit constants are sites where defined)}
   - {path: clients/src/main/java/org/apache/kafka/common/security/oauthbearer/internals/secured/assertion/AssertionUtils.java, line: 113, why: constant reference only}
   - {path: clients/src/main/java/org/apache/kafka/common/security/ssl/CommonNameLoggingTrustManagerFactoryWrapper.java, line: 400, why: delegating getPublicKey override}
