@@ -3,7 +3,7 @@ version: "0.1.2"
 language: c
 description: "OpenSSL, LibreSSL and BoringSSL public-key APIs (RSA, EC, DH, DSA, EdDSA, X25519, PEM/DER key and certificate IO)"
 tags: [crypto,c,cpp,public-key,openssl]
-prefilter: ["RSA_", "EVP_", "EC_", "DH_", "DSA_", "X509_", "PEM_", "d2i_", "i2d_", "ECDSA_", "ECDH_", "X25519", "ED25519", "NID_"]
+prefilter: ["RSA_", "EVP_", "EC_", "DH_", "DSA_", "X509_", "PEM_", "d2i_", "i2d_", "ECDSA_", "ECDH_", "X25519", "ED25519", "NID_", '"RSA"', '"ECDSA"', '"DSA"']
 patterns:
   - signatureId: openssl-pk-rsa-ops
     type: regex
@@ -445,3 +445,36 @@ patterns:
       snippetLines: 2
     confidence: 0.9
 
+  - signatureId: openssl-pk-literal-rsa
+    type: regex
+    value: '"RSA"'
+    name: RSA
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: openssl-pk-literal-ecdsa
+    type: regex
+    value: '"ECDSA"'
+    name: ECDSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: openssl-pk-literal-dsa
+    type: regex
+    value: '"DSA"'
+    name: DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+componentMapping:
+  type: library
+  nameTemplate: "OpenSSL"
+  versionSource: none

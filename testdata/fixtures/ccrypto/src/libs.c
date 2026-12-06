@@ -10,3 +10,8 @@ void others(gcry_sexp_t spec, gcry_sexp_t *key, unsigned char *pk, unsigned char
     crypto_box_keypair(pk, sk); // mirasec:expect X25519
     mbedtls_rsa_free(rsa);
 }
+
+int is_rsa_kty(const char *kty)
+{
+    return strcmp(kty, "RSA") == 0; // mirasec:expect RSA
+}
