@@ -101,11 +101,14 @@ mcp-interop: ## tools/list + tools/call through the MCP Inspector CLI
 # keeps its clone in the named volume mirasec-bench-<REPO> (remove it with `docker volume rm` when done).
 BENCH_GT ?= testdata/benchmark
 .PHONY: benchmark
+export REPO
 benchmark: ## clone the pinned corpus in a container, scan, score (needs network, ~20-30 min)
+	@if [ -n "$$REPO" ]; then printf '%s' "$$REPO" | grep -Eq '^[a-z0-9][a-z0-9._-]*$$' || { echo "benchmark: REPO must match ^[a-z0-9][a-z0-9._-]*$$" >&2; exit 2; }; fi
 	mkdir -p .cache/benchmark
-	docker run --rm -v "$(CURDIR)":/src:ro -v "$(CURDIR)/.cache/benchmark":/out -v mirasec-gomod:/go/pkg/mod -v mirasec-gocache:/root/.cache/go-build \
-		--tmpfs /work:size=8g,exec $(if $(REPO),-v mirasec-bench-$(REPO):/work/$(REPO)) \
-		-e REPO=$(REPO) -e GT_DIR=/src/$(BENCH_GT) -w /src $(GO_IMAGE) sh scripts/benchmark.sh
+	@vol=""; if [ -n "$$REPO" ]; then vol="-v mirasec-bench-$$REPO:/work/$$REPO"; fi; \
+	set -x; docker run --rm -v "$(CURDIR)":/src:ro -v "$(CURDIR)/.cache/benchmark":/out -v mirasec-gomod:/go/pkg/mod -v mirasec-gocache:/root/.cache/go-build \
+		--tmpfs /work:size=8g,exec $$vol \
+		-e REPO="$$REPO" -e GT_DIR=/src/$(BENCH_GT) -w /src $(GO_IMAGE) sh scripts/benchmark.sh
 
 .PHONY: action-test action-lint
 ACTIONLINT_IMAGE ?= rhysd/actionlint:1.7.12
