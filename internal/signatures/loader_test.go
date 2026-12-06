@@ -187,7 +187,7 @@ func TestSeedSignatures_CreateAndSkipAndUpdate(t *testing.T) {
 		t.Fatalf("expected signature file present: %v", err)
 	}
 	// (no-op) directory entries verified by earlier stat check
-	created, updated, err := SeedSignatures(ctx, fs, tmpdir)
+	created, updated, err := SeedSignatures(ctx, fs, os.DirFS(tmpdir), ".")
 	if err != nil {
 		t.Fatalf("seed error: %v", err)
 	}
@@ -208,7 +208,7 @@ func TestSeedSignatures_CreateAndSkipAndUpdate(t *testing.T) {
 	patterns := doc["patterns"]
 	pj, _ := json.Marshal(patterns)
 	fs2 := &fakeStore{existing: &store.Signature{ID: "test-sig", RuleJSON: string(rj), PatternsJSON: string(pj)}}
-	created, updated, err = SeedSignatures(ctx, fs2, tmpdir)
+	created, updated, err = SeedSignatures(ctx, fs2, os.DirFS(tmpdir), ".")
 	if err != nil {
 		t.Fatalf("seed error: %v", err)
 	}
@@ -218,7 +218,7 @@ func TestSeedSignatures_CreateAndSkipAndUpdate(t *testing.T) {
 
 	// Now change existing so update is required
 	fs3 := &fakeStore{existing: &store.Signature{ID: "test-sig", RuleJSON: "{}", PatternsJSON: string(pj)}}
-	created, updated, err = SeedSignatures(ctx, fs3, tmpdir)
+	created, updated, err = SeedSignatures(ctx, fs3, os.DirFS(tmpdir), ".")
 	if err != nil {
 		t.Fatalf("seed error: %v", err)
 	}
@@ -254,7 +254,7 @@ patterns:
 	}
 
 	fs := &fakeStore{}
-	created, updated, err := SeedSignatures(ctx, fs, tmpdir)
+	created, updated, err := SeedSignatures(ctx, fs, os.DirFS(tmpdir), ".")
 	if err != nil {
 		t.Fatalf("expected no fatal error from SeedSignatures, got: %v", err)
 	}
@@ -307,7 +307,7 @@ func TestSeedSignatures_CreateAlreadyExists_Updates(t *testing.T) {
 	// subsequent lookup by object id should return the existing object
 	fs := &fakeStore{existing: nil, existingByObjectID: &store.Signature{ID: objID, RuleJSON: "{}", PatternsJSON: string(pj)}, createErr: createErr}
 
-	created, updated, err := SeedSignatures(ctx, fs, tmpdir)
+	created, updated, err := SeedSignatures(ctx, fs, os.DirFS(tmpdir), ".")
 	if err != nil {
 		t.Fatalf("seed error: %v", err)
 	}

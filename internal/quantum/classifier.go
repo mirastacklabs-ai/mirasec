@@ -2,6 +2,7 @@ package quantum
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"strings"
 	"sync"
@@ -169,6 +170,19 @@ func LoadPolicyFromFile(path string) (Policy, error) {
 		return p, os.ErrNotExist
 	}
 	b, err := os.ReadFile(path)
+	if err != nil {
+		return p, err
+	}
+	if err := yaml.Unmarshal(b, &p); err != nil {
+		return p, err
+	}
+	return p, nil
+}
+
+// LoadPolicyFromFS loads a Policy from a YAML file at path inside fsys.
+func LoadPolicyFromFS(fsys fs.FS, path string) (Policy, error) {
+	var p Policy
+	b, err := fs.ReadFile(fsys, path)
 	if err != nil {
 		return p, err
 	}

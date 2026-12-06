@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
@@ -25,6 +26,7 @@ import (
 	"github.com/mirastacklabs-ai/mirasec/internal/scanner/endpoint"
 	"github.com/mirastacklabs-ai/mirasec/internal/signatures"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
+	sigfs "github.com/mirastacklabs-ai/mirasec/signatures"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	httpSwagger "github.com/swaggo/http-swagger"
 	"github.com/valkey-io/valkey-go/valkeycompat"
@@ -62,19 +64,16 @@ func main() {
 	}
 
 	// Seed signatures from disk into the store (strict mode: fail startup on error)
-	sigBase := strings.TrimSpace(cfg.Signatures.BaseDir)
-	if sigBase == "" {
-		sigBase = "signatures/codescan"
-	}
-	if seedsCreated, seedsUpdated, serr := seedSignatures(ws, sigBase); serr != nil {
+	sigBase := "codescan"
+	if seedsCreated, seedsUpdated, serr := seedSignatures(ws, sigfs.FS, sigBase); serr != nil {
 		logging.Logger.Errorw("seed signatures encountered errors; continuing", "error", serr, "created", seedsCreated, "updated", seedsUpdated, "path", sigBase)
 	} else {
 		logging.Logger.Infow("seeded signatures", "created", seedsCreated, "updated", seedsUpdated, "path", sigBase)
 	}
 
 	// Additionally seed HTTP endpoint scanner signatures if present
-	httpSigPath := "signatures/endpointscan"
-	if hc, hu, herr := seedSignatures(ws, httpSigPath); herr != nil {
+	httpSigPath := "endpointscan"
+	if hc, hu, herr := seedSignatures(ws, sigfs.FS, httpSigPath); herr != nil {
 		logging.Logger.Errorw("seed endpointscan signatures encountered errors; continuing", "error", herr, "created", hc, "updated", hu, "path", httpSigPath)
 	} else {
 		logging.Logger.Infow("seeded endpointscan signatures", "created", hc, "updated", hu, "path", httpSigPath)
@@ -433,13 +432,13 @@ func configureQueueWithStream(conf config.Config, stream string) (*valkey.Queue,
 }
 
 // seedSignatures calls the signatures loader and returns counts or an error.
-func seedSignatures(st store.Store, baseDir string) (int, int, error) {
+func seedSignatures(st store.Store, fsys fs.FS, baseDir string) (int, int, error) {
 	ctx := context.Background()
 	if serr := st.EnsureSchema(ctx); serr != nil {
 		logging.Logger.Errorw("store EnsureSchema failed; skipping signature seeding", "error", serr)
 		return 0, 0, nil
 	}
-	created, updated, err := signatures.SeedSignatures(ctx, st, baseDir)
+	created, updated, err := signatures.SeedSignatures(ctx, st, fsys, baseDir)
 	return created, updated, err
 }
 
