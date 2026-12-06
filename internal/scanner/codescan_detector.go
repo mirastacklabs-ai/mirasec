@@ -660,15 +660,14 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 
 	// send discovered files to channel
 	go func() {
+		defer close(fileCh)
 		for _, p := range filePaths {
 			select {
 			case <-ctx.Done():
 				return
-			default:
+			case fileCh <- p:
 			}
-			fileCh <- p
 		}
-		close(fileCh)
 	}()
 	wg.Wait()
 

@@ -3,7 +3,9 @@ package scanner
 import (
 	"context"
 	"os"
+	"fmt"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -243,5 +245,34 @@ func TestDetector_FiltersEndpointScanSignatures(t *testing.T) {
 	}
 	if !foundJavaDetection {
 		t.Error("expected to find detection from java source code signature")
+	}
+}
+
+// TestDetector_CancelledContextDoesNotLeakFeeder verifies a cancelled job
+// returns promptly and the file-feeder goroutine terminates (closes fileCh).
+func TestDetector_CancelledContextDoesNotLeakFeeder(t *testing.T) {
+	tmp := t.TempDir()
+	for i := 0; i < 600; i++ {
+		_ = os.WriteFile(filepath.Join(tmp, fmt.Sprintf("f%d.txt", i)), []byte("PASSWORD=x"), 0644)
+	}
+	fake := &fakeStoreForDetector{sigs: []store.Signature{{ID: "sig-pass", PatternsJSON: "PASSWORD=\\w+", Priority: 0.8}}}
+	d := NewCodescanDetector(fake)
+	d.NumWorkers = 1
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	before := runtime.NumGoroutine()
+	done := make(chan struct{})
+	go func() { _, _ = d.Detect(ctx, tmp); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Detect hung on a cancelled context")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for runtime.NumGoroutine() > before && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if n := runtime.NumGoroutine(); n > before {
+		t.Fatalf("goroutine leak after cancelled Detect: before=%d after=%d", before, n)
 	}
 }

@@ -14,6 +14,7 @@ func TestLoadPolicyFromPaths_FallbackToDefault_Paths(t *testing.T) {
 	// second path empty
 	pol := LoadPolicyFromPaths([]string{p1, ""})
 	// should return default policy
-	require.Len(t, pol.Mappings, 2)
+	require.NotEmpty(t, pol.Mappings)
+	require.Len(t, pol.Mappings, len(LoadDefaultPolicy().Mappings))
 	require.Contains(t, pol.Defaults.PolicyRefs, "NIST-FIPS-203")
 }

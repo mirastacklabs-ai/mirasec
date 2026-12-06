@@ -231,68 +231,53 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		}
 	}
 
-	if derr != nil {
-		logging.Logger.Errorw("codescan detector error", "error", derr)
-	} else {
+	if c.store != nil {
+		if scanID == uuid.Nil && len(dets) > 0 {
+			logging.Logger.Warnw("codescan: detections produced but no scanId provided; set input[\"scanId\"] to attribute detections", "repo", repoURL)
+		}
+	}
+	// Normalize evidence file paths to be repository-relative (do not leak the
+	// temp path), before anything is persisted.
+	for di := range dets {
+		for ei := range dets[di].Evidence {
+			ef := dets[di].Evidence[ei].File
+			if ef == "" {
+				continue
+			}
+			if filepath.IsAbs(ef) {
+				if rel, err := filepath.Rel(tmp, ef); err == nil && !strings.HasPrefix(rel, "..") {
+					dets[di].Evidence[ei].File = rel
+				} else {
+					// fallback to basename to avoid leaking tmp path
+					dets[di].Evidence[ei].File = filepath.Base(ef)
+				}
+			}
+		}
+	}
+	for _, det := range dets {
 		if c.store != nil {
-			if scanID == uuid.Nil && len(dets) > 0 {
-				logging.Logger.Warnw("codescan: detections produced but no scanId provided; set input[\"scanId\"] to attribute detections", "repo", repoURL)
+			// set scan id and persist
+			if scanID != uuid.Nil {
+				det.ScanID = scanID
 			}
-			for _, det := range dets {
-				// set scan id and persist
-				if scanID != uuid.Nil {
-					det.ScanID = scanID
+			if err := c.store.StoreDetection(ctx, det); err != nil {
+				// Log and continue; don't fail the whole scan because of persistence errors
+				file := ""
+				snippet := ""
+				if len(det.Evidence) > 0 {
+					file = det.Evidence[0].File
+					snippet = det.Evidence[0].Snippet
 				}
-				if err := c.store.StoreDetection(ctx, det); err != nil {
-					// Log and continue; don't fail the whole scan because of persistence errors
-					// include evidence file/snippet for easier tracing
-					file := ""
-					snippet := ""
-					if len(det.Evidence) > 0 {
-						file = det.Evidence[0].File
-						snippet = det.Evidence[0].Snippet
-					}
-					logging.Logger.Errorw("failed to persist detection", "signature", det.ComponentName, "file", file, "snippet", snippet, "error", err)
-				}
-				// convert detection to Component and append for visibility
-				comp := scanner.Component{
-					Type:        "library",
-					Language:    det.Language,
-					Name:        det.ComponentName,
-					Description: det.DetectorName,
-				}
-				components = append(components, comp)
-			}
-		} else {
-			// No store configured: still convert detections to components so they
-			// appear in the BOM and can be analyzed for crypto evidence.
-			for _, det := range dets {
-				comp := scanner.Component{
-					Type:        "library",
-					Language:    det.Language,
-					Name:        det.ComponentName,
-					Description: det.DetectorName,
-				}
-				components = append(components, comp)
+				logging.Logger.Errorw("failed to persist detection", "signature", det.ComponentName, "file", file, "snippet", snippet, "error", err)
 			}
 		}
-		// Normalize evidence file paths to be repository-relative (do not leak temp path)
-		for di := range dets {
-			for ei := range dets[di].Evidence {
-				ef := dets[di].Evidence[ei].File
-				if ef == "" {
-					continue
-				}
-				if filepath.IsAbs(ef) {
-					if rel, err := filepath.Rel(tmp, ef); err == nil && !strings.HasPrefix(rel, "..") {
-						dets[di].Evidence[ei].File = rel
-					} else {
-						// fallback to basename to avoid leaking tmp path
-						dets[di].Evidence[ei].File = filepath.Base(ef)
-					}
-				}
-			}
-		}
+		// convert detection to Component and append for visibility / crypto evidence
+		components = append(components, scanner.Component{
+			Type:        "library",
+			Language:    det.Language,
+			Name:        det.ComponentName,
+			Description: det.DetectorName,
+		})
 	}
 	// analyze cryptographic assets and compute a quantum readiness summary
 	// Use the scanner normalization + classifier to produce structured crypto assets and findings.
@@ -929,7 +914,7 @@ func (c *CBOMEngine) ProcessEndpoints(ctx context.Context, scanID uuid.UUID, pro
 	}
 	if scanID != uuid.Nil {
 		if err := c.store.UpdateScanMetadata(ctx, scanID, map[string]any{"cbomObjectId": env.ID.String(), "cbomId": env.ID.String()}); err != nil {
-			logging.Logger.Errorw("failed to record cbom id in scan metadata", "scanId", scanID.String(), "error", err)
+			return "", fmt.Errorf("record cbom id in scan metadata: %w", err)
 		}
 	}
 	return env.ID.String(), nil
