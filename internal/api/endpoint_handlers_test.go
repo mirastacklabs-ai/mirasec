@@ -186,7 +186,7 @@ func TestMakeEndpointScanHandler_Queues(t *testing.T) {
 
 func TestMakeEndpointScanHandler_PersistsMetadata(t *testing.T) {
 	sp := &spyStore{}
-	pm := scan.NewProcessManager(nil, sp, nil, nil, nil)
+	pm := scan.NewProcessManager(nil, sp, nil, scan.DispatchInline)
 	h := MakeEndpointScanHandler(pm, sp)
 	buf := &bytes.Buffer{}
 	_ = json.NewEncoder(buf).Encode(models.EndpointScanRequest{Endpoint: "example.com:443", SNI: "example.com", OffensiveTests: true, ProjectIdentifier: "proj-1"})

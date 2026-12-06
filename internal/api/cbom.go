@@ -13,15 +13,15 @@ import (
 
 	"github.com/gofrs/uuid/v5"
 
-	"github.com/mirastacklabs-ai/mirasec/internal/cache/valkeycache"
+	"github.com/mirastacklabs-ai/mirasec/internal/cache"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
 	"github.com/mirastacklabs-ai/mirasec/pkg/cyclonedx"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 )
 
-// MakeCBOMHandler returns a handler that stages the posted CBOM in Valkey before
+// MakeCBOMHandler returns a handler that stages the posted CBOM in the cache before
 // writing the canonical record to the store.
-func MakeCBOMHandler(store store.Store, cache valkeycache.CacheClient) http.HandlerFunc {
+func MakeCBOMHandler(store store.Store, cc cache.CacheClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -52,8 +52,8 @@ func MakeCBOMHandler(store store.Store, cache valkeycache.CacheClient) http.Hand
 			http.Error(w, "failed to build CBOM envelope", http.StatusInternalServerError)
 			return
 		}
-		if cache != nil {
-			staged := valkeycache.StagedCBOM{
+		if cc != nil {
+			staged := cache.StagedCBOM{
 				CBOMID:            envelope.ID.String(),
 				ScanID:            envelope.ScanID.String(),
 				ProjectIdentifier: project,
@@ -61,7 +61,7 @@ func MakeCBOMHandler(store store.Store, cache valkeycache.CacheClient) http.Hand
 				BomHash:           envelope.BomHash,
 				CycloneDX:         envelope.CycloneDX,
 			}
-			if err := cache.Stage(r.Context(), project, staged); err != nil {
+			if err := cc.Stage(r.Context(), project, staged); err != nil {
 				logging.Logger.Errorw("stage cbom failed", "project", project, "error", err)
 			}
 		}
@@ -86,8 +86,8 @@ func MakeCBOMHandler(store store.Store, cache valkeycache.CacheClient) http.Hand
 				})
 			}
 		}
-		if cache != nil {
-			if err := cache.Release(context.Background(), project); err != nil {
+		if cc != nil {
+			if err := cc.Release(context.Background(), project); err != nil {
 				logging.Logger.Errorw("failed to release staged cbom", "project", project, "error", err)
 			}
 		}

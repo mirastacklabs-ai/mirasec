@@ -2,6 +2,7 @@ package scanner
 
 import (
 	"context"
+	"github.com/mirastacklabs-ai/mirasec/signatures"
 	"strings"
 	"time"
 
@@ -70,15 +71,17 @@ func ProduceCryptoAssetsAndFindings(scanID uuid.UUID, dets []models.Detection, p
 	assets := NormalizeDetectionsToCrypto(scanID, dets)
 	findings := make([]models.QuantumFinding, 0, len(assets))
 
-	// lazy-load default policy classifier
-	// Try loading a file-based policy (operator-provided) falling back
-	// to dev path and then to the built-in defaults.
-	var policyPaths []string
+	// Operator-provided policy file first; otherwise the policy embedded in the binary.
+	var policy quantum.Policy
 	if policyPath != "" {
-		policyPaths = append(policyPaths, policyPath)
+		if pol, err := quantum.LoadPolicyFromFile(policyPath); err == nil {
+			policy = pol
+		} else {
+			policy = embeddedPolicy()
+		}
+	} else {
+		policy = embeddedPolicy()
 	}
-	policyPaths = append(policyPaths, "signatures/standards/quantum-policy.yaml", "dev/scanning-engine/quantum-policy.yaml")
-	policy := quantum.LoadPolicyFromPaths(policyPaths)
 	classifier := quantum.NewClassifier(policy)
 
 	for _, a := range assets {
@@ -86,4 +89,14 @@ func ProduceCryptoAssetsAndFindings(scanID uuid.UUID, dets []models.Detection, p
 		findings = append(findings, q)
 	}
 	return assets, findings
+}
+
+// embeddedPolicy loads standards/quantum-policy.yaml from the embedded signatures,
+// falling back to the built-in default policy if it cannot be parsed.
+func embeddedPolicy() quantum.Policy {
+	pol, err := quantum.LoadPolicyFromFS(signatures.FS, "standards/quantum-policy.yaml")
+	if err != nil {
+		return quantum.LoadDefaultPolicy()
+	}
+	return pol
 }

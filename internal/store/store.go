@@ -98,12 +98,21 @@ type ScanJobQueue interface {
 	// ClaimPendingScanJob atomically transitions one job from
 	// models.ScanStatusPending to models.ScanStatusRunning and returns it.
 	// It returns (nil, false, nil) when no pending job is available.
-	// Jobs whose metadata scanType equals excludeScanType are never claimed.
-	ClaimPendingScanJob(ctx context.Context, startedAt time.Time, excludeScanType string, limit int) (*models.ScanJob, bool, error)
-	// RequeueStaleRunningScanJobs returns jobs to pending when they have been
-	// running since before the supplied cutoff, and reports how many rows
-	// were affected.
+	// Jobs whose metadata executor is "inline" are never claimed.
+	ClaimPendingScanJob(ctx context.Context, startedAt time.Time, limit int) (*models.ScanJob, bool, error)
+	// RequeueStaleRunningScanJobs returns queue jobs to pending when they have
+	// had no heartbeat since the supplied cutoff, and reports how many rows
+	// were affected. Inline jobs are never requeued.
 	RequeueStaleRunningScanJobs(ctx context.Context, cutoff time.Time) (int64, error)
+	// FailStaleInlineJobs marks inline jobs with no heartbeat since
+	// cutoff as failed (metadata.error = reason) and reports how many were affected.
+	FailStaleInlineJobs(ctx context.Context, cutoff time.Time, reason string) (int64, error)
+	// HeartbeatScanJob refreshes the liveness timestamp of a running job. Stale
+	// detection compares against it (falling back to started_at).
+	HeartbeatScanJob(ctx context.Context, scanID uuid.UUID, at time.Time) error
+	// FinishScanJob writes a terminal status and finished_at only while the job
+	// is still running; it reports whether the write applied.
+	FinishScanJob(ctx context.Context, scanID uuid.UUID, status string, finishedAt time.Time) (bool, error)
 }
 
 var _ ScanJobQueue = (*sqliteStore)(nil)

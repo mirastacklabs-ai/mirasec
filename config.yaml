@@ -11,36 +11,18 @@ storage:
     max_open_conns: 1
     conn_max_lifetime_seconds: 0
   job_queue:
-    enabled: false  # only takes effect when valkey.url is empty
+    workers: 0  # 0 = number of CPUs
     poll_interval_ms: 500
     claim_lease_seconds: 300
     batch_size: 100
   mariadb:
     dsn: ""  # e.g. "user:pass@tcp(localhost:3306)/mirasec?parseTime=true"
 
-valkey:
-  url: ""
-  api_key: ""
-  password: ""
-  namespace: "mirasec"
-  cache_ttl_seconds: 300
-  stream: "scan.jobs"
-  stream_source: "sourcecodescan"
-  stream_endpoint: "endpointscan"
-  stream_network: "networkdiscoveryscan"
-  group: "scan-workers"
-  consumer: "worker-1"
-  dlq: "scan.jobs.dlq"
-
 signatures:
   base_dir: "signatures/codescan"
 
-kms:
-  provider: "aws"
-  key_id: "${KMS_KEY_ID}"
-
 quantum:
-  policy_path: "signatures/standards/quantum-policy.yaml"
+  policy_path: ""  # empty = policy embedded in the binary
 
 scanning:
   offensive_tests: false

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid/v5"
-	"github.com/mirastacklabs-ai/mirasec/internal/cache/valkeycache"
+	"github.com/mirastacklabs-ai/mirasec/internal/cache"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 	"github.com/prometheus/client_golang/prometheus"
@@ -16,16 +16,16 @@ import (
 
 // minimal fake cache that returns a pre-populated EndpointScan
 type fakeCacheHit struct {
-	entry valkeycache.EndpointScan
+	entry cache.EndpointScan
 }
 
-func (f *fakeCacheHit) GetEndpointScan(ctx context.Context, key string) (valkeycache.EndpointScan, bool, error) {
+func (f *fakeCacheHit) GetEndpointScan(ctx context.Context, key string) (cache.EndpointScan, bool, error) {
 	return f.entry, true, nil
 }
-func (f *fakeCacheHit) SetEndpointScan(ctx context.Context, key string, payload valkeycache.EndpointScan) error {
+func (f *fakeCacheHit) SetEndpointScan(ctx context.Context, key string, payload cache.EndpointScan) error {
 	return nil
 }
-func (f *fakeCacheHit) Stage(ctx context.Context, key string, payload valkeycache.StagedCBOM) error {
+func (f *fakeCacheHit) Stage(ctx context.Context, key string, payload cache.StagedCBOM) error {
 	return nil
 }
 func (f *fakeCacheHit) Release(ctx context.Context, key string) error { return nil }
@@ -164,7 +164,7 @@ func TestRunEndpointScan_Metrics_CacheHit(t *testing.T) {
 	prometheusHTTPErrors = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "endpoint_errors_total_test", Help: "test errors"}, []string{"detector", "type"})
 
 	// create detector with fake cache that returns TLS1.2 and TLS1.3
-	entry := valkeycache.EndpointScan{Endpoint: "example.com:443", GeneratedAt: time.Now().UTC(), Protocols: []string{"TLS1.2", "TLS1.3"}, CipherSuites: []string{"TLS_AES_128_GCM_SHA256"}}
+	entry := cache.EndpointScan{Endpoint: "example.com:443", GeneratedAt: time.Now().UTC(), Protocols: []string{"TLS1.2", "TLS1.3"}, CipherSuites: []string{"TLS_AES_128_GCM_SHA256"}}
 	cache := &fakeCacheHit{entry: entry}
 	store := &fakeStoreMetrics{}
 	det := &EndpointDetector{store: store, cache: cache}

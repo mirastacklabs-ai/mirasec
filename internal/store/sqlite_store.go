@@ -75,7 +75,8 @@ func (s *sqliteStore) EnsureSchema(ctx context.Context) error {
 			created_at TEXT NOT NULL,
 			started_at TEXT,
 			finished_at TEXT,
-			metadata_json TEXT
+			metadata_json TEXT,
+			heartbeat_at TEXT
 		)`,
 		`CREATE TABLE IF NOT EXISTS scan_events (
 			id TEXT PRIMARY KEY,
@@ -224,6 +225,16 @@ func (s *sqliteStore) EnsureSchema(ctx context.Context) error {
 			return fmt.Errorf("create table: %w", err)
 		}
 	}
+	// Upgrade databases created before heartbeat_at existed.
+	var hasHeartbeat int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('scan_jobs') WHERE name = 'heartbeat_at'").Scan(&hasHeartbeat); err != nil {
+		return fmt.Errorf("inspect scan_jobs: %w", err)
+	}
+	if hasHeartbeat == 0 {
+		if _, err := s.db.ExecContext(ctx, "ALTER TABLE scan_jobs ADD COLUMN heartbeat_at TEXT"); err != nil {
+			return fmt.Errorf("add heartbeat_at: %w", err)
+		}
+	}
 	indexes := []string{
 		"CREATE INDEX IF NOT EXISTS idx_scan_jobs_project ON scan_jobs(project_identifier)",
 		"CREATE INDEX IF NOT EXISTS idx_scan_jobs_created ON scan_jobs(created_at DESC)",
@@ -259,8 +270,8 @@ func (s *sqliteStore) UpdateScanStatus(ctx context.Context, scanID uuid.UUID, st
 	set := []string{"status = ?"}
 	args := []any{status}
 	if startedAt != nil {
-		set = append(set, "started_at = ?")
-		args = append(args, nullTime(startedAt))
+		set = append(set, "started_at = ?", "heartbeat_at = ?")
+		args = append(args, nullTime(startedAt), nullTime(startedAt))
 	}
 	if finishedAt != nil {
 		set = append(set, "finished_at = ?")
@@ -929,77 +940,120 @@ func (s *sqliteStore) Close() error {
 	return s.db.Close()
 }
 
-func (s *sqliteStore) ClaimPendingScanJob(ctx context.Context, startedAt time.Time, excludeScanType string, limit int) (*models.ScanJob, bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, false, fmt.Errorf("begin tx: %w", err)
-	}
-	defer func() {
-		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			logging.Logger.Warnw("sqlite tx rollback failed", "error", err)
-		}
-	}()
+// notInlineSQL excludes jobs a process runs itself (metadata executor "inline").
+const notInlineSQL = `(metadata_json IS NULL OR (metadata_json NOT LIKE '%"executor":"inline"%' AND metadata_json NOT LIKE '%"executor": "inline"%'))`
 
-	rows, err := tx.QueryContext(ctx,
-		"SELECT scan_id, metadata_json FROM scan_jobs WHERE status = ? ORDER BY created_at ASC LIMIT ?",
-		models.ScanStatusPending, limit,
+// ClaimPendingScanJob claims the oldest pending queue job in one atomic
+// statement. limit is accepted for interface compatibility; one job is claimed.
+func (s *sqliteStore) ClaimPendingScanJob(ctx context.Context, startedAt time.Time, _ int) (*models.ScanJob, bool, error) {
+	ts := startedAt.UTC().Format(time.RFC3339)
+	var scanID string
+	err := s.db.QueryRowContext(ctx,
+		"UPDATE scan_jobs SET status = ?, started_at = ?, heartbeat_at = ? WHERE scan_id = (SELECT scan_id FROM scan_jobs WHERE status = ? AND "+notInlineSQL+" ORDER BY created_at ASC LIMIT 1) AND status = ? RETURNING scan_id",
+		models.ScanStatusRunning, ts, ts, models.ScanStatusPending, models.ScanStatusPending,
+	).Scan(&scanID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("claim pending: %w", err)
+	}
+	id, err := uuid.FromString(scanID)
+	if err != nil {
+		return nil, false, fmt.Errorf("parse claimed id: %w", err)
+	}
+	job, err := s.GetScanJob(ctx, id)
+	if err != nil {
+		return nil, false, fmt.Errorf("get claimed job: %w", err)
+	}
+	return job, true, nil
+}
+
+// HeartbeatScanJob refreshes the liveness timestamp of a running job.
+func (s *sqliteStore) HeartbeatScanJob(ctx context.Context, scanID uuid.UUID, at time.Time) error {
+	_, err := s.db.ExecContext(ctx,
+		"UPDATE scan_jobs SET heartbeat_at = ? WHERE scan_id = ? AND status = ?",
+		at.UTC().Format(time.RFC3339), scanID.String(), models.ScanStatusRunning,
 	)
 	if err != nil {
-		return nil, false, fmt.Errorf("select pending: %w", err)
+		return fmt.Errorf("heartbeat: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			logging.Logger.Warnw("rows close failed", "error", err)
-		}
-	}()
+	return nil
+}
 
+// FinishScanJob writes a terminal status only while the job is still running.
+func (s *sqliteStore) FinishScanJob(ctx context.Context, scanID uuid.UUID, status string, finishedAt time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		"UPDATE scan_jobs SET status = ?, finished_at = ? WHERE scan_id = ? AND status = ?",
+		status, finishedAt.UTC().Format(time.RFC3339), scanID.String(), models.ScanStatusRunning,
+	)
+	if err != nil {
+		return false, fmt.Errorf("finish scan job: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+func (s *sqliteStore) FailStaleInlineJobs(ctx context.Context, cutoff time.Time, reason string) (int64, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT scan_id, metadata_json FROM scan_jobs WHERE status = ? AND COALESCE(heartbeat_at, started_at) IS NOT NULL AND COALESCE(heartbeat_at, started_at) < ? AND (metadata_json LIKE '%\"executor\":\"inline\"%' OR metadata_json LIKE '%\"executor\": \"inline\"%')",
+		models.ScanStatusRunning, cutoff.UTC().Format(time.RFC3339),
+	)
+	if err != nil {
+		return 0, fmt.Errorf("select stale inline: %w", err)
+	}
+	type stale struct {
+		id   string
+		meta map[string]any
+	}
+	var found []stale
 	for rows.Next() {
-		var scanID uuid.UUID
-		var metadataStr sql.NullString
-		if err := rows.Scan(&scanID, &metadataStr); err != nil {
-			return nil, false, fmt.Errorf("scan candidate: %w", err)
+		var id string
+		var metaStr sql.NullString
+		if err := rows.Scan(&id, &metaStr); err != nil {
+			_ = rows.Close()
+			return 0, fmt.Errorf("scan stale inline: %w", err)
 		}
-		var metadata map[string]any
-		if metadataStr.Valid && metadataStr.String != "" {
-			if err := json.Unmarshal([]byte(metadataStr.String), &metadata); err != nil {
-				return nil, false, fmt.Errorf("unmarshal metadata: %w", err)
-			}
-		} else {
-			metadata = map[string]any{}
+		meta := map[string]any{}
+		if metaStr.Valid && metaStr.String != "" {
+			_ = json.Unmarshal([]byte(metaStr.String), &meta)
 		}
-		scanType := ""
-		if v, ok := metadata["scanType"]; ok {
-			scanType = fmt.Sprintf("%v", v)
+		if meta == nil {
+			meta = map[string]any{}
 		}
-		if strings.EqualFold(scanType, excludeScanType) {
-			continue
+		found = append(found, stale{id, meta})
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return 0, err
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	now := time.Now().UTC()
+	var n int64
+	for _, f := range found {
+		f.meta["error"] = reason
+		mb, err := json.Marshal(f.meta)
+		if err != nil {
+			return n, fmt.Errorf("marshal metadata: %w", err)
 		}
-		res, err := tx.ExecContext(ctx,
-			"UPDATE scan_jobs SET status = ?, started_at = ? WHERE scan_id = ? AND status = ?",
-			models.ScanStatusRunning, startedAt.Format(time.RFC3339), scanID.String(), models.ScanStatusPending,
+		res, err := s.db.ExecContext(ctx,
+			"UPDATE scan_jobs SET status = ?, finished_at = ?, metadata_json = ? WHERE scan_id = ? AND status = ?",
+			models.ScanStatusFailed, now.Format(time.RFC3339), string(mb), f.id, models.ScanStatusRunning,
 		)
 		if err != nil {
-			return nil, false, fmt.Errorf("update status: %w", err)
+			return n, fmt.Errorf("fail stale inline: %w", err)
 		}
-		affected, _ := res.RowsAffected()
-		if affected == 0 {
-			continue
-		}
-		if err := tx.Commit(); err != nil {
-			return nil, false, fmt.Errorf("commit: %w", err)
-		}
-		job, err := s.GetScanJob(ctx, scanID)
-		if err != nil {
-			return nil, false, fmt.Errorf("get claimed job: %w", err)
-		}
-		return job, true, nil
+		a, _ := res.RowsAffected()
+		n += a
 	}
-	return nil, false, nil
+	return n, nil
 }
 
 func (s *sqliteStore) RequeueStaleRunningScanJobs(ctx context.Context, cutoff time.Time) (int64, error) {
 	res, err := s.db.ExecContext(ctx,
-		"UPDATE scan_jobs SET status = ?, started_at = NULL WHERE status = ? AND started_at IS NOT NULL AND started_at < ?",
+		"UPDATE scan_jobs SET status = ?, started_at = NULL, heartbeat_at = NULL WHERE status = ? AND COALESCE(heartbeat_at, started_at) IS NOT NULL AND COALESCE(heartbeat_at, started_at) < ? AND "+notInlineSQL,
 		models.ScanStatusPending, models.ScanStatusRunning, cutoff.UTC().Format(time.RFC3339),
 	)
 	if err != nil {

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	uuid "github.com/gofrs/uuid/v5"
-	"github.com/mirastacklabs-ai/mirasec/internal/cache/valkeycache"
+	"github.com/mirastacklabs-ai/mirasec/internal/cache"
 	"github.com/mirastacklabs-ai/mirasec/internal/engine"
 	"github.com/mirastacklabs-ai/mirasec/internal/logging"
 	gitpkg "github.com/mirastacklabs-ai/mirasec/internal/scan/git"
@@ -27,7 +27,7 @@ import (
 type CBOMEngine struct {
 	scanner    *scanner.Manager
 	store      store.Store
-	cache      valkeycache.CacheClient
+	cache      cache.CacheClient
 	policyPath string
 }
 
@@ -35,7 +35,7 @@ type CBOMEngine struct {
 
 // New constructs a CBOM engine. Pass a non-nil store to have the engine
 // persist canonical CBOM envelopes via the store API when they are produced.
-func New(s store.Store, c valkeycache.CacheClient, policyPath string) engine.Engine {
+func New(s store.Store, c cache.CacheClient, policyPath string) engine.Engine {
 	return &CBOMEngine{scanner: scanner.NewManager(scanner.NewGoDetector(), scanner.NewPythonDetector()), store: s, cache: c, policyPath: policyPath}
 }
 
@@ -177,7 +177,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 	if b, err := os.ReadFile(fileLangPath); err == nil {
 		_ = json.Unmarshal(b, &fileLang)
 	}
-	// If cache is configured and we have a scanId, stage the mapping in valkey for large monorepos
+	// If cache is configured and we have a scanId, stage the mapping in the cache for large monorepos
 	if c.cache != nil {
 		if sid, ok := input["scanId"].(string); ok && sid != "" {
 			// best-effort: store mapping under scan id

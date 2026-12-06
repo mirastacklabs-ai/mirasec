@@ -99,10 +99,6 @@ make localdev-rebuild  # Full cleanup and rebuild
 - **Note**: In this environment Weaviate is expected to be provided externally (not started by Docker Compose).
 - **Access**: Set `WEAVIATE_HOST` and `WEAVIATE_SCHEME` in `.env` or your environment to point to your Weaviate instance (e.g. `weaviate.example.com:8080` and `http`).
 
-### Valkey (External)
-- **Purpose**: In-memory cache and job queue
-- **Note**: Valkey is expected to be provided externally (not started by Docker Compose).
-- **Access**: Set `VALKEY_URL` and (optionally) `VALKEY_PASSWORD` in `.env` or your environment to point to your Valkey/Redis instance (e.g. `redis://redis.example.com:6379`).
 
 ## API Quick Test
 
@@ -138,8 +134,6 @@ Environment variables can be configured in a `.env` file or your environment. Fo
 - `WEAVIATE_HOST`: Weaviate hostname and port (e.g. `weaviate.example.com:8080`). Default used by compose is `weaviate:8080` for local convenience.
 - `WEAVIATE_SCHEME`: Weaviate scheme (default: `http`)
 - `WEAVIATE_API_KEY`: API key for Weaviate if required (optional)
-- `VALKEY_URL`: Valkey/Redis connection URL (e.g. `redis://redis.example.com:6379`). Default used by compose is `redis://valkey:6379` for local convenience.
-- `VALKEY_PASSWORD`: Password for Valkey/Redis (optional)
 
 ## Troubleshooting
 
@@ -164,7 +158,7 @@ make localdev-status
 # Check specific service logs
 docker compose -f docker-compose.local.yml logs mirasec
 
-Note: `weaviate` and `valkey` are no longer managed by this compose file — check logs on your external providers or adjust the `WEAVIATE_*` / `VALKEY_*` environment variables to point to local instances if you need them started locally.
+Note: `weaviate` is not managed by this compose file; adjust the `WEAVIATE_*` environment variables to point to your instance.
 ```
 
 ### Port conflicts
@@ -195,5 +189,4 @@ deployments/localdev/
 
 - Docker Compose Docs: https://docs.docker.com/compose/
 - Weaviate Docs: https://weaviate.io/developers/weaviate
-- Valkey Docs: https://valkey.io/
 - mirasec Backend Implementation: `dev/backend-implementation-doc.md`

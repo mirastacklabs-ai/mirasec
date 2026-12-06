@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
-	"runtime"
-	"syscall"
 )
 
 // Minimal structs to decode host elements from nmap XML output.
@@ -23,10 +21,7 @@ type nmapHostXML struct {
 // streams its stdout as XML, invoking onHost for each parsed <host> element.
 func RunCmdAndParse(ctx context.Context, command string, args []string, onHost func(nmapHostXML) error) error {
 	cmd := exec.Command(command, args...)
-	// On Unix create a process group so we can signal the whole group.
-	if runtime.GOOS != "windows" {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	}
+	setProcessGroup(cmd)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -39,17 +34,12 @@ func RunCmdAndParse(ctx context.Context, command string, args []string, onHost f
 	}
 
 	// Ensure process is killed if context is cancelled.
-	doneCh := make(chan error, 1)
+	doneCh := make(chan struct{})
 	go func() {
 		select {
 		case <-ctx.Done():
 			if cmd.Process != nil {
-				// Kill process group on Unix, single process on Windows.
-				if runtime.GOOS != "windows" {
-					_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-				} else {
-					_ = cmd.Process.Kill()
-				}
+				_ = killProcessTree(cmd)
 			}
 		case <-doneCh:
 		}
@@ -61,13 +51,7 @@ func RunCmdAndParse(ctx context.Context, command string, args []string, onHost f
 		select {
 		case <-ctx.Done():
 			// ensure process killed
-			if cmd.Process != nil {
-				if runtime.GOOS != "windows" {
-					_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-				} else {
-					_ = cmd.Process.Kill()
-				}
-			}
+			_ = killProcessTree(cmd)
 			return ctx.Err()
 		default:
 		}
@@ -77,25 +61,19 @@ func RunCmdAndParse(ctx context.Context, command string, args []string, onHost f
 			if err == io.EOF {
 				break
 			}
-			if cmd.Process != nil {
-				_ = cmd.Process.Kill()
-			}
+			_ = killProcessTree(cmd)
 			return fmt.Errorf("xml token read error: %w", err)
 		}
 		if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "host" {
 			var h nmapHostXML
 			if err := dec.DecodeElement(&h, &se); err != nil {
-				if cmd.Process != nil {
-					_ = cmd.Process.Kill()
-				}
+				_ = killProcessTree(cmd)
 				return fmt.Errorf("failed to decode host element: %w", err)
 			}
 			if onHost != nil {
 				if err := onHost(h); err != nil {
 					// caller signalled to stop
-					if cmd.Process != nil {
-						_ = cmd.Process.Kill()
-					}
+					_ = killProcessTree(cmd)
 					return err
 				}
 			}

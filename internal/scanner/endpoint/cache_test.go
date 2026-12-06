@@ -9,30 +9,30 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid/v5"
-	"github.com/mirastacklabs-ai/mirasec/internal/cache/valkeycache"
+	"github.com/mirastacklabs-ai/mirasec/internal/cache"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 )
 
-// fakeCache implements valkeycache.CacheClient for tests.
+// fakeCache implements cache.CacheClient for tests.
 type fakeCache struct {
 	mu    sync.RWMutex
-	store map[string]valkeycache.EndpointScan
+	store map[string]cache.EndpointScan
 }
 
-func newFakeCache() *fakeCache { return &fakeCache{store: map[string]valkeycache.EndpointScan{}} }
+func newFakeCache() *fakeCache { return &fakeCache{store: map[string]cache.EndpointScan{}} }
 
-func (f *fakeCache) Stage(ctx context.Context, s string, v valkeycache.StagedCBOM) error { return nil }
-func (f *fakeCache) Release(ctx context.Context, s string) error                         { return nil }
+func (f *fakeCache) Stage(ctx context.Context, s string, v cache.StagedCBOM) error { return nil }
+func (f *fakeCache) Release(ctx context.Context, s string) error                   { return nil }
 func (f *fakeCache) StageFileLanguages(ctx context.Context, s string, m map[string]string) error {
 	return nil
 }
-func (f *fakeCache) SetEndpointScan(ctx context.Context, endpoint string, payload valkeycache.EndpointScan) error {
+func (f *fakeCache) SetEndpointScan(ctx context.Context, endpoint string, payload cache.EndpointScan) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.store[endpoint] = payload
 	return nil
 }
-func (f *fakeCache) GetEndpointScan(ctx context.Context, endpoint string) (valkeycache.EndpointScan, bool, error) {
+func (f *fakeCache) GetEndpointScan(ctx context.Context, endpoint string) (cache.EndpointScan, bool, error) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	v, ok := f.store[endpoint]
@@ -44,7 +44,7 @@ func TestRunEndpointScan_UsesCache(t *testing.T) {
 	d := NewEndpointDetector(fake)
 	fc := newFakeCache()
 	// preload cache for endpoint
-	fc.SetEndpointScan(context.Background(), "example.com:443", valkeycache.EndpointScan{
+	_ = fc.SetEndpointScan(context.Background(), "example.com:443", cache.EndpointScan{
 		Endpoint:     "example.com:443",
 		Protocols:    []string{"TLS1.2"},
 		CipherSuites: []string{"TLS_RSA_WITH_AES_128_CBC_SHA"},

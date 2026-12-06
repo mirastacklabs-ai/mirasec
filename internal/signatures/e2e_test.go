@@ -179,7 +179,7 @@ patterns:
 	}
 
 	cfs := &compositeFakeStore{signatures: map[string]store.Signature{}}
-	created, updated, err := SeedSignatures(context.Background(), cfs, tmpdir)
+	created, updated, err := SeedSignatures(context.Background(), cfs, os.DirFS(tmpdir), ".")
 	if err != nil {
 		t.Fatalf("SeedSignatures error: %v", err)
 	}

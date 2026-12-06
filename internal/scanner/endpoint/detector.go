@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid/v5"
-	"github.com/mirastacklabs-ai/mirasec/internal/cache/valkeycache"
+	"github.com/mirastacklabs-ai/mirasec/internal/cache"
 	"github.com/mirastacklabs-ai/mirasec/internal/logging"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
@@ -46,7 +46,7 @@ var (
 
 type EndpointDetector struct {
 	store          store.Store
-	cache          valkeycache.CacheClient
+	cache          cache.CacheClient
 	connPool       *TLSConnPool
 	timeout        time.Duration
 	maxRetries     int
@@ -60,7 +60,7 @@ func (d *EndpointDetector) SetConnPool(p *TLSConnPool) {
 	SetDefaultConnPool(p)
 }
 
-func (d *EndpointDetector) SetCache(c valkeycache.CacheClient) { d.cache = c }
+func (d *EndpointDetector) SetCache(c cache.CacheClient) { d.cache = c }
 
 func NewEndpointDetector(store store.Store) *EndpointDetector {
 	return &EndpointDetector{
@@ -554,7 +554,7 @@ func (d *EndpointDetector) runSingleTargetScan(ctx context.Context, scanID uuid.
 
 	// Populate cache entry for this target when cache client available
 	if d.cache != nil {
-		payload := valkeycache.EndpointScan{Endpoint: target, GeneratedAt: time.Now().UTC()}
+		payload := cache.EndpointScan{Endpoint: target, GeneratedAt: time.Now().UTC()}
 		for _, p := range protocols {
 			if p.Supported {
 				payload.Protocols = append(payload.Protocols, p.Name)

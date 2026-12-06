@@ -39,7 +39,7 @@ func (p PollConfig) Validate() error {
 
 // ScanJobQueue is the subset of store.ScanJobQueue used by tools.
 type ScanJobQueue interface {
-	ClaimPendingScanJob(ctx context.Context, startedAt time.Time, excludeScanType string, limit int) (*models.ScanJob, bool, error)
+	ClaimPendingScanJob(ctx context.Context, startedAt time.Time, limit int) (*models.ScanJob, bool, error)
 	RequeueStaleRunningScanJobs(ctx context.Context, cutoff time.Time) (int64, error)
 }
 
