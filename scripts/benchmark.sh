@@ -12,6 +12,16 @@ export GOFLAGS=-buildvcs=false
 
 fail() { echo "ERROR: $*"; echo "BENCHMARK FAIL"; exit 1; }
 
+if [ -n "$REPO" ]; then
+  case "$REPO" in
+    [a-z0-9]*) ;;
+    *) fail "REPO must match ^[a-z0-9][a-z0-9._-]*\$" ;;
+  esac
+  case "$REPO" in
+    *[!a-z0-9._-]*) fail "REPO must match ^[a-z0-9][a-z0-9._-]*\$" ;;
+  esac
+fi
+
 mkdir -p "$OUT" /work || fail "cannot create $OUT or /work"
 rm -f "$OUT"/report.md "$OUT"/report.json
 
@@ -48,6 +58,10 @@ for name in $names; do
   else
     echo "reusing $d at $commit"
   fi
+  # the scored tree must be exactly the pinned commit: drop edits and untracked files, then verify
+  # shellcheck disable=SC2015
+  git -C "$d" reset -q --hard && git -C "$d" clean -ffdxq || fail "$name: cannot clean the clone"
+  [ -z "$(git -C "$d" status --porcelain)" ] || fail "$name: clone is dirty"
   echo "scanning $name"
   start=$(date +%s)
   rm -rf "/work/$name.data" "$OUT/$name.cbom.json"
@@ -57,6 +71,7 @@ for name in $names; do
   echo $(($(date +%s) - start)) >"$OUT/$name.secs"
   echo "  $name: exit $code in $(cat "$OUT/$name.secs")s"
   rm -rf "/work/$name.data"
+  case $code in 0|1|3) ;; *) fail "$name: scan exited $code (crash or timeout); see $name.scan.log" ;; esac
   [ -s "$OUT/$name.cbom.json" ] || fail "$name: no CBOM written (exit $code); see $name.scan.log"
 done
 

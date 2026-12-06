@@ -30,10 +30,14 @@ func tlsGroupTokens(expr string) []string {
 	// "::" is a path separator (Rust), not a list separator
 	expr = strings.ReplaceAll(expr, "::", ".")
 	for _, raw := range tlsGroupSplit.Split(expr, -1) {
-		t := strings.TrimLeft(raw, "?*+!")
+		// an excluded group (OpenSSL "-X25519MLKEM768", "!X", GnuTLS "-GROUP-X")
+		// is not configured: skip it
+		if strings.HasPrefix(raw, "-") || strings.HasPrefix(raw, "!") {
+			continue
+		}
+		t := strings.TrimLeft(raw, "?*+")
 		up := strings.ToUpper(t)
-		// OpenSSL-style prefixes: GROUP-X25519, CURVE-SECP256R1 (after the sign)
-		up = strings.TrimLeft(up, "-")
+		// GnuTLS-style prefixes: +GROUP-X25519, CURVE-SECP256R1 (after the sign)
 		up = strings.TrimPrefix(strings.TrimPrefix(up, "GROUP-"), "CURVE-")
 		if i := strings.LastIndex(up, "."); i >= 0 {
 			up = up[i+1:]
