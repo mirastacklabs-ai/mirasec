@@ -38,7 +38,7 @@ patterns:
 
   - signatureId: cryptopp-classes
     type: regex
-    value: '\bCryptoPP::(?:AES|RSA|AutoSeededRandomPool|GCM)\b'
+    value: '\bCryptoPP::(AES|AutoSeededRandomPool|GCM)\b'
     scope: file
     evidence:
       snippetLines: 2
