@@ -45,3 +45,20 @@ plugin-validate:
 
 skills-check:
 	./scripts/check-skills-mirror.sh
+
+.PHONY: snapshot npm-test docker-build version-test
+
+GORELEASER_IMAGE ?= goreleaser/goreleaser:latest
+NODE_IMAGE       ?= node:22
+
+snapshot: ## GoReleaser snapshot build into dist/
+	docker run --rm -v "$(CURDIR)":/src $(CACHES) -w /src --entrypoint goreleaser $(GORELEASER_IMAGE) release --snapshot --clean
+
+npm-test: ## npm packaging tests (build script and launcher shim)
+	docker run --rm -v "$(CURDIR)":/src -w /src $(NODE_IMAGE) node --test "npm/test/*.test.mjs"
+
+docker-build: ## build the runtime image as mirasec:dev
+	docker build -t mirasec:dev .
+
+version-test: ## bump/verify scripts agree
+	docker run --rm -v "$(CURDIR)":/src -w /src $(NODE_IMAGE) ./scripts/test-versioning.sh

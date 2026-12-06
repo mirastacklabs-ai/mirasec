@@ -1,0 +1,20 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.mirastacklabs-ai/mirasec",
+  "title": "mirasec",
+  "description": "Quantum-readiness scanner: CycloneDX 1.6 CBOMs and post-quantum findings for source code and TLS endpoints.",
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "mirasec",
+      "version": "0.1.0",
+      "transport": { "type": "stdio" }
+    },
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/mirastacklabs-ai/mirasec:0.1.0",
+      "transport": { "type": "stdio" }
+    }
+  ]
+}
