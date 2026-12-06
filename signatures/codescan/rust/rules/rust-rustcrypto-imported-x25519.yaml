@@ -1,0 +1,16 @@
+signatureId: rust-rustcrypto-imported-x25519
+version: "0.1.2"
+language: rust
+description: "x25519-dalek secrets used through an import; only in files that name the crate."
+tags: [crypto,rust,public-key]
+prefilter: ["x25519_dalek"]
+patterns:
+  - signatureId: rust-rustcrypto-imported-x25519-0
+    type: regex
+    value: '(?m)(?:^|[^:\w\n])(?:EphemeralSecret|StaticSecret|PublicKey)::(?:random\w*|from\b|new)\w*\s*[(:]'
+    name: X25519
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8

@@ -1,0 +1,77 @@
+signatureId: python-tls
+version: "0.1.2"
+language: python
+description: Python TLS contexts (stdlib ssl, pyOpenSSL), curve configuration and certificate/key use
+tags: [public-key, tls, python]
+prefilter: [ssl., SSL., set_ecdh_curve, set_tmp_ecdh, load_cert_chain, use_certificate, use_privatekey]
+patterns:
+  - signatureId: py-tls-pyopenssl-context
+    type: regex
+    value: '\bSSL\.Context\s*\('
+    role: tls-context
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-tls-stdlib-context
+    type: regex
+    value: '\bssl\.(?:create_default_context|SSLContext|_create_unverified_context)\s*\('
+    role: tls-context
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-tls-ecdh-curve
+    type: regex
+    value: '\.set_ecdh_curve\s*\(\s*(["\x27][^"\x27]+["\x27]|[\w.]+)'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-tls-tmp-ecdh
+    type: regex
+    value: '\.set_tmp_ecdh\s*\('
+    name: ECDH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-tls-load-cert-chain
+    type: regex
+    value: '\.load_cert_chain\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-tls-use-certificate
+    type: regex
+    value: '\.use_certificate(?:_file|_chain_file)?\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: py-tls-use-privatekey
+    type: regex
+    value: '\.use_privatekey(?:_file)?\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+

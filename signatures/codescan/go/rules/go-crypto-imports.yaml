@@ -38,15 +38,6 @@ patterns:
       snippetLines: 3
     confidence: 0.95
 
-  - signatureId: rsa-encrypt-oaep
-    type: regex
-    value: 'rsa\.EncryptOAEP\s*\('
-    name: RSA-OAEP
-    scope: file
-    evidence:
-      snippetLines: 3
-    confidence: 0.9
-
   - signatureId: crypto-rand-reader
     type: regex
     value: 'crypto/rand|rand\.Reader|io\.ReadFull\(rand\.Reader'

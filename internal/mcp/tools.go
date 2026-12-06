@@ -17,6 +17,7 @@ import (
 	uuid "github.com/gofrs/uuid/v5"
 	"github.com/mirastacklabs-ai/mirasec/internal/app"
 	"github.com/mirastacklabs-ai/mirasec/internal/profile"
+	"github.com/mirastacklabs-ai/mirasec/internal/scanner"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 )
@@ -77,7 +78,7 @@ type toolDef struct {
 
 func toolDefs() []toolDef {
 	return []toolDef{
-		{"scan_source", "Scan a local folder or git repository for quantum-vulnerable cryptography. Use it to inventory crypto in source code; it returns a summary with the scanId, the vulnerable-finding count, and the top findings (a scan still running stops if the client disconnects). " +
+		{"scan_source", "Scan a local folder or git repository for quantum-vulnerable cryptography. Use it to inventory crypto in source code; it returns the scanId, the result (vulnerable, incomplete or no-vulnerable-findings), the top findings, and per-language coverage. " +
 			"Relative paths resolve against the server's working directory, ~ is expanded, and the default is the current project.",
 			schema(nil, map[string]prop{
 				"path":         str("Absolute or relative folder to scan. Defaults to the server's working directory (the current project). Do not combine with gitUrl."),
@@ -92,7 +93,7 @@ func toolDefs() []toolDef {
 				"sni":          str("Server name to send in the TLS handshake when it differs from the host. Optional."),
 				"wait_seconds": waitProp,
 			})},
-		{"get_scan_status", "Get the status and summary of a scan by scanId. Use it to poll a scan that scan_source or scan_endpoint reported as running. It returns the status, counts, and top findings.",
+		{"get_scan_status", "Get the status and summary of a scan by scanId. Use it to poll a scan that scan_source or scan_endpoint reported as running. It returns the status, result, coverage, counts, and top findings.",
 			schema([]string{"scanId"}, map[string]prop{"scanId": str("Scan ID (UUID) returned by a scan tool.")})},
 		{"get_cbom", "Get the cryptographic bill of materials (CycloneDX JSON) of a finished scan. Without outputPath it returns a text summary plus the document as an embedded resource (over 1 MiB, use outputPath); with outputPath it writes the file and returns its path and size. " +
 			"An existing file is replaced only with overwrite true, and only if it is already a CycloneDX BOM.",
@@ -102,7 +103,7 @@ func toolDefs() []toolDef {
 				"outputPath": str("File path to write the full CBOM JSON to (absolute, or relative to the server's working directory). The parent folder must exist and the path must not be a directory."),
 				"overwrite":  flag("Replace outputPath if it already exists. Default false."),
 			})},
-		{"get_quantum_readiness", "Get the quantum-readiness findings of a scan: which cryptographic assets are quantum-vulnerable, with priority, reason, and the recommended post-quantum target. Findings are sorted most urgent first. Pass profile to add each finding's migration deadline under a jurisdiction.",
+		{"get_quantum_readiness", "Get the quantum-readiness findings of a scan, most urgent first: each quantum-vulnerable asset with location, scope, priority, reason, and post-quantum target, plus the result and coverage. An incomplete result means some languages have no public-key rules, so it is not a clean bill of health. Pass profile to add each finding's migration deadline.",
 			schema([]string{"scanId"}, map[string]prop{
 				"scanId":  str("Scan ID (UUID) returned by a scan tool."),
 				"profile": prop{"type": "string", "description": "Jurisdiction deadline profile; adds the migration deadline each finding has under that instrument. Default: none (no deadlines).", "enum": profile.IDs()},
@@ -499,18 +500,23 @@ type findingView struct {
 	Priority          string `json:"priority,omitempty"`
 	Reason            string `json:"reason,omitempty"`
 	RecommendedTarget string `json:"recommendedTarget,omitempty"`
+	Scope             string `json:"scope,omitempty"`
+	Heuristic         bool   `json:"heuristic,omitempty"`
 }
 
 type summaryView struct {
-	ScanID     string         `json:"scanId"`
-	CBOMID     string         `json:"cbomId,omitempty"`
-	ScanType   string         `json:"scanType,omitempty"`
-	Status     string         `json:"status"`
-	Vulnerable int            `json:"vulnerable"`
-	ByPriority map[string]int `json:"byPriority,omitempty"`
-	Top        []findingView  `json:"top,omitempty"`
-	Error      string         `json:"error,omitempty"`
-	Next       string         `json:"next,omitempty"`
+	ScanID     string            `json:"scanId"`
+	CBOMID     string            `json:"cbomId,omitempty"`
+	ScanType   string            `json:"scanType,omitempty"`
+	Status     string            `json:"status"`
+	Vulnerable int               `json:"vulnerable"`
+	Result     string            `json:"result,omitempty"`
+	ByPriority map[string]int    `json:"byPriority,omitempty"`
+	ByScope    map[string]int    `json:"byScope,omitempty"`
+	Coverage   *scanner.Coverage `json:"coverage,omitempty"`
+	Top        []findingView     `json:"top,omitempty"`
+	Error      string            `json:"error,omitempty"`
+	Next       string            `json:"next,omitempty"`
 }
 
 func (s *Server) summaryResult(ctx context.Context, id uuid.UUID) *result {
@@ -519,12 +525,12 @@ func (s *Server) summaryResult(ctx context.Context, id uuid.UUID) *result {
 		return toolError("%v", err)
 	}
 	v := summaryView{ScanID: sum.ScanID.String(), ScanType: sum.ScanType, Status: strings.ToLower(sum.Status),
-		Vulnerable: sum.Vulnerable, ByPriority: sum.ByPriority, Error: sum.Error}
+		Vulnerable: sum.Vulnerable, Result: sum.Result, ByPriority: sum.ByPriority, ByScope: sum.ByScope, Coverage: sum.Coverage, Error: sum.Error}
 	if sum.CBOMID != uuid.Nil {
 		v.CBOMID = sum.CBOMID.String()
 	}
 	for _, f := range sum.Top {
-		v.Top = append(v.Top, findingView{f.Asset, f.Usage, f.Location, f.Priority, f.Reason, f.RecommendedTarget})
+		v.Top = append(v.Top, findingView{f.Asset, f.Usage, f.Location, f.Priority, f.Reason, f.RecommendedTarget, f.Scope, f.Heuristic})
 	}
 	failed := sum.Status == models.ScanStatusFailed
 	switch {
@@ -679,6 +685,10 @@ func (s *Server) getQuantum(ctx context.Context, a args) *result {
 	if err != nil {
 		return toolError("%v", err)
 	}
+	if sum.Status != models.ScanStatusCompleted {
+		return jsonResult(map[string]any{"scanId": id.String(), "status": strings.ToLower(sum.Status),
+			"next": "The scan is not finished, so there is no result yet: call get_scan_status until it is completed, then call this again."})
+	}
 	fs, err := s.b.QuantumFindings(ctx, id)
 	if err != nil {
 		return toolError("%v", err)
@@ -690,6 +700,11 @@ func (s *Server) getQuantum(ctx context.Context, a args) *result {
 		return strings.ToLower(fs[i].Priority) < strings.ToLower(fs[j].Priority)
 	})
 	type fv struct {
+		Asset              string   `json:"asset,omitempty"`
+		Location           string   `json:"location,omitempty"`
+		Scope              string   `json:"scope,omitempty"`
+		Heuristic          bool     `json:"heuristic,omitempty"`
+		Confidence         float64  `json:"confidence,omitempty"`
 		Vulnerable         bool     `json:"vulnerable"`
 		Priority           string   `json:"priority,omitempty"`
 		Reason             string   `json:"reason,omitempty"`
@@ -701,11 +716,9 @@ func (s *Server) getQuantum(ctx context.Context, a args) *result {
 		DeadlineInstrument string   `json:"deadlineInstrument,omitempty"`
 		DeadlineNote       string   `json:"deadlineNote,omitempty"`
 	}
-	var assets map[uuid.UUID]models.CryptoAsset
-	if prof != nil {
-		if assets, err = s.b.Assets(ctx, id); err != nil {
-			return toolError("%v", err)
-		}
+	assets, err := s.b.Assets(ctx, id)
+	if err != nil {
+		return toolError("%v", err)
 	}
 	out := []fv{}
 	for _, f := range fs {
@@ -714,8 +727,11 @@ func (s *Server) getQuantum(ctx context.Context, a args) *result {
 		}
 		row := fv{Vulnerable: f.Vulnerable, Priority: f.Priority, Reason: f.Reason, RecommendedTarget: f.RecommendedTarget,
 			TransitionMode: f.TransitionMode, Notes: f.Notes, PolicyRefs: f.PolicyRefs}
+		as := assets[f.AssetID]
+		row.Asset, row.Location, row.Confidence = as.Name, assetLocation(as), as.Confidence
+		row.Scope, _ = as.Metadata["scope"].(string)
+		row.Heuristic, _ = as.Metadata["heuristic"].(bool)
 		if prof != nil {
-			as := assets[f.AssetID]
 			if d, inst, ok := prof.DeadlineFor(profile.Subject{Asset: as.Name, Usage: as.Usage, Reason: f.Reason}); ok {
 				row.Deadline, row.DeadlineInstrument = d, inst
 			} else {
@@ -726,7 +742,15 @@ func (s *Server) getQuantum(ctx context.Context, a args) *result {
 	}
 	res := map[string]any{
 		"scanId": id.String(), "status": strings.ToLower(sum.Status), "vulnerable": sum.Vulnerable,
+
 		"byPriority": sum.ByPriority, "totalFindings": len(fs), "truncated": len(fs) > len(out), "findings": out,
+	}
+	res["result"] = sum.Result
+	if len(sum.ByScope) > 0 {
+		res["byScope"] = sum.ByScope
+	}
+	if sum.Coverage != nil {
+		res["coverage"] = sum.Coverage
 	}
 	if prof != nil {
 		res["profile"], res["profileInstrument"], res["profileScope"] = prof.ID, prof.Instrument, prof.Scope
@@ -793,4 +817,15 @@ func (s *Server) listSignatures(ctx context.Context, a args) *result {
 		rows = append(rows, row{g.ID, g.Language, g.Description, g.Tags})
 	}
 	return jsonResult(map[string]any{"total": len(sigs), "truncated": len(sigs) > len(rows), "signatures": rows})
+}
+
+// assetLocation renders "file:line" from the asset's first evidence.
+func assetLocation(as models.CryptoAsset) string {
+	if len(as.Evidence) == 0 || as.Evidence[0].File == "" {
+		return ""
+	}
+	if ev := as.Evidence[0]; ev.LineStart > 0 {
+		return fmt.Sprintf("%s:%d", ev.File, ev.LineStart)
+	}
+	return as.Evidence[0].File
 }

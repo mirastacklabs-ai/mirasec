@@ -1,0 +1,139 @@
+name: certbot
+repo: certbot/certbot
+commit: 20544631bbcb6c1b76fc2673877a5bc3efa11809
+license: Apache-2.0
+extensions: [.py]
+expect:
+  exitCode: 1
+dirs:
+  main: [acme/src/acme, certbot/src/certbot, certbot-apache, certbot-nginx, certbot-dns-cloudflare]
+  test: ["**/_internal/tests", certbot-ci, certbot-compatibility-test, tests, acme/examples]
+  vendored: []
+  generated: []
+method:
+  apiList: "plan section E Python list, plus: bare imported names (generate_private_key, PKCS1v15, ECDSA, josepy RS256/ES256..), x509 CSR loaders, jose.JWK.load/json_loads, curve-name string literals (rule B.3(b))"
+  greps:
+    - '\b(rsa|ec|dsa|dh|ed25519|ed448|x25519|x448)\.generate_private_key\s*\(|\b(Ed25519|Ed448|X25519|X448)(Private|Public)Key\b|\bec\.(SECP[0-9]+[RK]1|BrainpoolP[0-9]+R1)\b|\bec\.(ECDSA|ECDH)\b|\bpadding\.(PSS|OAEP|PKCS1v15)\b'
+    - 'load_(pem|der|ssh)_(private|public)_key|x509\.(CertificateBuilder|CertificateSigningRequestBuilder)|x509\.load_(pem|der)_x509_(certificate|csr)|rsa\.RSA(Public|Private)Numbers|dh\.DHParameterNumbers'
+    - '\b(RSA|ECC|DSA|ElGamal)\.(generate|construct|import_key|importKey)|\b(pkcs1_15|pss|DSS|PKCS1_OAEP|PKCS1_v1_5)\.new|crypto\.(TYPE_RSA|TYPE_DSA|TYPE_EC)\b|crypto\.load_(privatekey|certificate)|SSL\.Context|set_tmp_ecdh|use_privatekey|use_certificate'
+    - 'ssl\.(create_default_context|SSLContext|_create_unverified_context|PROTOCOL_|wrap_socket)|set_ecdh_curve|load_cert_chain|load_verify'
+    - 'jose\.(RS|PS|ES)(256|384|512)\b|jose\.JWK(RSA|EC)|["''](RS|PS|ES)(256|384|512|256K)["'']|paramiko\.(RSAKey|ECDSAKey|Ed25519Key|DSSKey)'
+    - 'generate_private_key|generate_key|\bec\.[A-Z]|rsa\.|crypto\.(sign|verify|dump_|PKey|X509|generate_key)|OpenSSL|josepy|jwk\.|\.jws|EllipticCurve|RSAPrivateKey|RSAPublicKey|ECDSA|ssl_context|SSLContext|CERT_|key_type|elliptic|ecdsa|secp|P-256'
+    - '\b(SSL|ssl)\.[A-Za-z_]+|\bx509\.[A-Za-z_]+|public_key\(\)|\.sign\(|\.verify\(|\bec\.[A-Za-z_]+|\bpadding\.|\bhashes\.[A-Z]|load_pem_x509_csr|crypto\.[A-Za-z_]+\('
+    - 'make_key\(|generate_key\(|JWK[A-Za-z]*|ComparableRSAKey|ComparableECKey|RS256|ES256|PS256|\bES(384|512)|\bRS(384|512)|jws\.|alg='
+    - 'secp(256|384|521)|prime256|brainpool|["''](rsa|ecdsa|ed25519|RSA|ECDSA|EC)["'']|["'']X25519|MLKEM|ML-KEM'
+  candidates: 600
+decisions:
+  - id: d-import
+    match: 'lines starting with import or from ... import'
+    verdict: not-a-site
+    why: import lines are never sites (R15)
+  - id: d-type
+    match: 'isinstance(...), annotations, Union[...] aliases, cast(), docstring :param types, CertificateIssuerPrivateKeyTypesTpl tuple'
+    verdict: not-a-site
+    why: type-only references (B.3)
+  - id: d-comment
+    match: 'comments and docstrings mentioning RSA, ECDSA, OpenSSL, josepy'
+    verdict: not-a-site
+    why: comments are not sites
+  - id: d-keytype-flag
+    match: 'lowercase certbot key_type flag values and comparisons ("rsa", "ecdsa", key_type identifiers, elliptic_curve identifiers)'
+    verdict: not-a-site
+    why: R23, configuration flag vocabulary and identifier names, not an API call or an algorithm constant (ruling in the report); curve-name literals (secp256r1) are sites
+  - id: d-openssl-version
+    match: 'OpenSSL version probing in apache/nginx plugins and docs'
+    verdict: not-a-site
+    why: strings about the server binary, not crypto API usage
+  - id: d-jose-annotation
+    match: 'jose.JWK and josepy.JWK used as parameter or field annotations'
+    verdict: not-a-site
+    why: type-only references
+  - id: d-compat-shim
+    match: 'acme/__init__.py josepy re-export shim'
+    verdict: not-a-site
+    why: module aliasing, no algorithm
+sites:
+  - {path: acme/src/acme/challenges.py, line: 406, asset: "RS256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "jose.RS256 default for the DNS/TLS-ALPN validation JWS algorithm"}
+  - {path: acme/src/acme/client.py, line: 123, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_csr parses a CSR"}
+  - {path: acme/src/acme/client.py, line: 225, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_csr parses a CSR"}
+  - {path: acme/src/acme/client.py, line: 341, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
+  - {path: acme/src/acme/client.py, line: 614, asset: "RS256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "jose.RS256 default JWS algorithm of ClientNetwork"}
+  - {path: acme/src/acme/crypto_util.py, line: 109, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_private_key (operator-chosen key algorithm)"}
+  - {path: acme/src/acme/crypto_util.py, line: 122, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "CertificateSigningRequestBuilder"}
+  - {path: acme/src/acme/crypto_util.py, line: 262, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "CertificateBuilder (deprecated self-signed cert)"}
+  - {path: certbot/src/certbot/_internal/account.py, line: 220, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "jose.JWK.json_loads loads the account key"}
+  - {path: certbot/src/certbot/_internal/cli/__init__.py, line: 324, asset: "secp256r1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "curve-name choices list (anchored at first literal)"}
+  - {path: certbot/src/certbot/_internal/cli/helpful.py, line: 334, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_csr"}
+  - {path: certbot/src/certbot/_internal/client.py, line: 55, asset: "RS256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "bare josepy RS256 constant (from josepy import RS256)"}
+  - {path: certbot/src/certbot/_internal/client.py, line: 59, asset: "ES256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "bare josepy ES256 constant"}
+  - {path: certbot/src/certbot/_internal/client.py, line: 61, asset: "ES384", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "bare josepy ES384 constant"}
+  - {path: certbot/src/certbot/_internal/client.py, line: 63, asset: "ES512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "bare josepy ES512 constant"}
+  - {path: certbot/src/certbot/_internal/client.py, line: 199, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "bare generate_private_key imported from cryptography rsa"}
+  - {path: certbot/src/certbot/_internal/client.py, line: 203, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "jose.JWKRSA wraps the RSA account key"}
+  - {path: certbot/src/certbot/_internal/client.py, line: 391, asset: "secp256r1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "curve-name literal default"}
+  - {path: certbot/src/certbot/_internal/client.py, line: 837, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_der_x509_csr"}
+  - {path: certbot/src/certbot/_internal/constants.py, line: 64, asset: "secp256r1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "default elliptic_curve option literal"}
+  - {path: certbot/src/certbot/_internal/main.py, line: 1378, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "jose.JWK.load of the account key"}
+  - {path: certbot/src/certbot/_internal/main.py, line: 1386, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
+  - {path: certbot/src/certbot/_internal/main.py, line: 1510, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_csr"}
+  - {path: certbot/src/certbot/_internal/ocsp.py, line: 72, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
+  - {path: certbot/src/certbot/_internal/ocsp.py, line: 96, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
+  - {path: certbot/src/certbot/_internal/ocsp.py, line: 98, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
+  - {path: certbot/src/certbot/_internal/renewal.py, line: 422, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
+  - {path: certbot/src/certbot/_internal/renewal.py, line: 753, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_private_key"}
+  - {path: certbot/src/certbot/_internal/storage.py, line: 960, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
+  - {path: certbot/src/certbot/_internal/storage.py, line: 1097, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_private_key"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 60, asset: "secp256r1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "default-parameter curve literal of generate_key"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 85, asset: "secp256r1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "fallback curve literal"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 159, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_csr"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 176, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_csr"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 177, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_private_key"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 196, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_der_x509_csr"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 199, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_csr"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 227, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_der_x509_csr"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 230, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_csr"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 264, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "rsa.generate_private_key"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 274, asset: "EC", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "ec.generate_private_key (curve chosen by name at runtime)"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 305, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_private_key"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 340, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 342, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 373, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "bare PKCS1v15() padding in RSA verify (anchored at the PKCS1v15 line)"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 377, asset: "ECDSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "bare ECDSA() in EC verify"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 392, asset: "TLS-KEX-LIBRARY-DEFAULT", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL.Context(SSL.TLS_METHOD) with no group configuration in this file"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 393, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "use_certificate_file"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 394, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "use_privatekey_file"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 452, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 455, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_der_x509_certificate"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 487, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 490, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_der_x509_certificate"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 515, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_csr"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 518, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_der_x509_csr"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 534, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 548, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 602, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 619, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 639, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
+  - {path: certbot/src/certbot/plugins/dns_test_common.py, line: 18, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "jose.JWKRSA.load of a test key (shipped helper, main scope)"}
+  - {path: certbot/src/certbot/plugins/dns_test_common_lexicon.py, line: 30, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "jose.JWKRSA.load of a test key (shipped helper, main scope)"}
+rejected:
+  - {path: certbot/src/certbot/crypto_util.py, line: 271, why: "getattr(ec, name) curve lookup by variable, no literal or listed API"}
+  - {path: acme/src/acme/crypto_util.py, line: 140, why: "CSR builder .sign(), same statement chain as the builder site at 122"}
+  - {path: acme/src/acme/crypto_util.py, line: 304, why: "builder.sign generic method, same statement chain as the builder at 262"}
+  - {path: acme/src/acme/challenges.py, line: 417, why: "jose.JWS.sign generic JWS signing, algorithm is the RS256 default at 406"}
+  - {path: certbot/src/certbot/_internal/ocsp.py, line: 223, why: "call to certbot's own verify_signed_payload wrapper (2 uses, below the 3-site wrapper threshold)"}
+  - {path: certbot/src/certbot/_internal/ocsp.py, line: 232, why: "call to certbot's own verify_signed_payload wrapper"}
+  - {path: certbot/src/certbot/_internal/cli/__init__.py, line: 320, why: "choices=['rsa','ecdsa'] CLI flag vocabulary (d-keytype-flag)"}
+  - {path: certbot/src/certbot/_internal/constants.py, line: 65, why: "key_type=\"ecdsa\" CLI flag default (d-keytype-flag)"}
+  - {path: certbot/src/certbot/_internal/renewal.py, line: 754, why: "isinstance type check"}
+  - {path: certbot/src/certbot/_internal/renewal.py, line: 757, why: "isinstance type check"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 371, why: "isinstance type check"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 375, why: "isinstance type check"}
+  - {path: certbot/src/certbot/_internal/client.py, line: 396, why: "string comparison of the key_type flag"}
+  - {path: certbot/src/certbot/_internal/client.py, line: 56, why: "key.typ == 'EC' JWK type tag comparison, not a listed API"}
+  - {path: acme/src/acme/crypto_util.py, line: 81, why: "CertificateIssuerPrivateKeyTypesTpl isinstance tuple of key types (d-type)"}
+  - {path: acme/src/acme/crypto_util.py, line: 82, why: "CertificateIssuerPrivateKeyTypesTpl isinstance tuple of key types (d-type)"}
+  - {path: acme/src/acme/crypto_util.py, line: 83, why: "CertificateIssuerPrivateKeyTypesTpl isinstance tuple of key types (d-type)"}
+  - {path: acme/src/acme/crypto_util.py, line: 84, why: "CertificateIssuerPrivateKeyTypesTpl isinstance tuple of key types (d-type)"}
+  - {path: acme/src/acme/crypto_util.py, line: 248, why: "docstring/type text, not a call (d-type)"}
+  - {path: certbot/src/certbot/crypto_util.py, line: 259, why: "variable type annotation Union[rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey] (d-type)"}
+falsePositives: []

@@ -1,0 +1,12 @@
+signatureId: go-pk-nacl
+version: "0.1.2"
+language: go
+description: golang.org/x/crypto/nacl/box (Curve25519), gated on the import so other box packages are not reported
+tags: [public-key, crypto, go]
+prefilter: ["nacl/box"]
+patterns:
+  - {signatureId: go-nacl-box, type: regex, value: '\bbox\.(?:GenerateKey|Seal|SealAnonymous|Open|Precompute)\s*\(', name: X25519, usage: key_exchange, confidence: 0.8, evidence: {snippetLines: 2}}
+componentMapping:
+  type: algorithm
+  nameTemplate: "${detectedSymbol}"
+  versionSource: none

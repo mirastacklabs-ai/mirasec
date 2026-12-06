@@ -1,0 +1,16 @@
+signatureId: rust-rustcrypto-imported-ed25519
+version: "0.1.2"
+language: rust
+description: "ed25519-dalek keys used through an import; only in files that name the crate."
+tags: [crypto,rust,public-key]
+prefilter: ["ed25519_dalek"]
+patterns:
+  - signatureId: rust-rustcrypto-imported-ed25519-0
+    type: regex
+    value: '(?m)(?:^|[^:\w\n])(?:SigningKey|VerifyingKey)::(?:generate|from_\w+|new)\s*\('
+    name: Ed25519
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8

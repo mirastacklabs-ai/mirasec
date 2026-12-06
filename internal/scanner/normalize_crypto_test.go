@@ -146,3 +146,25 @@ func TestNormalizeDetectionsToCrypto_KeepsNameAndDetectedName(t *testing.T) {
 		t.Fatal("patternId must stay in metadata for traceability")
 	}
 }
+
+func TestMergeDuplicateAsset_HeuristicAndUsage(t *testing.T) {
+	mk := func(h bool, conf float64, usage string) models.Detection {
+		m := map[string]any{"signatureId": "s"}
+		if h {
+			m["heuristic"] = true
+		}
+		if usage != "" {
+			m["usage"] = usage
+		}
+		return models.Detection{ID: uuid.Must(uuid.NewV4()), ComponentName: "RSA", Confidence: conf, Metadata: m,
+			Evidence: []models.Evidence{{File: "a.go", LineStart: 3}}}
+	}
+	out := NormalizeDetectionsToCrypto(uuid.Nil, []models.Detection{mk(true, 0.5, ""), mk(true, 0.6, "signature")})
+	if len(out) != 1 || out[0].Metadata["heuristic"] != true || out[0].Confidence != 0.6 || out[0].Usage != "signature" {
+		t.Fatalf("both heuristic: %+v", out)
+	}
+	out = NormalizeDetectionsToCrypto(uuid.Nil, []models.Detection{mk(true, 0.5, ""), mk(false, 0.9, "")})
+	if len(out) != 1 || out[0].Metadata["heuristic"] == true || out[0].Confidence != 0.9 {
+		t.Fatalf("mixed: %+v", out)
+	}
+}

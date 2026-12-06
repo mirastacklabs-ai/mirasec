@@ -41,17 +41,29 @@ func sourceComponents(scanID uuid.UUID, repoURL string, assets []models.CryptoAs
 		assetType string
 		langs     map[string]bool
 		sites     []siteRef
+		scopes    map[string]bool
+		heurAll   bool
+		usages    map[string]bool
 	}
 	groups := map[string]*group{}
 	for _, a := range assets {
 		key := a.AssetType + "\x00" + strings.ToUpper(a.Name)
 		g := groups[key]
 		if g == nil {
-			g = &group{assetType: a.AssetType, langs: map[string]bool{}}
+			g = &group{assetType: a.AssetType, langs: map[string]bool{}, scopes: map[string]bool{}, usages: map[string]bool{}, heurAll: true}
 			groups[key] = g
 		}
 		if a.Language != "" {
 			g.langs[a.Language] = true
+		}
+		if sc, _ := a.Metadata["scope"].(string); sc != "" {
+			g.scopes[sc] = true
+		}
+		if h, _ := a.Metadata["heuristic"].(bool); !h {
+			g.heurAll = false
+		}
+		if a.Usage != "" {
+			g.usages[a.Usage] = true
 		}
 		name, _ := a.Metadata["detectedName"].(string)
 		if name == "" {
@@ -80,14 +92,27 @@ func sourceComponents(scanID uuid.UUID, repoURL string, assets []models.CryptoAs
 			if cp := canonicalizeAlgorithm(name, nil); len(cp) > 0 {
 				comp["cryptoProperties"] = cp
 			}
+		} else if cp, ok := otherCryptoProperties(g.assetType, name); ok {
+			comp["cryptoProperties"] = cp
 		}
+		var props []map[string]any
 		if len(g.langs) > 0 {
-			langs := make([]string, 0, len(g.langs))
-			for l := range g.langs {
-				langs = append(langs, l)
-			}
-			sort.Strings(langs)
-			comp["properties"] = []map[string]any{{"name": "mirasec:language", "value": strings.Join(langs, ",")}}
+			props = append(props, map[string]any{"name": "mirasec:language", "value": sortedKeys(g.langs)})
+		}
+		// scope, usage and the heuristic tag per component; every site's own scope
+		// is on its asset entry (mirasec:cryptographic-assets), since CycloneDX
+		// occurrences carry no custom properties
+		if len(g.scopes) > 0 {
+			props = append(props, map[string]any{"name": "mirasec:scope", "value": sortedKeys(g.scopes)})
+		}
+		if len(g.usages) > 0 {
+			props = append(props, map[string]any{"name": "mirasec:usage", "value": sortedKeys(g.usages)})
+		}
+		if g.heurAll {
+			props = append(props, map[string]any{"name": "mirasec:heuristic", "value": "true"})
+		}
+		if len(props) > 0 {
+			comp["properties"] = props
 		}
 		var occs []map[string]any
 		for _, s := range g.sites {
@@ -116,4 +141,14 @@ func sourceComponents(scanID uuid.UUID, repoURL string, assets []models.CryptoAs
 		return out[i]["bom-ref"].(string) < out[j]["bom-ref"].(string)
 	})
 	return out
+}
+
+// sortedKeys joins the keys of a set, sorted, with commas.
+func sortedKeys(m map[string]bool) string {
+	ks := make([]string, 0, len(m))
+	for k := range m {
+		ks = append(ks, k)
+	}
+	sort.Strings(ks)
+	return strings.Join(ks, ",")
 }

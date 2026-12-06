@@ -1,0 +1,107 @@
+signatureId: rust-rustls
+version: "0.1.2"
+language: rust
+description: "rustls provider and configuration APIs: signature scheme references, key-exchange group definitions and lists (hybrid ML-KEM groups are PQC-ready), private-key loads and TLS contexts."
+tags: [crypto,rust,public-key]
+prefilter: ["SignatureScheme", "KX_GROUPS", "kx_groups", "pub static", "pub const FFDHE", "SigningKey", "Signer::try_from", "ClientConfig", "ServerConfig", "any_"]
+patterns:
+  - signatureId: rustls-signature-scheme
+    type: regex
+    value: '\bSignatureScheme::((?:RSA_|ECDSA_)\w+|ED25519|ED448)\b'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rustls-signature-scheme-mldsa
+    type: regex
+    value: '\bSignatureScheme::(ML_DSA_\d+)\b'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rustls-verify-alg-def
+    type: regex
+    value: '\bpub\s+static\s+((?:RSA_|ECDSA_)\w+|ED25519|ML_DSA_\d+)\s*:'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rustls-kx-group-def
+    type: regex
+    value: '\bpub\s+static\s+(X25519|X448|SECP256R1|SECP384R1|SECP521R1)\s*:'
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rustls-kx-group-def-pq
+    type: regex
+    value: '\bpub\s+static\s+(X25519MLKEM768|SECP256R1MLKEM768|SECP384R1MLKEM1024|MLKEM768|MLKEM1024)\s*:'
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rustls-ffdhe-def
+    type: regex
+    value: '\bpub\s+(?:static|const)\s+(FFDHE\d+)\s*:'
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rustls-kx-groups-static
+    type: regex
+    value: '\b(?:DEFAULT|ALL)_KX_GROUPS\s*:[^=;]*=\s*(&\[[^\]]*\]|\w+)'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rustls-kx-groups-field
+    type: regex
+    value: '\bkx_groups\s*:\s*(?:Cow::\w+\(\s*)?(vec!\[[^\]]*\]|&?\[[^\]]*\])'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rustls-signing-key-load
+    type: regex
+    value: '\b(RsaSigningKey|EcdsaSigner|Ed25519Signer|EcdsaSigningKey|Ed25519SigningKey)::(?:try_from|new)\s*\('
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rustls-any-signing-key
+    type: regex
+    value: '\bany_(?:supported|ecdsa|eddsa)_type\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: rustls-tls-context
+    type: regex
+    value: '\b(?:ClientConfig|ServerConfig)::builder\w*\s*\('
+    role: tls-context
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9

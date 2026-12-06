@@ -26,6 +26,12 @@ type Finding struct {
 	EndLine           int
 	Snippet           string
 
+	// Scope is main | test | vendored; Heuristic marks custom public-key code
+	// matched by name; Confidence is the detection confidence (0 when unknown).
+	Scope      string
+	Heuristic  bool
+	Confidence float64
+
 	// Set only with a deadline profile (--profile): the profile id, and the
 	// deadline and instrument when the profile sets one for this finding.
 	Profile            string
@@ -39,6 +45,10 @@ type Finding struct {
 type Options struct {
 	Profile      string
 	ProfileScope string
+	// Result (vulnerable | incomplete | no-vulnerable-findings) and Coverage are
+	// run properties; Coverage is any JSON-encodable coverage report.
+	Result   string
+	Coverage any
 }
 
 const (
@@ -157,7 +167,13 @@ func SARIFWithOptions(findings []Finding, toolVersion string, opts Options) ([]b
 			}
 			loc.Region = r
 		}
-		props := map[string]any{"priority": f.Priority}
+		props := map[string]any{"priority": f.Priority, "heuristic": f.Heuristic}
+		if f.Scope != "" {
+			props["scope"] = f.Scope
+		}
+		if f.Confidence > 0 {
+			props["confidence"] = f.Confidence
+		}
 		if f.Profile != "" {
 			props["profile"] = f.Profile
 		}
@@ -179,8 +195,18 @@ func SARIFWithOptions(findings []Finding, toolVersion string, opts Options) ([]b
 		drv.Rules[i].Properties["security-severity"] = fmt.Sprintf("%.1f", ruleSev[i])
 	}
 	run := sarifRun{Tool: sarifTool{Driver: drv}, Results: results}
+	run.Properties = map[string]any{}
 	if opts.Profile != "" {
-		run.Properties = map[string]any{"profile": opts.Profile, "profileScope": opts.ProfileScope}
+		run.Properties["profile"], run.Properties["profileScope"] = opts.Profile, opts.ProfileScope
+	}
+	if opts.Result != "" {
+		run.Properties["result"] = opts.Result
+	}
+	if opts.Coverage != nil {
+		run.Properties["coverage"] = opts.Coverage
+	}
+	if len(run.Properties) == 0 {
+		run.Properties = nil
 	}
 	log := sarifLog{Schema: sarifSchemaURL, Version: "2.1.0", Runs: []sarifRun{run}}
 	out, err := json.MarshalIndent(log, "", "  ")
