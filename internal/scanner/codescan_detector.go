@@ -559,7 +559,9 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						case "tls-groups":
 							compName = ""
 							if len(idxs) >= 4 && idxs[2] >= 0 {
-								compName = strings.Join(strings.Fields(content[idxs[2]:idxs[3]]), " ")
+								// raw: classifyTLSGroups drops comments (a // comment ends at
+								// its newline) and collapses whitespace itself
+								compName = content[idxs[2]:idxs[3]]
 								quoted = isQuotedAt(content, idxs[2], idxs[3])
 							}
 						}
