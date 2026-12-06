@@ -25,6 +25,20 @@ type Finding struct {
 	Line              int
 	EndLine           int
 	Snippet           string
+
+	// Set only with a deadline profile (--profile): the profile id, and the
+	// deadline and instrument when the profile sets one for this finding.
+	Profile            string
+	Deadline           string
+	DeadlineInstrument string
+	DeadlineScope      string // the profile's scope caveat
+	DeadlineSource     string // source URL of the deadline milestone
+}
+
+// Options carries run-level metadata. Profile fields are set with --profile.
+type Options struct {
+	Profile      string
+	ProfileScope string
 }
 
 const (
@@ -44,8 +58,9 @@ type (
 		Runs    []sarifRun `json:"runs"`
 	}
 	sarifRun struct {
-		Tool    sarifTool     `json:"tool"`
-		Results []sarifResult `json:"results"`
+		Tool       sarifTool      `json:"tool"`
+		Results    []sarifResult  `json:"results"`
+		Properties map[string]any `json:"properties,omitempty"`
 	}
 	sarifTool struct {
 		Driver sarifDriver `json:"driver"`
@@ -100,6 +115,11 @@ type (
 // SARIF renders findings as a SARIF 2.1.0 log (one run, one rule per
 // reason+asset pair). Output is deterministic for the same input.
 func SARIF(findings []Finding, toolVersion string) ([]byte, error) {
+	return SARIFWithOptions(findings, toolVersion, Options{})
+}
+
+// SARIFWithOptions is SARIF plus run-level properties (the deadline profile).
+func SARIFWithOptions(findings []Finding, toolVersion string, opts Options) ([]byte, error) {
 	if v := strings.TrimSpace(toolVersion); v == "" || v == "dev" {
 		toolVersion = defaultToolVersion
 	}
@@ -137,21 +157,32 @@ func SARIF(findings []Finding, toolVersion string) ([]byte, error) {
 			}
 			loc.Region = r
 		}
+		props := map[string]any{"priority": f.Priority}
+		if f.Profile != "" {
+			props["profile"] = f.Profile
+		}
+		if f.Deadline != "" {
+			props["deadline"] = f.Deadline
+			props["deadlineInstrument"] = f.DeadlineInstrument
+			props["deadlineScope"] = f.DeadlineScope
+			props["deadlineSource"] = f.DeadlineSource
+		}
 		results = append(results, sarifResult{
 			RuleID: id, RuleIndex: idx, Level: level(f.Priority),
 			Message:             sarifText{Text: message(f)},
 			Locations:           []sarifLocation{{Physical: loc}},
 			PartialFingerprints: map[string]string{fingerprintKey: hex.EncodeToString(sum[:16])},
-			Properties:          map[string]any{"priority": f.Priority},
+			Properties:          props,
 		})
 	}
 	for i := range drv.Rules {
 		drv.Rules[i].Properties["security-severity"] = fmt.Sprintf("%.1f", ruleSev[i])
 	}
-	log := sarifLog{
-		Schema: sarifSchemaURL, Version: "2.1.0",
-		Runs: []sarifRun{{Tool: sarifTool{Driver: drv}, Results: results}},
+	run := sarifRun{Tool: sarifTool{Driver: drv}, Results: results}
+	if opts.Profile != "" {
+		run.Properties = map[string]any{"profile": opts.Profile, "profileScope": opts.ProfileScope}
 	}
+	log := sarifLog{Schema: sarifSchemaURL, Version: "2.1.0", Runs: []sarifRun{run}}
 	out, err := json.MarshalIndent(log, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("encode sarif: %w", err)

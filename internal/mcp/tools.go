@@ -14,6 +14,7 @@ import (
 
 	uuid "github.com/gofrs/uuid/v5"
 	"github.com/mirastacklabs-ai/mirasec/internal/app"
+	"github.com/mirastacklabs-ai/mirasec/internal/profile"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 )
@@ -31,6 +32,7 @@ type Backend interface {
 	QuantumFindings(context.Context, uuid.UUID) ([]models.QuantumFinding, error)
 	ListScans(ctx context.Context, limit int, scanType string) ([]models.ScanJob, error)
 	ListSignatures(ctx context.Context, language string) ([]store.Signature, error)
+	Assets(context.Context, uuid.UUID) (map[uuid.UUID]models.CryptoAsset, error)
 }
 
 const (
@@ -94,8 +96,11 @@ func toolDefs() []toolDef {
 				"outputPath": str("File path to write the full CBOM JSON to (absolute, or relative to the server's working directory). The parent folder must exist and the path must not be a directory."),
 				"overwrite":  flag("Replace outputPath if it already exists. Default false."),
 			})},
-		{"get_quantum_readiness", "Get the quantum-readiness findings of a scan: which cryptographic assets are quantum-vulnerable, with priority, reason, and the recommended post-quantum target. Findings are sorted most urgent first.",
-			schema([]string{"scanId"}, map[string]prop{"scanId": str("Scan ID (UUID) returned by a scan tool.")})},
+		{"get_quantum_readiness", "Get the quantum-readiness findings of a scan: which cryptographic assets are quantum-vulnerable, with priority, reason, and the recommended post-quantum target. Findings are sorted most urgent first. Pass profile to add each finding's migration deadline under a jurisdiction.",
+			schema([]string{"scanId"}, map[string]prop{
+				"scanId":  str("Scan ID (UUID) returned by a scan tool."),
+				"profile": prop{"type": "string", "description": "Jurisdiction deadline profile; adds the migration deadline each finding has under that instrument. Default: none (no deadlines).", "enum": profile.IDs()},
+			})},
 		{"list_scans", "List recent scans, newest first, with their id, type, and status. Use it to find a scanId from an earlier run.",
 			schema(nil, map[string]prop{
 				"limit": integer("Maximum scans to return (default 20, max 100).", 1, 100),
@@ -621,6 +626,18 @@ func (s *Server) getQuantum(ctx context.Context, a args) *result {
 	if err != nil {
 		return toolError("%v", err)
 	}
+	profID, err := a.str("profile")
+	if err != nil {
+		return toolError("%v", err)
+	}
+	var prof *profile.Profile
+	if profID != "" {
+		p, err := profile.Get(profID)
+		if err != nil {
+			return toolError("%v", err)
+		}
+		prof = &p
+	}
 	sum, err := s.b.Summary(ctx, id)
 	if err != nil {
 		return toolError("%v", err)
@@ -636,25 +653,48 @@ func (s *Server) getQuantum(ctx context.Context, a args) *result {
 		return strings.ToLower(fs[i].Priority) < strings.ToLower(fs[j].Priority)
 	})
 	type fv struct {
-		Vulnerable        bool     `json:"vulnerable"`
-		Priority          string   `json:"priority,omitempty"`
-		Reason            string   `json:"reason,omitempty"`
-		RecommendedTarget string   `json:"recommendedTarget,omitempty"`
-		TransitionMode    string   `json:"transitionMode,omitempty"`
-		Notes             string   `json:"notes,omitempty"`
-		PolicyRefs        []string `json:"policyRefs,omitempty"`
+		Vulnerable         bool     `json:"vulnerable"`
+		Priority           string   `json:"priority,omitempty"`
+		Reason             string   `json:"reason,omitempty"`
+		RecommendedTarget  string   `json:"recommendedTarget,omitempty"`
+		TransitionMode     string   `json:"transitionMode,omitempty"`
+		Notes              string   `json:"notes,omitempty"`
+		PolicyRefs         []string `json:"policyRefs,omitempty"`
+		Deadline           string   `json:"deadline,omitempty"`
+		DeadlineInstrument string   `json:"deadlineInstrument,omitempty"`
+		DeadlineNote       string   `json:"deadlineNote,omitempty"`
+	}
+	var assets map[uuid.UUID]models.CryptoAsset
+	if prof != nil {
+		if assets, err = s.b.Assets(ctx, id); err != nil {
+			return toolError("%v", err)
+		}
 	}
 	out := []fv{}
 	for _, f := range fs {
 		if len(out) == maxRows {
 			break
 		}
-		out = append(out, fv{f.Vulnerable, f.Priority, f.Reason, f.RecommendedTarget, f.TransitionMode, f.Notes, f.PolicyRefs})
+		row := fv{Vulnerable: f.Vulnerable, Priority: f.Priority, Reason: f.Reason, RecommendedTarget: f.RecommendedTarget,
+			TransitionMode: f.TransitionMode, Notes: f.Notes, PolicyRefs: f.PolicyRefs}
+		if prof != nil {
+			as := assets[f.AssetID]
+			if d, inst, ok := prof.DeadlineFor(profile.Subject{Asset: as.Name, Usage: as.Usage, Reason: f.Reason}); ok {
+				row.Deadline, row.DeadlineInstrument = d, inst
+			} else {
+				row.DeadlineNote = "no deadline in " + prof.ID
+			}
+		}
+		out = append(out, row)
 	}
-	return jsonResult(map[string]any{
+	res := map[string]any{
 		"scanId": id.String(), "status": strings.ToLower(sum.Status), "vulnerable": sum.Vulnerable,
 		"byPriority": sum.ByPriority, "totalFindings": len(fs), "truncated": len(fs) > len(out), "findings": out,
-	})
+	}
+	if prof != nil {
+		res["profile"], res["profileInstrument"], res["profileScope"] = prof.ID, prof.Instrument, prof.Scope
+	}
+	return jsonResult(res)
 }
 
 func (s *Server) listScans(ctx context.Context, a args) *result {

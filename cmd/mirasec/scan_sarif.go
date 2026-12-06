@@ -12,6 +12,7 @@ import (
 
 	uuid "github.com/gofrs/uuid/v5"
 	"github.com/mirastacklabs-ai/mirasec/internal/app"
+	"github.com/mirastacklabs-ai/mirasec/internal/profile"
 	"github.com/mirastacklabs-ai/mirasec/internal/report"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 )
@@ -97,7 +98,7 @@ func sarifFindings(findings []models.QuantumFinding, assets map[uuid.UUID]models
 // highest priority first (stable within a priority). root is the local scan
 // root ("" when not a local directory); URIs are made relative to the
 // working directory when it contains the root.
-func sarifDocument(ctx context.Context, a *app.App, scanID uuid.UUID, root string, stderr io.Writer) ([]byte, error) {
+func sarifDocument(ctx context.Context, a *app.App, scanID uuid.UUID, root string, stderr io.Writer, prof *profile.Profile) ([]byte, error) {
 	findings, err := a.QuantumFindings(ctx, scanID)
 	if err != nil {
 		return nil, err
@@ -120,6 +121,7 @@ func sarifDocument(ctx context.Context, a *app.App, scanID uuid.UUID, root strin
 		prefix = sarifPrefix(cwd, root)
 	}
 	in := sarifFindings(findings, assets, prefix, stderr)
+	applyProfile(in, prof)
 	sort.SliceStable(in, func(i, j int) bool {
 		if in[i].Priority != in[j].Priority {
 			return in[i].Priority < in[j].Priority // "P0" < "P1" < ...
@@ -129,5 +131,23 @@ func sarifDocument(ctx context.Context, a *app.App, scanID uuid.UUID, root strin
 		}
 		return in[i].Line < in[j].Line
 	})
-	return report.SARIF(in, version)
+	opts := report.Options{}
+	if prof != nil {
+		opts.Profile, opts.ProfileScope = prof.ID, prof.Scope
+	}
+	return report.SARIFWithOptions(in, version, opts)
+}
+
+// applyProfile sets each finding's deadline fields from the profile.
+func applyProfile(in []report.Finding, prof *profile.Profile) {
+	if prof == nil {
+		return
+	}
+	for i := range in {
+		f := &in[i]
+		f.Profile = prof.ID
+		if m, ok := prof.DeadlineMilestone(profile.Subject{Asset: f.Asset, Usage: f.Usage, Reason: f.Reason}); ok {
+			f.Deadline, f.DeadlineInstrument, f.DeadlineScope, f.DeadlineSource = m.Date, prof.Instrument, prof.Scope, m.Source
+		}
+	}
 }

@@ -193,3 +193,11 @@ func (l *lazyBackend) ListSignatures(ctx context.Context, lang string) ([]store.
 	}
 	return a.ListSignatures(ctx, lang)
 }
+
+func (l *lazyBackend) Assets(ctx context.Context, id uuid.UUID) (map[uuid.UUID]models.CryptoAsset, error) {
+	a, err := l.app(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return a.Assets(ctx, id)
+}

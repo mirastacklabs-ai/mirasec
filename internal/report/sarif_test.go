@@ -190,3 +190,57 @@ func TestSARIFStableAndDeduplicated(t *testing.T) {
 		t.Fatal("duplicate fingerprints")
 	}
 }
+
+func TestSARIFProfileProperties(t *testing.T) {
+	in := []Finding{
+		{Asset: "RSA", Reason: "r", Priority: "P0", File: "a.go", Line: 1, Profile: "eu", Deadline: "2030-12-31", DeadlineInstrument: "EU roadmap", DeadlineScope: "scope text", DeadlineSource: "https://example.org/src"},
+		{Asset: "AES", Reason: "s", Priority: "P2", File: "b.go", Line: 1, Profile: "eu"},
+	}
+	doc, err := SARIFWithOptions(in, "t", Options{Profile: "eu", ProfileScope: "scope text"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	validate(t, doc)
+	var log struct {
+		Runs []struct {
+			Properties map[string]any `json:"properties"`
+			Results    []struct {
+				Properties map[string]any `json:"properties"`
+			} `json:"results"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal(doc, &log); err != nil {
+		t.Fatal(err)
+	}
+	rp := log.Runs[0].Properties
+	if rp["profile"] != "eu" || rp["profileScope"] != "scope text" {
+		t.Errorf("run properties = %v", rp)
+	}
+	r := log.Runs[0].Results
+	if r[0].Properties["deadlineScope"] != "scope text" || r[0].Properties["deadlineSource"] != "https://example.org/src" {
+		t.Errorf("scope/source missing: %v", r[0].Properties)
+	}
+	if r[0].Properties["profile"] != "eu" || r[0].Properties["deadline"] != "2030-12-31" || r[0].Properties["deadlineInstrument"] != "EU roadmap" {
+		t.Errorf("props0 = %v", r[0].Properties)
+	}
+	if r[1].Properties["profile"] != "eu" {
+		t.Errorf("props1 = %v", r[1].Properties)
+	}
+	if _, has := r[1].Properties["deadline"]; has {
+		t.Errorf("finding without deadline must omit it: %v", r[1].Properties)
+	}
+}
+
+func TestSARIFNoProfileUnchanged(t *testing.T) {
+	doc, _ := SARIF(sample(), "t")
+	if strings.Contains(string(doc), "deadline") || strings.Contains(string(doc), `"profile"`) {
+		t.Fatal("no profile: output must not mention deadlines")
+	}
+}
+
+func TestSARIFNoOptionsHasNoRunProperties(t *testing.T) {
+	doc, _ := SARIF(sample(), "t")
+	if strings.Contains(string(doc), "profileScope") {
+		t.Fatal("run properties must be absent without a profile")
+	}
+}
