@@ -32,11 +32,11 @@
     },
     {
       "name": "SourceCode Scans",
-      "description": "Source-code scanning subgroup (CBOM) \u2014 use alongside `Scanning` to group source-code scan APIs under the Scanning section."
+      "description": "Source-code scanning subgroup (CBOM) — use alongside `Scanning` to group source-code scan APIs under the Scanning section."
     },
     {
       "name": "Endpoint Scans",
-      "description": "Endpoint (TLS/HTTP) scanning subgroup \u2014 use alongside `Scanning` to group endpoint scan APIs under the Scanning section."
+      "description": "Endpoint (TLS/HTTP) scanning subgroup — use alongside `Scanning` to group endpoint scan APIs under the Scanning section."
     },
     {
       "name": "Scanning",
@@ -490,6 +490,9 @@
           },
           "400": {
             "description": "Invalid scanId format"
+          },
+          "503": {
+            "description": "Too many open event streams"
           }
         }
       }

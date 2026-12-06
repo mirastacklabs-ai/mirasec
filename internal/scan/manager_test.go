@@ -375,3 +375,32 @@ func TestRunJob_FailureRecordsErrorInMetadata(t *testing.T) {
 	}
 	_ = pm.Stop(context.Background())
 }
+
+func TestStop_HonoursContextDeadline(t *testing.T) {
+	st := newSQLite(t)
+	pm := NewProcessManager(&fakeEngine{}, st, nil, DispatchInline)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	pm.SetRunner(ScanTypeSourceCode, func(ctx context.Context, job models.ScanJob) error {
+		close(started)
+		<-release // ignores cancellation: a stuck job
+		return nil
+	})
+	if _, _, err := pm.RequestScan(context.Background(), ScanRequest{ProjectIdentifier: "p", GitURL: "https://example.com/r.git"}); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	res := make(chan error, 1)
+	go func() { res <- pm.Stop(ctx) }()
+	select {
+	case err := <-res:
+		if err == nil {
+			t.Fatal("Stop should report the deadline")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Stop ignored its context")
+	}
+	close(release)
+}

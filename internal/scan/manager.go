@@ -731,7 +731,9 @@ func (pm *ProcessManager) requestContextLocked(ctx context.Context) context.Cont
 	return context.Background()
 }
 
-// Stop cancels workers and waits for shutdown. Later inline launches fail.
+// Stop cancels workers (including running scans: SIGINT/SIGTERM on a CLI or
+// server process ends in-flight scans as failed) and waits for them until ctx
+// ends, returning ctx.Err() if jobs are still running. Later launches fail.
 func (pm *ProcessManager) Stop(ctx context.Context) error {
 	pm.mu.Lock()
 	pm.closed = true
@@ -740,6 +742,15 @@ func (pm *ProcessManager) Stop(ctx context.Context) error {
 	if cancel != nil {
 		cancel()
 	}
-	pm.wg.Wait()
-	return nil
+	done := make(chan struct{})
+	go func() {
+		pm.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }

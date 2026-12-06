@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/mirastacklabs-ai/mirasec/internal/app"
 )
 
 func TestCLI_ScanSource_Exit1AndCBOMOnStdout(t *testing.T) {
@@ -58,5 +60,35 @@ func TestCLI_ScanSource_BadPathExit2(t *testing.T) {
 	code, _, _ := runArgs("scan", "source", "/nonexistent/zzz", "--data-dir", t.TempDir())
 	if code != 2 {
 		t.Fatalf("code=%d", code)
+	}
+}
+
+func TestCLI_ScanSource_OutRefusesOverwriteUnlessForce(t *testing.T) {
+	tmp := t.TempDir()
+	outFile := filepath.Join(tmp, "c.json")
+	if err := os.WriteFile(outFile, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs := runArgs("scan", "source", "../../testdata/fixtures/clean", "--data-dir", tmp, "--out", outFile)
+	if code != 2 || !strings.Contains(errs, "--force") {
+		t.Fatalf("code=%d err=%s", code, errs)
+	}
+	if b, _ := os.ReadFile(outFile); string(b) != "keep" {
+		t.Fatal("file was overwritten")
+	}
+	code, _, errs = runArgs("scan", "source", "../../testdata/fixtures/clean", "--data-dir", tmp, "--out", outFile, "--force")
+	if code != 0 {
+		t.Fatalf("force: code=%d err=%s", code, errs)
+	}
+	if b, _ := os.ReadFile(outFile); !json.Valid(b) {
+		t.Fatal("not replaced with CBOM")
+	}
+}
+
+func TestWriteSummary_OmitsArrowWithoutTarget(t *testing.T) {
+	var sb strings.Builder
+	writeSummary(&sb, &app.ScanSummary{Status: "COMPLETED", Vulnerable: 1, Top: []app.FindingRef{{Priority: "P0", Asset: "RSA", Location: "a.go:1", Reason: "r"}}})
+	if strings.Contains(sb.String(), "->") {
+		t.Fatalf("%q", sb.String())
 	}
 }

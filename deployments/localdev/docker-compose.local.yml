@@ -5,9 +5,10 @@ services:
       context: ../../
       dockerfile: Dockerfile
     container_name: mirasec-app
+    # The image defaults to `mcp`; run the HTTP API, bound to all interfaces inside the container.
+    command: ["serve", "--addr", "0.0.0.0:8020"]
     environment:
       CONFIG_PATH: /app/config.yaml
-      MIRASEC_PORT: 8020
       LOG_LEVEL: "debug"
       # External services (set in .env or environment). Defaults point to local service names
       WEAVIATE_HOST: "${WEAVIATE_HOST:-weaviate:8080}"

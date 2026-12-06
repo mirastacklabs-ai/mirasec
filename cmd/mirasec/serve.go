@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -8,6 +9,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	apidocs "github.com/mirastacklabs-ai/mirasec/api"
@@ -22,6 +26,59 @@ import (
 // defaultServeAddr keeps the unauthenticated API on loopback unless asked otherwise.
 const defaultServeAddr = "127.0.0.1:8020"
 
+// Request body limits (the API has no authentication, so bound what one request can allocate).
+const (
+	maxBodyBytes     = 1 << 20  // 1 MiB: scan requests, searches, signatures
+	maxCBOMBodyBytes = 10 << 20 // 10 MiB: CBOM uploads
+)
+
+// resolveServeAddr returns the explicit --addr if given, else loopback on
+// MIRASEC_PORT, then the configured server port, then 8020.
+func resolveServeAddr(flagAddr string, cfgPort int) string {
+	if flagAddr != "" {
+		return flagAddr
+	}
+	port := cfgPort
+	if n, err := strconv.Atoi(os.Getenv("MIRASEC_PORT")); err == nil && n > 0 {
+		port = n
+	}
+	if port <= 0 {
+		return defaultServeAddr
+	}
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+}
+
+// limitBodies caps request bodies: 413 when exceeded. The body is buffered up
+// to the limit so overflow is detected before a handler maps it to a 400.
+func limitBodies(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body == nil || r.Body == http.NoBody {
+			next.ServeHTTP(w, r)
+			return
+		}
+		limit := int64(maxBodyBytes)
+		if strings.HasPrefix(r.URL.Path, "/api/v1/sourcecode-cbom/") && r.Method == http.MethodPost {
+			limit = maxCBOMBodyBytes
+		}
+		if r.ContentLength > limit {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		b, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+		_ = r.Body.Close()
+		if err != nil {
+			http.Error(w, "unable to read request body", http.StatusBadRequest)
+			return
+		}
+		if int64(len(b)) > limit {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(b))
+		next.ServeHTTP(w, r)
+	})
+}
+
 func init() {
 	register("serve", command{
 		Summary: "run the HTTP API (loopback by default; no authentication)",
@@ -34,7 +91,7 @@ func runServe(ctx context.Context, args []string, _, stderr io.Writer) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	cf.bind(fs)
-	addr := fs.String("addr", defaultServeAddr, "listen address")
+	addr := fs.String("addr", "", "listen address (default 127.0.0.1:$MIRASEC_PORT, else server.port from config, else 127.0.0.1:8020)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -56,7 +113,7 @@ func runServe(ctx context.Context, args []string, _, stderr io.Writer) int {
 	// Close stops the scan workers and waits for running jobs (pm.Stop)
 	// before the process exits.
 	defer func() { _ = a.Close() }()
-	if err := serveHTTP(ctx, a, *addr, stderr, nil); err != nil {
+	if err := serveHTTP(ctx, a, resolveServeAddr(*addr, a.Config.Server.Port), stderr, nil); err != nil {
 		_, _ = fmt.Fprintf(stderr, "mirasec serve: %v\n", err)
 		return 1
 	}
@@ -80,6 +137,7 @@ func serveHTTP(ctx context.Context, a *app.App, addr string, stderr io.Writer, r
 	srv := &http.Server{
 		Handler:           newServeMux(a),
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second, // no WriteTimeout: it would kill SSE streams (they set per-write deadlines)
 		BaseContext:       func(net.Listener) context.Context { return ctx }, // ends SSE streams on shutdown
 	}
 	errc := make(chan error, 1)
@@ -169,5 +227,5 @@ func newServeMux(a *app.App) http.Handler {
 		}
 		http.NotFound(w, r)
 	})
-	return mux
+	return limitBodies(mux)
 }

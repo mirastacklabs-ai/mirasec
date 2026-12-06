@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -31,6 +32,7 @@ const scanUsage = `usage:
 
 flags (all scans):
   --out FILE        write the CBOM JSON to FILE instead of stdout
+  --force           overwrite --out if it exists
   --timeout D       give up after D (default 30m)
   --data-dir DIR    database directory
   --config FILE     config file
@@ -82,6 +84,7 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	cf.bind(fs)
 	out := fs.String("out", "", "write the CBOM JSON to this file instead of stdout")
+	force := fs.Bool("force", false, "overwrite --out if it exists")
 	timeout := fs.Duration("timeout", 30*time.Minute, "give up after this long")
 	branch := fs.String("branch", "", "git branch (source scans of a git URL)")
 	sni := fs.String("sni", "", "TLS server name (endpoint scans)")
@@ -98,6 +101,12 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	target := pos[0]
 
+	if *out != "" && !*force {
+		if _, err := os.Stat(*out); err == nil {
+			_, _ = fmt.Fprintf(stderr, "mirasec: %s exists; use --force to overwrite\n", *out)
+			return 2
+		}
+	}
 	a, err := cf.newApp(ctx, scan.DispatchInline)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "mirasec: %v\n", err)
@@ -159,11 +168,12 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	doc = append(doc, '\n')
 	if *out != "" {
-		if err := os.WriteFile(*out, doc, 0o644); err != nil {
+		if err := writeFileAtomic(*out, doc); err != nil {
 			_, _ = fmt.Fprintf(stderr, "mirasec: write %s: %v\n", *out, err)
 			return 2
 		}
 	} else if _, err := stdout.Write(doc); err != nil {
+		_, _ = fmt.Fprintf(stderr, "mirasec: write stdout: %v\n", err)
 		return 2
 	}
 	writeSummary(stderr, sum)
@@ -171,6 +181,30 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// writeFileAtomic writes via a temp file in the same directory, then renames.
+func writeFileAtomic(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".mirasec-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	_, werr := f.Write(data)
+	cerr := f.Close()
+	if err := errors.Join(werr, cerr); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Chmod(tmp, 0o644); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 func progressLine(ev models.ProgressEvent) string {
@@ -197,6 +231,10 @@ func writeSummary(w io.Writer, s *app.ScanSummary) {
 	}
 	_, _ = fmt.Fprintln(w)
 	for _, f := range s.Top {
-		_, _ = fmt.Fprintf(w, "  [%s] %s at %s: %s -> %s\n", f.Priority, f.Asset, f.Location, f.Reason, f.RecommendedTarget)
+		line := fmt.Sprintf("  [%s] %s at %s: %s", f.Priority, f.Asset, f.Location, f.Reason)
+		if f.RecommendedTarget != "" {
+			line += " -> " + f.RecommendedTarget
+		}
+		_, _ = fmt.Fprintln(w, line)
 	}
 }

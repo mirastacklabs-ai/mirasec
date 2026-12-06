@@ -340,6 +340,8 @@ paths:
                 type: string
         "400":
           description: Invalid scanId format
+        "503":
+          description: Too many open event streams
 
   /api/v1/sourcecode-cbom/list:
     get:
