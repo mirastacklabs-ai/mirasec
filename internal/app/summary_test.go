@@ -6,6 +6,7 @@ import (
 	"time"
 
 	uuid "github.com/gofrs/uuid/v5"
+	"github.com/mirastacklabs-ai/mirasec/internal/scan"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 )
 
@@ -105,7 +106,7 @@ func TestSummary_ResultValues(t *testing.T) {
 		vuln bool
 		want string
 	}{
-		"endpoint without coverage": {map[string]any{"scanType": "endpoint"}, false, "no-vulnerable-findings"},
+		"endpoint without coverage": {map[string]any{"scanType": scan.ScanTypeEndpoint}, false, "no-vulnerable-findings"},
 		"complete":                  {complete, false, "no-vulnerable-findings"},
 		"incomplete":                {incomplete, false, "incomplete"},
 		"vulnerable beats coverage": {incomplete, true, "vulnerable"},
@@ -163,10 +164,10 @@ func TestSummary_SourceScanWithoutCoverageIsIncomplete(t *testing.T) {
 		"source, none recorded": {map[string]any{"scanType": "sourcecode"}, "incomplete"},
 		"source, empty":         {map[string]any{"scanType": "sourcecode", "coverage": map[string]any{}}, "incomplete"},
 		"source, bogus overall": {map[string]any{"scanType": "sourcecode", "coverage": map[string]any{"overall": "bogus"}}, "incomplete"},
-		"endpoint, none":        {map[string]any{"scanType": "endpoint"}, "no-vulnerable-findings"},
+		"endpoint, none":        {map[string]any{"scanType": scan.ScanTypeEndpoint}, "no-vulnerable-findings"},
 		"no scanType, none":     {map[string]any{}, "incomplete"},
 		"unknown type, none":    {map[string]any{"scanType": "legacy"}, "incomplete"},
-		"network discovery":     {map[string]any{"scanType": "networkdiscovery"}, "no-vulnerable-findings"},
+		"network discovery":     {map[string]any{"scanType": models.ScanTypeNetworkDiscovery}, "no-vulnerable-findings"},
 	} {
 		id := summaryScan(t, a, tc.md)
 		s, err := a.Summary(ctx, id)
