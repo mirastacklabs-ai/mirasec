@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"runtime"
+	"syscall"
 )
 
 // Minimal structs to decode host elements from nmap XML output.
@@ -22,7 +24,9 @@ type nmapHostXML struct {
 func RunCmdAndParse(ctx context.Context, command string, args []string, onHost func(nmapHostXML) error) error {
 	cmd := exec.Command(command, args...)
 	// On Unix create a process group so we can signal the whole group.
-	setProcessGroup(cmd)
+	if runtime.GOOS != "windows" {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	}
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -41,7 +45,11 @@ func RunCmdAndParse(ctx context.Context, command string, args []string, onHost f
 		case <-ctx.Done():
 			if cmd.Process != nil {
 				// Kill process group on Unix, single process on Windows.
-				killProcessGroup(cmd)
+				if runtime.GOOS != "windows" {
+					_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				} else {
+					_ = cmd.Process.Kill()
+				}
 			}
 		case <-doneCh:
 		}
@@ -54,7 +62,11 @@ func RunCmdAndParse(ctx context.Context, command string, args []string, onHost f
 		case <-ctx.Done():
 			// ensure process killed
 			if cmd.Process != nil {
-				killProcessGroup(cmd)
+				if runtime.GOOS != "windows" {
+					_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				} else {
+					_ = cmd.Process.Kill()
+				}
 			}
 			return ctx.Err()
 		default:
