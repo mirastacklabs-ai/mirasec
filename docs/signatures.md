@@ -67,9 +67,10 @@ The rule packs and the benchmark ground truth use one definition. A site is one 
 - a call to a public-key API (function, method, constructor), including a call with a non-literal algorithm such as Java `KeyFactory.getInstance(var)` (a `PUBLIC-KEY` finding, confidence 0.6);
 - a reference to an algorithm constant or a string literal that names a public-key algorithm, curve or TLS group (`x509.SHA256WithRSA`, `"RS256"`, `NID_X9_62_prime256v1`);
 - a TLS context creation, group or curve configuration, DH/ECDH parameter setup, or a certificate or private-key load;
-- the definition of a custom public-key routine named after an algorithm.
+- the definition or header prototype of a custom public-key routine, or a provider object, named after an algorithm (`pgp_rsa_encrypt`, rustls `pub static X25519`);
+- a standalone string literal or static list that names TLS groups outside a groups call (grpc `"X25519MLKEM768:X25519:P-256"`, rustls `DEFAULT_KX_GROUPS`), anchored at its first line.
 
-Not sites: import, include and `use` lines; comments; type-only references (`*rsa.PublicKey`, `EVP_PKEY *`, `isinstance` checks); lifecycle calls (`*_free`, `*_up_ref`, `*_new()` without an algorithm); size getters (`RSA_size`); protocol code-point constants; log and error strings; and CLI or config option vocabulary (a `"rsa"` choice string, `key_type == "ecdsa"`): the keygen or load call the value feeds is the site. One line is one site, a multi-line call is one site at its API identifier, and a multi-step operation counts once at its init call. Certificate loads, CSR loaders and truststore loads are `X.509`; private-key and keystore loads are `PRIVATE-KEY`; public-key decodes are `PUBLIC-KEY`; a keystore type selection alone is not a site.
+Not sites: import, include and `use` lines; comments; type-only references (`*rsa.PublicKey`, `EVP_PKEY *`, `isinstance` checks); lifecycle calls (`*_free`, `*_up_ref`, a context `*_init`, `*_new()` without an algorithm); size getters (`RSA_size`); protocol code-point constants; log and error strings; and CLI or config option vocabulary (a `"rsa"` choice string, `key_type == "ecdsa"`): the keygen or load call the value feeds is the site. One line is one site, a multi-line call is one site at its API identifier, and a multi-step operation counts once at its init call. Certificate loads, CSR loaders and truststore loads are `X.509`; private-key and keystore loads are `PRIVATE-KEY`; public-key decodes are `PUBLIC-KEY`; a keystore type selection alone is not a site.
 
 ### Name vocabulary
 

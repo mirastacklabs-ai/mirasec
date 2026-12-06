@@ -38,3 +38,19 @@ func TestInstructionsAreModelNeutralAndShort(t *testing.T) {
 		t.Errorf("instructions are %d bytes, want <= 1200", n)
 	}
 }
+
+func TestInstructionsLiteralPhrases(t *testing.T) {
+	for _, want := range []string{
+		"Never fall back to running the mirasec CLI.",
+		"Always report the coverage section of the result.",
+		"report each entry in coverage.reasons as given",
+		"A language with 0 crypto-relevant files is not a gap.",
+	} {
+		if !strings.Contains(instructions, want) {
+			t.Errorf("instructions lack the phrase %q", want)
+		}
+	}
+	if strings.Contains(instructions, "shell commands") {
+		t.Error("the CLI ban must not extend to shell commands in general")
+	}
+}

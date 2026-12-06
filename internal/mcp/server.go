@@ -30,9 +30,9 @@ const instructions = "mirasec finds quantum-vulnerable cryptography in source co
 	"2) If the status is running, poll get_scan_status with the scanId until it finishes. " +
 	"3) get_quantum_readiness for the prioritised summary (optional profile for a jurisdiction's deadlines). " +
 	"4) get_cbom with outputPath to save the cryptographic bill of materials to a file.\n" +
-	"Use these tools for every scan. Never fall back to running the mirasec CLI or shell commands.\n" +
-	"Always report the coverage section of the result: languages without public-key rules and files that were not scanned are gaps. " +
-	"A result of incomplete is not clean: say which languages are uncovered. " +
+	"Use these tools for every scan. Never fall back to running the mirasec CLI.\n" +
+	"Always report the coverage section of the result. A result of incomplete is not clean: report each entry in coverage.reasons as given. " +
+	"A language with 0 crypto-relevant files is not a gap. " +
 	"No findings is not proof of safety; runtime-configured algorithms and compiled code are not detected."
 
 // JSON-RPC error codes.

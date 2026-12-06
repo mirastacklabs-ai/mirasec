@@ -62,6 +62,8 @@ Or only the MCP server:
 claude mcp add --transport stdio --scope user mirasec -- npx -y mirasec mcp
 ```
 
+Pinning the version (`npx -y mirasec@<ver> mcp`) is preferred, so upgrades are deliberate; see [docs/setup.md](docs/setup.md).
+
 Project scope: put this in `.mcp.json` (`mirasec setup claude-code --scope project` writes it):
 
 ```json
@@ -258,7 +260,7 @@ Add `--profile <id>` to show each finding's migration deadline under a jurisdict
 | 2 | Usage error, failed scan or timeout |
 | 3 | `incomplete`: no vulnerable findings, but a language with crypto-relevant files has no public-key rules, or matches were dropped at the scan caps |
 
-The summary on stderr starts with `result: vulnerable | incomplete | no-vulnerable-findings` and lists coverage per language, so a clean exit code is never reported when mirasec had no rules for your code. Treat exit 3 as "not checked", not as "clean". See [Limitations](#limitations).
+The second line of the summary on stderr is `result: vulnerable | incomplete | no-vulnerable-findings` and lists coverage per language, so a clean exit code is never reported when mirasec had no rules for your code. Treat exit 3 as "not checked", not as "clean". See [Limitations](#limitations).
 
 That makes it usable as a CI gate:
 

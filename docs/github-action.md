@@ -9,7 +9,7 @@ mirasec scan source . --format sarif --out mirasec.sarif
 ```
 
 - `--format cbom` (default) writes the CycloneDX CBOM. `--format sarif` writes SARIF 2.1.0.
-- Exit codes: 0 complete and clean, 1 vulnerable findings (any scope), 2 usage error, failure or timeout, 3 `incomplete` (no vulnerable findings, but coverage gaps or dropped matches). The SARIF carries `run.properties.coverage` and `run.properties.result`, and each result has `scope`, `heuristic` and `confidence` properties.
+- Exit codes: 0 complete and clean, 1 vulnerable findings (any scope), 2 usage error, failure or timeout, 3 `incomplete` (no vulnerable findings, but coverage gaps or dropped matches). The SARIF carries `run.properties.coverage` and `run.properties.result`, and each result always carries `heuristic`; `scope` and `confidence` appear only when set.
 - One rule per reason and asset (rule id `mirasec/<reason>/<asset>`; a reason code longer than 60 characters is cut and a short hash appended). Rules carry help text and the recommended target. The rule's `security-severity` is the highest across its results.
 - One result per evidence entry of a vulnerable finding (at most 50 per asset; a note on stderr says when more were dropped), with a relative file and line.
 - Findings without a source location are left out of the SARIF, with one warning on stderr. The exit code is unchanged.
