@@ -135,3 +135,47 @@ func TestSummary_ResultValues(t *testing.T) {
 		}
 	}
 }
+
+func TestSummary_ResultOnlyWhenCompleted(t *testing.T) {
+	a := newTestApp(t, t.TempDir())
+	for _, st := range []string{models.ScanStatusRunning, models.ScanStatusFailed} {
+		id := uuid.Must(uuid.NewV4())
+		if err := a.Store.CreateScanJob(context.Background(), models.ScanJob{ID: id, Status: st, CreatedAt: time.Now().UTC(), Metadata: map[string]any{"scanType": "sourcecode"}}); err != nil {
+			t.Fatal(err)
+		}
+		s, err := a.Summary(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Result != "" {
+			t.Errorf("%s: result = %q, want none", st, s.Result)
+		}
+	}
+}
+
+func TestSummary_SourceScanWithoutCoverageIsIncomplete(t *testing.T) {
+	a := newTestApp(t, t.TempDir())
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		md   map[string]any
+		want string
+	}{
+		"source, none recorded": {map[string]any{"scanType": "sourcecode"}, "incomplete"},
+		"source, empty":         {map[string]any{"scanType": "sourcecode", "coverage": map[string]any{}}, "incomplete"},
+		"source, bogus overall": {map[string]any{"scanType": "sourcecode", "coverage": map[string]any{"overall": "bogus"}}, "incomplete"},
+		"endpoint, none":        {map[string]any{"scanType": "endpoint"}, "no-vulnerable-findings"},
+	} {
+		id := summaryScan(t, a, tc.md)
+		s, err := a.Summary(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Result != tc.want {
+			t.Errorf("%s: result = %q, want %q", name, s.Result, tc.want)
+		}
+	}
+	s, _ := a.Summary(ctx, summaryScan(t, a, map[string]any{"scanType": "sourcecode"}))
+	if s.Coverage == nil || s.Coverage.Reasons[0] != "coverage not recorded" {
+		t.Errorf("coverage = %+v", s.Coverage)
+	}
+}

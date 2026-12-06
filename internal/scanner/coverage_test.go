@@ -145,3 +145,17 @@ func TestResult(t *testing.T) {
 		}
 	}
 }
+
+func TestCoverageIncompleteIsNotComplete(t *testing.T) {
+	for _, c := range []Coverage{{}, {Overall: "bogus"}, {Overall: CoverageIncomplete}, NotRecorded()} {
+		if !c.Incomplete() {
+			t.Errorf("%+v must be incomplete", c)
+		}
+	}
+	if (Coverage{Overall: CoverageComplete}).Incomplete() {
+		t.Error("complete must not be incomplete")
+	}
+	if nr := NotRecorded(); nr.Reasons[0] != "coverage not recorded" {
+		t.Errorf("reason = %v", nr.Reasons)
+	}
+}

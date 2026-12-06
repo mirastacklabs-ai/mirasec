@@ -200,9 +200,16 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	}()
 	// Fetch signatures for source code scanning languages only (exclude endpointscan)
 	// First, get all signatures and filter out non-source-code languages
-	allSigs, err := d.store.ListSignatures(ctx, "", 1000, 0)
-	if err != nil {
-		return nil, err
+	var allSigs []store.Signature
+	for off := 0; ; off += signaturePage {
+		page, err := d.store.ListSignatures(ctx, "", signaturePage, off)
+		if err != nil {
+			return nil, err
+		}
+		allSigs = append(allSigs, page...)
+		if len(page) < signaturePage {
+			break
+		}
 	}
 
 	// Filter to only include signatures for source code languages
@@ -697,6 +704,9 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	}
 	return out, nil
 }
+
+// signaturePage is the page size when loading signatures (all are loaded).
+const signaturePage = 500
 
 // maxMatchesPerPattern caps matches per pattern per file; the excess is counted
 // in WalkStats.DroppedMatches.

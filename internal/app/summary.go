@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	uuid "github.com/gofrs/uuid/v5"
+	"github.com/mirastacklabs-ai/mirasec/internal/scan"
 	"github.com/mirastacklabs-ai/mirasec/internal/scanner"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 )
@@ -75,6 +76,11 @@ func (a *App) Summary(ctx context.Context, scanID uuid.UUID) (*ScanSummary, erro
 	s.Error, _ = job.Metadata["error"].(string)
 	s.DroppedMatches = droppedMatches(job.Metadata)
 	s.Coverage = coverageOf(job.Metadata)
+	// a source scan without recorded coverage is never complete; endpoint scans carry none
+	if s.Coverage == nil && s.ScanType == scan.ScanTypeSourceCode {
+		nr := scanner.NotRecorded()
+		s.Coverage = &nr
+	}
 	if env, err := a.Store.GetCBOM(ctx, scanID); err == nil && env != nil {
 		s.CBOMID = env.ID
 	} else if v, _ := job.Metadata["cbomId"].(string); v != "" {
@@ -95,7 +101,10 @@ func (a *App) Summary(ctx context.Context, scanID uuid.UUID) (*ScanSummary, erro
 		}
 	}
 	s.Vulnerable = len(vuln)
-	s.Result = scanner.Result(s.Vulnerable, s.Coverage)
+	// only a finished scan has a result
+	if job.Status == models.ScanStatusCompleted {
+		s.Result = scanner.Result(s.Vulnerable, s.Coverage)
+	}
 	sort.SliceStable(vuln, func(i, j int) bool { return priorityRank(vuln[i].Priority) < priorityRank(vuln[j].Priority) })
 	if len(vuln) == 0 {
 		return s, nil
@@ -192,8 +201,12 @@ func coverageOf(md map[string]any) *scanner.Coverage {
 		return nil
 	}
 	var c scanner.Coverage
-	if json.Unmarshal(b, &c) != nil || c.Overall == "" {
+	if json.Unmarshal(b, &c) != nil {
 		return nil
+	}
+	if c.Overall == "" { // present but empty: unknown, not complete
+		nr := scanner.NotRecorded()
+		return &nr
 	}
 	return &c
 }

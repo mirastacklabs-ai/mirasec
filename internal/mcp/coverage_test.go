@@ -107,3 +107,30 @@ func TestToolDescriptionsMentionCoverage(t *testing.T) {
 		}
 	}
 }
+
+// runningBackend reports a scan that has not finished.
+type runningBackend struct{ covBackend }
+
+func (*runningBackend) Summary(_ context.Context, id uuid.UUID) (*app.ScanSummary, error) {
+	return &app.ScanSummary{ScanID: id, Status: models.ScanStatusRunning}, nil
+}
+
+func TestUnfinishedScanHasNoResult(t *testing.T) {
+	c := newClient(t, &runningBackend{})
+	st := text(t, c.call("get_scan_status", map[string]any{"scanId": fakeID.String()}))
+	if strings.Contains(st, `"result"`) {
+		t.Fatalf("status of a running scan must omit result: %s", st)
+	}
+	q := text(t, c.call("get_quantum_readiness", map[string]any{"scanId": fakeID.String()}))
+	if strings.Contains(q, `"result"`) || !strings.Contains(q, "not finished") {
+		t.Fatalf("readiness of a running scan: %s", q)
+	}
+}
+
+func TestReadinessOmitsNilCoverageAndScope(t *testing.T) {
+	c := newClient(t, &profileBackend{})
+	q := text(t, c.call("get_quantum_readiness", map[string]any{"scanId": fakeID.String()}))
+	if strings.Contains(q, `"coverage"`) || strings.Contains(q, `"byScope"`) {
+		t.Fatalf("nil keys must be omitted: %s", q)
+	}
+}
