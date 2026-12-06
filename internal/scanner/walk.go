@@ -22,8 +22,9 @@ type WalkStats struct {
 	SkippedLarge      int `json:"skippedLarge"`
 	SkippedUnreadable int `json:"skippedUnreadable"`
 	SkippedSymlinks   int `json:"skippedSymlinks"`
-	// TruncatedMatches counts patterns that hit the per-file match cap (set by the detector).
-	TruncatedMatches int `json:"truncatedMatches"`
+	// DroppedMatches counts matches the detector dropped at the per-file
+	// per-pattern cap or the per-scan cap (set by the detector).
+	DroppedMatches int `json:"droppedMatches"`
 }
 
 // WalkSource walks root and calls fn for every regular, readable file of at

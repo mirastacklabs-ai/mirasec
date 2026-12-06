@@ -400,7 +400,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		{"name": "mirasec:walk.skippedLarge", "value": strconv.Itoa(ws.SkippedLarge)},
 		{"name": "mirasec:walk.skippedUnreadable", "value": strconv.Itoa(ws.SkippedUnreadable)},
 		{"name": "mirasec:walk.skippedSymlinks", "value": strconv.Itoa(ws.SkippedSymlinks)},
-		{"name": "mirasec:walk.truncatedMatches", "value": strconv.Itoa(ws.TruncatedMatches)},
+		{"name": "mirasec:walk.truncatedMatches", "value": strconv.Itoa(ws.DroppedMatches)},
 	}
 	if localPath != "" {
 		props = append(props, map[string]any{"name": "mirasec:source.name", "value": filepath.Base(localPath)})

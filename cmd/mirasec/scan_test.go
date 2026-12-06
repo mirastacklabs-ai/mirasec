@@ -92,3 +92,16 @@ func TestWriteSummary_OmitsArrowWithoutTarget(t *testing.T) {
 		t.Fatalf("%q", sb.String())
 	}
 }
+
+func TestWriteSummary_ReportsDroppedMatches(t *testing.T) {
+	var b strings.Builder
+	writeSummary(&b, &app.ScanSummary{Status: "completed", Vulnerable: 1, DroppedMatches: 7})
+	if !strings.Contains(b.String(), "7 matches dropped") {
+		t.Fatalf("summary line: %q", b.String())
+	}
+	b.Reset()
+	writeSummary(&b, &app.ScanSummary{Status: "completed"})
+	if strings.Contains(b.String(), "dropped") {
+		t.Fatalf("no drops, no note: %q", b.String())
+	}
+}

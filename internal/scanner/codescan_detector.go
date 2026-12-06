@@ -465,7 +465,17 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	var mu sync.Mutex
 	var fileLangMu sync.RWMutex
 	var dets []orderedDetection
-	var truncated atomic.Int64
+	var dropped atomic.Int64
+	// add appends a detection unless the per-scan cap is reached (then it is counted as dropped).
+	add := func(od orderedDetection) {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(dets) >= maxDetectionsPerScan {
+			dropped.Add(1)
+			return
+		}
+		dets = append(dets, od)
+	}
 
 	// advanced detection: if extension-based detection didn't find a language,
 	// attempt content heuristics while scanning files. We update fileLang in-place
@@ -522,6 +532,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 				}
 			}
 			lineIdx := newLineIndex(content)
+			hintSeen := map[string]bool{}
 			for _, p := range patterns {
 				logging.Logger.Debugw("evaluating file against signature", "signature", p.sig.ID, "file", path)
 				// language filtering: skip signatures that target a different language
@@ -563,9 +574,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							// a manifest or filename match says a file exists; it is never an asset
 							Metadata: map[string]any{"signatureId": p.sig.ID, "hint": true},
 						}
-						mu.Lock()
-						dets = append(dets, orderedDetection{det: det, sigID: p.sig.ID, pattern: -1})
-						mu.Unlock()
+						add(orderedDetection{det: det, sigID: p.sig.ID, pattern: -1})
 						prometheusDetectionsFound.WithLabelValues("codescan", "manifest").Inc()
 						prometheusDetectionsBySignature.WithLabelValues("codescan", p.sig.ID).Inc()
 						logging.Logger.Debugw("codescan manifest match", "signature", p.sig.ID, "file", path, "manifest", m)
@@ -580,8 +589,8 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 				for ri, cp := range p.regexps {
 					all := cp.re.FindAllStringSubmatchIndex(content, maxMatchesPerPattern+1)
 					if len(all) > maxMatchesPerPattern {
+						dropped.Add(int64(len(cp.re.FindAllStringIndex(content, -1)) - maxMatchesPerPattern))
 						all = all[:maxMatchesPerPattern]
-						truncated.Add(1)
 						logging.Logger.Warnw("codescan match limit reached", "signature", p.sig.ID, "file", path, "limit", maxMatchesPerPattern)
 					}
 					for _, idxs := range all {
@@ -596,6 +605,11 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						// no capture and no name: the match is only a hint
 						hint := compName == ""
 						if hint {
+							// hints are never reported: keep one per signature and file
+							if hintSeen[p.sig.ID] {
+								continue
+							}
+							hintSeen[p.sig.ID] = true
 							compName = p.sig.ID
 						}
 						line, offset := lineIdx.pos(idxs[0])
@@ -624,9 +638,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						if hint {
 							det.Metadata["hint"] = true
 						}
-						mu.Lock()
-						dets = append(dets, orderedDetection{det: det, sigID: p.sig.ID, pattern: ri})
-						mu.Unlock()
+						add(orderedDetection{det: det, sigID: p.sig.ID, pattern: ri})
 						prometheusDetectionsFound.WithLabelValues("codescan", "regex").Inc()
 						prometheusDetectionsBySignature.WithLabelValues("codescan", p.sig.ID).Inc()
 						logging.Logger.Debugw("codescan regex match", "signature", p.sig.ID, "file", path, "regex", cp.re.String(), "detected", compName, "line", line, "offset", offset)
@@ -671,7 +683,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	// persist the mapping once, after content heuristics have settled (best-effort)
 	writeFileLang()
 
-	d.WalkStats.TruncatedMatches = int(truncated.Load())
+	d.WalkStats.DroppedMatches = int(dropped.Load())
 	// workers finish in any order: sort so that equal scans give equal output
 	sort.SliceStable(dets, func(i, j int) bool {
 		a, b := dets[i], dets[j]
@@ -698,8 +710,12 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 }
 
 // maxMatchesPerPattern caps matches per pattern per file; the excess is counted
-// in WalkStats.TruncatedMatches.
+// in WalkStats.DroppedMatches.
 const maxMatchesPerPattern = 200
+
+// maxDetectionsPerScan caps the detections of one scan (a variable so tests can
+// lower it); further matches are counted in WalkStats.DroppedMatches.
+var maxDetectionsPerScan = 50000
 
 // defaultPatternConfidence applies when a pattern sets no confidence.
 const defaultPatternConfidence = 0.5

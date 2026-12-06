@@ -545,3 +545,53 @@ func TestLanguageCompatible(t *testing.T) {
 		}
 	}
 }
+
+func writeFiles(t *testing.T, files map[string]string) string {
+	t.Helper()
+	tmp := t.TempDir()
+	for name, body := range files {
+		p := filepath.Join(tmp, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return tmp
+}
+
+// A scan stops collecting at the per-scan cap and counts every dropped match
+// (per-file cap and per-scan cap alike), not the number of capped patterns.
+func TestDetector_PerScanCapCountsDroppedMatches(t *testing.T) {
+	old := maxDetectionsPerScan
+	maxDetectionsPerScan = 500
+	defer func() { maxDetectionsPerScan = old }()
+	line := "KeyPairGenerator.getInstance(\"RSA\");\n"
+	files := map[string]string{}
+	for i := 0; i < 10; i++ {
+		files[fmt.Sprintf("F%d.java", i)] = strings.Repeat(line, 250) // 50 over the per-file cap of 200
+	}
+	d := NewCodescanDetector(&fakeStoreForDetector{sigs: []store.Signature{jcaSig("kpg", 9, kpgPattern)}})
+	dets, err := d.Detect(context.Background(), writeFiles(t, files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dets) != 500 {
+		t.Fatalf("detections = %d, want the cap 500", len(dets))
+	}
+	// 10 files x 250 matches = 2500; 500 kept
+	if d.WalkStats.DroppedMatches != 2000 {
+		t.Fatalf("DroppedMatches = %d, want 2000", d.WalkStats.DroppedMatches)
+	}
+}
+
+// A hint (no capture, no name) is stored at most once per signature and file.
+func TestDetector_HintsCappedPerSignatureAndFile(t *testing.T) {
+	sig := sigWithPatterns("hint", "java", `[{"type":"regex","value":"nothing"}]`)
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{
+		"A.java": strings.Repeat("nothing\n", 50), "B.java": "nothing\nnothing\n"})
+	if len(dets) != 2 {
+		t.Fatalf("hint detections = %d, want 1 per file (2)", len(dets))
+	}
+}
