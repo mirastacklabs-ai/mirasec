@@ -643,8 +643,9 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						// a pattern that names itself (e.g. "rsa-generatekey") is a
 						// more precise algorithm name than the whole signature's id
 						// (only when no capture group already named the algorithm)
+						det.Metadata = map[string]any{"signatureId": p.sig.ID}
 						if patternID != "" && compName == p.sig.ID {
-							det.Metadata = map[string]any{"patternId": patternID}
+							det.Metadata["patternId"] = patternID
 						}
 						mu.Lock()
 						dets = append(dets, det)

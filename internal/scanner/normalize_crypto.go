@@ -2,6 +2,9 @@ package scanner
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -16,6 +19,10 @@ import (
 // and carries over evidence and confidence.
 func NormalizeDetectionsToCrypto(scanID uuid.UUID, dets []models.Detection) []models.CryptoAsset {
 	out := make([]models.CryptoAsset, 0, len(dets))
+	// Several signatures can match the same algorithm on the same line (for
+	// example the generic RSA and the Java-method signatures). One algorithm at
+	// one file:line is one asset; the matching signature ids are merged.
+	bySite := map[string]int{}
 	for _, d := range dets {
 		id := uuid.NewV5(models.NamespaceUUID, d.ID.String())
 		assetType := "algorithm"
@@ -51,6 +58,16 @@ func NormalizeDetectionsToCrypto(scanID uuid.UUID, dets []models.Detection) []mo
 			}
 		}
 
+		if len(d.Evidence) > 0 {
+			ev := d.Evidence[0]
+			key := fmt.Sprintf("%s\x00%s\x00%s\x00%d", assetType, normName, ev.File, ev.LineStart)
+			if i, dup := bySite[key]; dup {
+				mergeDuplicateAsset(&out[i], d)
+				continue
+			}
+			bySite[key] = len(out)
+		}
+
 		ca := models.CryptoAsset{
 			ID:        id,
 			ScanID:    scanID,
@@ -62,13 +79,50 @@ func NormalizeDetectionsToCrypto(scanID uuid.UUID, dets []models.Detection) []mo
 			Evidence:  d.Evidence,
 			// Default agility: empty when unknown to avoid noisy "unknown" labels in CBOM
 			Agility:      "",
-			Metadata:     d.Metadata,
+			Metadata:     cloneMetaWithSignatureIDs(d.Metadata),
 			Confidence:   d.Confidence,
 			DiscoveredAt: time.Now().UTC(),
 		}
 		out = append(out, ca)
 	}
 	return out
+}
+
+// cloneMetaWithSignatureIDs copies m (never mutating the detection's map) and
+// lists the detection's signature id under "signatureIds".
+func cloneMetaWithSignatureIDs(m map[string]any) map[string]any {
+	if m == nil {
+		return nil
+	}
+	c := make(map[string]any, len(m)+1)
+	for k, v := range m {
+		c[k] = v
+	}
+	if sid, ok := m["signatureId"].(string); ok && sid != "" {
+		c["signatureIds"] = []string{sid}
+	}
+	return c
+}
+
+// mergeDuplicateAsset folds a duplicate detection of the same site into a:
+// signature ids are unioned (sorted) and the highest confidence wins.
+func mergeDuplicateAsset(a *models.CryptoAsset, d models.Detection) {
+	if d.Confidence > a.Confidence {
+		a.Confidence = d.Confidence
+	}
+	sid, _ := d.Metadata["signatureId"].(string)
+	if sid == "" {
+		return
+	}
+	if a.Metadata == nil {
+		a.Metadata = map[string]any{}
+	}
+	ids, _ := a.Metadata["signatureIds"].([]string)
+	if !slices.Contains(ids, sid) {
+		ids = append(ids, sid)
+		sort.Strings(ids)
+	}
+	a.Metadata["signatureIds"] = ids
 }
 
 // ProduceCryptoAssetsAndFindings is a convenience function that converts detections
