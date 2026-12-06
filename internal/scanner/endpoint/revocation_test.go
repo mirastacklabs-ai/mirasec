@@ -54,7 +54,7 @@ func TestFetchOCSP(t *testing.T) {
 	defer srv.Close()
 	leaf.OCSPServer = []string{srv.URL}
 	// Call FetchOCSP
-	det := &EndpointDetector{timeout: 2 * time.Second}
+	det := &EndpointDetector{timeout: 2 * time.Second, revocationDial: allowLocalDial}
 	res, err := det.FetchOCSP(context.Background(), leaf, issuer)
 	if err != nil {
 		t.Fatalf("FetchOCSP error: %v", err)

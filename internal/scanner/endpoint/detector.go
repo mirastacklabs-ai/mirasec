@@ -53,6 +53,8 @@ type EndpointDetector struct {
 	userAgent      string
 	offensiveTests bool
 	concurrency    int
+	// revocationDial overrides the guarded dialer for CRL/OCSP fetches (tests only).
+	revocationDial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 func (d *EndpointDetector) SetConnPool(p *TLSConnPool) {
