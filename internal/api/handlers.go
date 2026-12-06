@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"github.com/mirastacklabs-ai/mirasec/internal/gitref"
 	"io"
 	"net/http"
 	"strconv"
@@ -45,6 +46,12 @@ func MakeScanHandler(pm *scan.ProcessManager) http.HandlerFunc {
 		if !validGitURL(req.GitURL) {
 			http.Error(w, "gitUrl must be an https://, ssh:// or git@host:path URL", http.StatusBadRequest)
 			return
+		}
+		if req.Branch != "" {
+			if err := gitref.ValidBranch(req.Branch); err != nil {
+				http.Error(w, "invalid branch", http.StatusBadRequest)
+				return
+			}
 		}
 		logging.Logger.Infow("submitting scan request", "gitUrl", req.GitURL, "branch", req.Branch, "revision", req.Revision, "requestedBy", req.RequestedBy, "projectIdentifier", req.ProjectIdentifier)
 		scanID, _, err := pm.RequestScan(r.Context(), req)

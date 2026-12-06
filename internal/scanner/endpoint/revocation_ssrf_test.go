@@ -28,12 +28,15 @@ func allowLocalDial(ctx context.Context, network, addr string) (net.Conn, error)
 
 func TestBlockedRevocationIP(t *testing.T) {
 	for _, s := range []string{"127.0.0.1", "::1", "169.254.169.254", "fe80::1", "10.1.2.3", "172.16.0.1",
-		"192.168.1.1", "fd00:ec2::254", "0.0.0.0", "::", "100.100.100.200", "::ffff:127.0.0.1", "224.0.0.1"} {
+		"192.168.1.1", "fd00:ec2::254", "0.0.0.0", "::", "100.100.100.200", "::ffff:127.0.0.1", "224.0.0.1",
+		"0.0.0.1", "0.255.255.255", "192.0.0.192", "198.18.0.1", "198.19.255.255", "240.0.0.1", "255.255.255.255", "100.64.0.1",
+		"64:ff9b::a00:1", "64:ff9b::7f00:1", "64:ff9b:1::1", "64:ff9b:1:ffff::1", "2002::1", "2002:a00:1::1",
+		"2001::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2", "::7f00:1", "::a00:5", "::ffff:10.0.0.1"} {
 		if !blockedRevocationIP(netip.MustParseAddr(s)) {
 			t.Errorf("%s should be blocked", s)
 		}
 	}
-	for _, s := range []string{"8.8.8.8", "93.184.216.34", "2606:4700::1111"} {
+	for _, s := range []string{"8.8.8.8", "93.184.216.34", "2606:4700::1111", "2001:4860:4860::8888", "64:ff9a::1", "198.17.255.255", "198.20.0.1", "1.1.1.1"} {
 		if blockedRevocationIP(netip.MustParseAddr(s)) {
 			t.Errorf("%s should be allowed", s)
 		}

@@ -9,10 +9,9 @@ services:
     # A non-loopback bind accepts only the listed Host names (DNS-rebinding guard), so name the ones you use.
     command: ["serve", "--addr", "0.0.0.0:8020", "--allowed-host", "localhost", "--allowed-host", "127.0.0.1"]
     environment:
-      CONFIG_PATH: /app/config.yaml
       LOG_LEVEL: "debug"
     ports:
-      - "8020:8020"
+      - "127.0.0.1:8020:8020"
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8020/api || exit 1"]
       interval: 5s

@@ -28,16 +28,39 @@ var (
 	maxOCSPBytes int64 = 1 << 20  // 1 MiB
 )
 
-// cgnatPrefix is the carrier-grade NAT range (some clouds expose metadata here).
-var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
+// specialPrefixes are special-purpose ranges that are never a public CRL/OCSP
+// host. Tunnel and translation prefixes (NAT64, 6to4, Teredo) are blocked whole
+// rather than decoded, because they can forward to an embedded internal IPv4.
+var specialPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),      // "this network"
+	netip.MustParsePrefix("100.64.0.0/10"),  // CGNAT (some clouds expose metadata here)
+	netip.MustParsePrefix("192.0.0.0/24"),   // IETF protocol assignments (Oracle legacy metadata)
+	netip.MustParsePrefix("198.18.0.0/15"),  // benchmarking
+	netip.MustParsePrefix("240.0.0.0/4"),    // reserved, incl. 255.255.255.255
+	netip.MustParsePrefix("::/96"),          // IPv4-compatible
+	netip.MustParsePrefix("64:ff9b::/96"),   // NAT64
+	netip.MustParsePrefix("64:ff9b:1::/48"), // local-use NAT64
+	netip.MustParsePrefix("2002::/16"),      // 6to4
+	netip.MustParsePrefix("2001::/32"),      // Teredo
+}
 
 // blockedRevocationIP reports whether ip is a destination revocation fetches
 // must never reach: loopback, link-local (incl. cloud metadata 169.254.169.254),
-// private (RFC1918, ULA), CGNAT, unspecified or multicast addresses.
+// private (RFC1918, ULA), unspecified, multicast and special-purpose addresses
+// (see specialPrefixes). IPv4-mapped forms are unmapped first.
 func blockedRevocationIP(ip netip.Addr) bool {
 	ip = ip.Unmap()
 	return !ip.IsValid() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsPrivate() || ip.IsUnspecified() || ip.IsMulticast() || cgnatPrefix.Contains(ip)
+		ip.IsPrivate() || ip.IsUnspecified() || ip.IsMulticast() || inSpecialPrefix(ip)
+}
+
+func inSpecialPrefix(ip netip.Addr) bool {
+	for _, p := range specialPrefixes {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // guardDialControl runs after DNS resolution, on the concrete IP being dialled,

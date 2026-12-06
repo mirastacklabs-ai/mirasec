@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/mirastacklabs-ai/mirasec/internal/gitref"
 	"net"
 	"net/url"
 	"os"
@@ -459,10 +460,7 @@ func validateBranch(b string) error {
 	if b == "" {
 		return nil
 	}
-	if strings.HasPrefix(b, "-") || badChars(b) {
-		return fmt.Errorf("invalid branch %q", b)
-	}
-	return nil
+	return gitref.ValidBranch(b)
 }
 
 func validateHost(what, h string) error {

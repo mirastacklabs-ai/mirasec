@@ -15,6 +15,7 @@ Plans, not promises.
 - Stricter `ParseRevocationList` input validation.
 - Remove the unused `endpoint_matcher` code.
 - Cap on concurrent SSE streams in `serve` (for example 64, then 503).
+- Configurable scan ignore lists (directories and extensions) for the code scanner.
 - Opt-in flag for private-host and ssh git URLs (`--allow-private-git-hosts`, off by default on a non-loopback `--addr`).
 
 Not planned: a hosted service, a web UI, and authentication for `serve` (v0.1 stays safe by binding to localhost).
