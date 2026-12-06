@@ -105,10 +105,12 @@ func cloneMetaWithSignatureIDs(m map[string]any) map[string]any {
 }
 
 // mergeDuplicateAsset folds a duplicate detection of the same site into a:
-// evidence is unioned (unique by file, line and snippet), signature ids are unioned (sorted) and the highest confidence wins.
+// evidence is unioned (unique by file and line, the first snippet is kept), signature ids are unioned (sorted) and the highest confidence wins.
 func mergeDuplicateAsset(a *models.CryptoAsset, d models.Detection) {
 	for _, ev := range d.Evidence {
-		if !slices.Contains(a.Evidence, ev) {
+		if !slices.ContainsFunc(a.Evidence, func(have models.Evidence) bool {
+			return have.File == ev.File && have.LineStart == ev.LineStart
+		}) {
 			a.Evidence = append(a.Evidence, ev)
 		}
 	}

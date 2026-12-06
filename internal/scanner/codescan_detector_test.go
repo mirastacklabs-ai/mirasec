@@ -2,6 +2,7 @@ package scanner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -356,5 +357,103 @@ func TestDetector_IgnoresConfigFromScannedTree(t *testing.T) {
 	d.IgnoreDirs = []string{"src"}
 	if dets, _ = d.Detect(context.Background(), tmp); len(dets) != 0 {
 		t.Fatalf("injected IgnoreDirs ignored: %d detections", len(dets))
+	}
+}
+
+// jcaSig is a minimal Java signature with one capture-group pattern per entry.
+func jcaSig(id string, priority float64, patterns ...string) store.Signature {
+	var parts []string
+	for _, p := range patterns {
+		b, _ := json.Marshal(p)
+		parts = append(parts, `{"type":"regex","value":`+string(b)+`}`)
+	}
+	return store.Signature{ID: id, Language: "java", Priority: priority,
+		PatternsJSON: "[" + strings.Join(parts, ",") + "]"}
+}
+
+func detectDir(t *testing.T, sigs []store.Signature, workers int, files map[string]string) []models.Detection {
+	t.Helper()
+	tmp := t.TempDir()
+	for name, body := range files {
+		p := filepath.Join(tmp, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := NewCodescanDetector(&fakeStoreForDetector{sigs: sigs})
+	d.NumWorkers = workers
+	dets, err := d.Detect(context.Background(), tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dets
+}
+
+const kpgPattern = `\bKeyPairGenerator\.getInstance\s*\(\s*"([^"\n]+)"`
+
+func TestDetector_ReportsEveryMatchInAFile(t *testing.T) {
+	src := "class G {\n  void m() throws Exception {\n    // x\n    KeyPairGenerator.getInstance(\"RSA\");\n    KeyPairGenerator.getInstance(\"EC\");\n    KeyPairGenerator.getInstance(\"DSA\");\n  }\n}\n"
+	dets := detectDir(t, []store.Signature{jcaSig("kpg", 9, kpgPattern)}, 2, map[string]string{"Gen.java": src})
+	var got []string
+	for _, d := range dets {
+		got = append(got, fmt.Sprintf("%s@%d", d.ComponentName, d.Evidence[0].LineStart))
+	}
+	if strings.Join(got, ",") != "RSA@4,EC@5,DSA@6" {
+		t.Fatalf("got %v, want RSA@4,EC@5,DSA@6", got)
+	}
+}
+
+func TestDetector_EveryPatternOfASignatureIsEvaluated(t *testing.T) {
+	src := "class A {\n  Object b = \"BBB\";\n  int x;\n  int y;\n  Object a = \"AAA\";\n}\n"
+	sig := jcaSig("two", 1, `"(AAA)"`, `"(BBB)"`)
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{"A.java": src})
+	if len(dets) != 2 || dets[0].ComponentName != "BBB" || dets[1].ComponentName != "AAA" {
+		t.Fatalf("want BBB (line 2) then AAA (line 5), got %+v", dets)
+	}
+}
+
+func TestDetector_SnippetIsTheSourceLineNotTheNextLine(t *testing.T) {
+	src := "class T {\n  void m() { KeyPairGenerator.getInstance(\"RSA\") }\n}\n"
+	sig := jcaSig("kpg", 9, `\bKeyPairGenerator\.getInstance\s*\(\s*"([^"\n]+)"\s*\)\s*([^;\n]*)`)
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{"T.java": src})
+	if len(dets) != 1 {
+		t.Fatalf("dets=%d", len(dets))
+	}
+	if got := dets[0].Evidence[0].Snippet; got != `void m() { KeyPairGenerator.getInstance("RSA") }` {
+		t.Fatalf("snippet = %q", got)
+	}
+}
+
+func TestDetector_ConfidenceFromPatternNotPriority(t *testing.T) {
+	sig := store.Signature{ID: "c", Language: "java", Priority: 9,
+		PatternsJSON: `[{"type":"regex","value":"\"(AAA)\"","confidence":0.6},{"type":"regex","value":"\"(BBB)\""}]`}
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{"A.java": "\"AAA\"\n\"BBB\"\n"})
+	if len(dets) != 2 || dets[0].Confidence != 0.6 || dets[1].Confidence != 0.5 {
+		t.Fatalf("confidences: %+v", dets)
+	}
+}
+
+func TestDetector_OutputOrderIsDeterministic(t *testing.T) {
+	files := map[string]string{}
+	for i := 0; i < 30; i++ {
+		files[fmt.Sprintf("p/F%02d.java", i)] = "KeyPairGenerator.getInstance(\"RSA\");\nKeyPairGenerator.getInstance(\"EC\");\n"
+	}
+	sigs := []store.Signature{jcaSig("kpg", 9, kpgPattern)}
+	key := func(dets []models.Detection) string {
+		var b strings.Builder
+		for _, d := range dets {
+			e := d.Evidence[0]
+			fmt.Fprintf(&b, "%s|%d|%d|%s\n", filepath.Base(e.File), e.LineStart, e.Offset, d.ComponentName)
+		}
+		return b.String()
+	}
+	tmpFiles := files
+	a := key(detectDir(t, sigs, 8, tmpFiles))
+	b := key(detectDir(t, sigs, 8, tmpFiles))
+	if a != b {
+		t.Fatalf("output order differs between runs:\n%s\n---\n%s", a, b)
 	}
 }
