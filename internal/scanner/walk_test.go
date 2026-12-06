@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"testing"
 	"time"
 )
@@ -32,17 +33,18 @@ func collect(t *testing.T, root string) ([]string, WalkStats) {
 	return seen, st
 }
 
-func TestWalkSource_SkipsVendoredDirs(t *testing.T) {
+func TestWalkSource_SkipsInstallDirsButScansVendor(t *testing.T) {
 	root := t.TempDir()
 	rsa := []byte("rsa.GenerateKey(rand.Reader, 2048)")
 	writeFile(t, filepath.Join(root, "node_modules", "x", "a.go"), rsa)
 	writeFile(t, filepath.Join(root, "vendor", "b.go"), rsa)
 	writeFile(t, filepath.Join(root, "main.go"), rsa)
 	seen, st := collect(t, root)
-	if len(seen) != 1 || seen[0] != "main.go" {
+	sort.Strings(seen)
+	if len(seen) != 2 || seen[0] != "main.go" || seen[1] != filepath.Join("vendor", "b.go") {
 		t.Fatalf("seen = %v", seen)
 	}
-	if st.SkippedDirs != 2 || st.Files != 1 {
+	if st.SkippedDirs != 1 || st.Files != 2 {
 		t.Fatalf("stats = %+v", st)
 	}
 }
