@@ -153,7 +153,7 @@ patterns:
 
   - signatureId: pk-libs-gnutls-privkey
     type: regex
-    value: '\bgnutls_(?:x509_privkey_generate2?|privkey_sign_[a-z_]+|privkey_decrypt_data[0-9]*)\s*\('
+    value: '\bgnutls_(?:x509_privkey_generate2?|privkey_sign_[a-z0-9_]+|privkey_decrypt_data[0-9]*)\s*\('
     name: PRIVATE-KEY
     assetType: key
     scope: file
@@ -163,7 +163,7 @@ patterns:
 
   - signatureId: pk-libs-gnutls-pubkey
     type: regex
-    value: '\bgnutls_pubkey_(?:verify_[a-z_]+|encrypt_data)\s*\('
+    value: '\bgnutls_pubkey_(?:verify_[a-z0-9_]+|encrypt_data)\s*\('
     name: PUBLIC-KEY
     assetType: key
     scope: file
@@ -174,7 +174,7 @@ patterns:
   # CKM_* matches only in use position (after ( , = : ? | & case return): #define and enum definition lines are code points, not sites
   - signatureId: pk-libs-nss-rsa
     type: regex
-    value: '\bSECKEY_CreateRSAPrivateKey\s*\(|(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_RSA[A-Z0-9_]*\b'
+    value: '\bSECKEY_CreateRSAPrivateKey\s*\(|(?:(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_RSA[A-Z0-9_]*\b|\{[ \t]*CKM_RSA[A-Z0-9_]*\b[ \t]*,[ \t]*["0-9&a-z])'
     name: RSA
     scope: file
     evidence:
@@ -183,7 +183,7 @@ patterns:
 
   - signatureId: pk-libs-nss-ec
     type: regex
-    value: '\bSECKEY_CreateECPrivateKey\s*\(|(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_EC_[A-Z0-9_]+\b'
+    value: '\bSECKEY_CreateECPrivateKey\s*\(|(?:(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_EC_[A-Z0-9_]+\b|\{[ \t]*CKM_EC_[A-Z0-9_]+\b[ \t]*,[ \t]*["0-9&a-z])'
     name: EC
     scope: file
     evidence:
@@ -192,7 +192,7 @@ patterns:
 
   - signatureId: pk-libs-nss-ecdsa
     type: regex
-    value: '(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_ECDSA[A-Z0-9_]*\b'
+    value: '(?:(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_ECDSA[A-Z0-9_]*\b|\{[ \t]*CKM_ECDSA[A-Z0-9_]*\b[ \t]*,[ \t]*["0-9&a-z])'
     name: ECDSA
     usage: signature
     scope: file
@@ -202,7 +202,7 @@ patterns:
 
   - signatureId: pk-libs-nss-ecdh
     type: regex
-    value: '(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_ECDH1[A-Z0-9_]*\b'
+    value: '(?:(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_ECDH1[A-Z0-9_]*\b|\{[ \t]*CKM_ECDH1[A-Z0-9_]*\b[ \t]*,[ \t]*["0-9&a-z])'
     name: ECDH
     usage: key_exchange
     scope: file
@@ -212,7 +212,7 @@ patterns:
 
   - signatureId: pk-libs-nss-dh
     type: regex
-    value: '\bSECKEY_CreateDHPrivateKey\s*\(|(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_DH_[A-Z0-9_]+\b'
+    value: '\bSECKEY_CreateDHPrivateKey\s*\(|(?:(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_DH_[A-Z0-9_]+\b|\{[ \t]*CKM_DH_[A-Z0-9_]+\b[ \t]*,[ \t]*["0-9&a-z])'
     name: DH
     usage: key_exchange
     scope: file
@@ -222,7 +222,7 @@ patterns:
 
   - signatureId: pk-libs-nss-dsa
     type: regex
-    value: '(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_DSA[A-Z0-9_]*\b'
+    value: '(?:(?:[(,=:?|&][ \t]*|\b(?:case|return)[ \t]+)CKM_DSA[A-Z0-9_]*\b|\{[ \t]*CKM_DSA[A-Z0-9_]*\b[ \t]*,[ \t]*["0-9&a-z])'
     name: DSA
     usage: signature
     scope: file
@@ -242,7 +242,7 @@ patterns:
 
   - signatureId: pk-libs-sodium-x25519
     type: regex
-    value: '\bcrypto_(?:box|kx|scalarmult)(?:_[a-z0-9_]+)?\s*\('
+    value: '\bcrypto_(?:box|kx|scalarmult)(?:_(?:[a-z0-9_]*[a-df-rt-wyz0-9_]|(?:(?:|[a-z0-9_]*[a-df-z0-9_]|(?:(?:|[a-z0-9_]*[a-su-z0-9_]|(?:(?:|[a-z0-9_]*[a-xz0-9_]|(?:(?:|[a-z0-9_]*[ac-z0-9_]))y))t))e))s|(?:(?:|[a-z0-9_]*[a-uw-z0-9_]|(?:(?:|[a-z0-9_]*[a-hj-z0-9_]|(?:(?:|[a-z0-9_]*[a-su-z0-9_]|(?:(?:|[a-z0-9_]*[a-hj-z0-9_]|(?:(?:|[a-z0-9_]*[a-ln-z0-9_]|(?:(?:|[a-z0-9_]*[a-hj-z0-9_]|(?:(?:|[a-z0-9_]*[a-qs-z0-9_]|(?:(?:|[a-z0-9_]*[a-oq-z0-9_]))r))i))m))i))t))i))v))e|(?:(?:|[a-z0-9_]*[b-z0-9_]|(?:(?:|[a-z0-9_]*[a-ln-z0-9_]|(?:(?:|[a-z0-9_]*[a-z0-9]|(?:(?:|[a-z0-9_]*[a-rt-z0-9_]|(?:(?:|[a-z0-9_]*[a-df-z0-9_]|(?:(?:|[a-z0-9_]*[a-su-z0-9_]|(?:(?:|[a-z0-9_]*[a-xz0-9_]|(?:(?:|[a-z0-9_]*[ac-z0-9_]))y))t))e))s))_))m))a))x))?\s*\('
     name: X25519
     usage: key_exchange
     scope: file
@@ -252,7 +252,7 @@ patterns:
 
   - signatureId: pk-libs-sodium-ed25519
     type: regex
-    value: '\bcrypto_sign(?:_[a-z0-9_]+)?\s*\('
+    value: '\bcrypto_sign(?:_(?:|[a-z0-9_]*[a-df-rt-wyz0-9_]|(?:(?:|[a-z0-9_]*[a-df-z0-9_]|(?:(?:|[a-z0-9_]*[a-su-z0-9_]|(?:(?:|[a-z0-9_]*[a-xz0-9_]|(?:(?:|[a-z0-9_]*[ac-z0-9_]))y))t))e))s|(?:(?:|[a-z0-9_]*[a-uw-z0-9_]|(?:(?:|[a-z0-9_]*[a-hj-z0-9_]|(?:(?:|[a-z0-9_]*[a-su-z0-9_]|(?:(?:|[a-z0-9_]*[a-hj-z0-9_]|(?:(?:|[a-z0-9_]*[a-ln-z0-9_]|(?:(?:|[a-z0-9_]*[a-hj-z0-9_]|(?:(?:|[a-z0-9_]*[a-qs-z0-9_]|(?:(?:|[a-z0-9_]*[a-oq-z0-9_]))r))i))m))i))t))i))v))e|(?:(?:|[a-z0-9_]*[b-z0-9_]|(?:(?:|[a-z0-9_]*[a-ln-z0-9_]|(?:(?:|[a-z0-9_]*[a-z0-9]|(?:(?:|[a-z0-9_]*[a-rt-z0-9_]|(?:(?:|[a-z0-9_]*[a-df-z0-9_]|(?:(?:|[a-z0-9_]*[a-su-z0-9_]|(?:(?:|[a-z0-9_]*[a-xz0-9_]|(?:(?:|[a-z0-9_]*[ac-z0-9_]))y))t))e))s))_))m))a))x))?\s*\('
     name: Ed25519
     usage: signature
     scope: file
