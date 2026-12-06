@@ -23,5 +23,13 @@ pub fn curves(name: Nid) -> Result<(), openssl::error::ErrorStack> {
     let _field = EcGroup::from_curve_name(self.nid)?; // mirasec:expect EC
     let _call = EcGroup::from_curve_name(curve.nid())?; // mirasec:expect EC
     let _unk = EcGroup::from_curve_name(Nid::SM2)?; // mirasec:expect EC
+    let _const = EcGroup::from_curve_name(CURVE)?; // mirasec:expect EC
+    let _assoc = EcGroup::from_curve_name(Self::NID)?; // mirasec:expect EC
+    let _call = EcGroup::from_curve_name(f(a))?; // mirasec:expect EC
+    let _deref = EcGroup::from_curve_name(*nid)?; // mirasec:expect EC
+    let _refd = EcGroup::from_curve_name(&nid)?; // mirasec:expect EC
+    let _index = EcGroup::from_curve_name(cfg.curves[0])?; // mirasec:expect EC
+    let _match = EcGroup::from_curve_name(match bits { 256 => Nid::X9_62_PRIME256V1, _ => Nid::SECP384R1 })?; // mirasec:expect EC
+    let _trail = EcGroup::from_curve_name(name,)?; // mirasec:expect EC
     Ok(())
 }
