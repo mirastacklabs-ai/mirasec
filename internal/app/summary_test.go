@@ -1,0 +1,86 @@
+package app
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	uuid "github.com/gofrs/uuid/v5"
+	"github.com/mirastacklabs-ai/mirasec/pkg/models"
+)
+
+func TestSummary_OrdersByPriority(t *testing.T) {
+	a := newTestApp(t, t.TempDir())
+	ctx := context.Background()
+	scanID := uuid.Must(uuid.NewV4())
+	now := time.Now().UTC()
+	if err := a.Store.CreateScanJob(ctx, models.ScanJob{ID: scanID, ProjectIdentifier: "p", Status: models.ScanStatusCompleted, CreatedAt: now,
+		Metadata: map[string]any{"scanType": "sourcecode"}}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(name, prio string, vulnerable bool, file string, line int) {
+		asset := models.CryptoAsset{ID: uuid.Must(uuid.NewV4()), ScanID: scanID, AssetType: "algorithm", Name: name, Usage: "signature",
+			Evidence: []models.Evidence{{File: file, LineStart: line}}, DiscoveredAt: now}
+		if err := a.Store.CreateCryptoAsset(ctx, asset); err != nil {
+			t.Fatal(err)
+		}
+		f := models.QuantumFinding{ID: uuid.Must(uuid.NewV4()), ScanID: scanID, AssetID: asset.ID, Vulnerable: vulnerable, Reason: "r-" + name,
+			Priority: prio, RecommendedTarget: "ML-DSA"}
+		if err := a.Store.CreateQuantumFinding(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("a-low", "low", true, "x.go", 1)
+	add("b-critical", "critical", true, "y.go", 22)
+	add("c-high", "high", true, "z.go", 3)
+	add("d-safe", "critical", false, "w.go", 4)
+
+	s, err := a.Summary(ctx, scanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Vulnerable != 3 || s.ByPriority["critical"] != 1 || s.ByPriority["high"] != 1 || s.ByPriority["low"] != 1 {
+		t.Fatalf("counts: %+v", s)
+	}
+	var got []string
+	for _, f := range s.Top {
+		got = append(got, f.Priority)
+	}
+	if len(got) != 3 || got[0] != "critical" || got[1] != "high" || got[2] != "low" {
+		t.Fatalf("order = %v", got)
+	}
+	if s.Top[0].Asset != "b-critical" || s.Top[0].Location != "y.go:22" || s.Top[0].RecommendedTarget != "ML-DSA" {
+		t.Fatalf("top[0] = %+v", s.Top[0])
+	}
+	if s.ScanType != "sourcecode" || s.Status != models.ScanStatusCompleted {
+		t.Fatalf("summary header: %+v", s)
+	}
+}
+
+func TestSummary_CapsTopAtTen(t *testing.T) {
+	a := newTestApp(t, t.TempDir())
+	ctx := context.Background()
+	scanID := uuid.Must(uuid.NewV4())
+	if err := a.Store.CreateScanJob(ctx, models.ScanJob{ID: scanID, Status: models.ScanStatusCompleted, CreatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 15; i++ {
+		id := uuid.Must(uuid.NewV4())
+		_ = a.Store.CreateCryptoAsset(ctx, models.CryptoAsset{ID: id, ScanID: scanID, Name: "n", DiscoveredAt: time.Now().UTC()})
+		_ = a.Store.CreateQuantumFinding(ctx, models.QuantumFinding{ID: uuid.Must(uuid.NewV4()), ScanID: scanID, AssetID: id, Vulnerable: true, Priority: "P1"})
+	}
+	s, err := a.Summary(ctx, scanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Vulnerable != 15 || len(s.Top) != 10 {
+		t.Fatalf("vulnerable=%d top=%d", s.Vulnerable, len(s.Top))
+	}
+}
+
+func TestStatus_UnknownScanIsError(t *testing.T) {
+	a := newTestApp(t, t.TempDir())
+	if _, err := a.Status(context.Background(), uuid.Must(uuid.NewV4())); err == nil {
+		t.Fatal("expected not-found error")
+	}
+}

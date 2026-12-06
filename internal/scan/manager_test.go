@@ -3,6 +3,7 @@ package scan
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -245,4 +246,132 @@ func TestScanRequest_PathIsNotDecodedFromJSON(t *testing.T) {
 	if req.Path != "" {
 		t.Fatalf("Path decoded from JSON: %q", req.Path)
 	}
+}
+
+// beatStore counts heartbeats on top of a real SQLite store.
+type queueStore interface {
+	store.Store
+	store.ScanJobQueue
+}
+
+type beatStore struct {
+	queueStore
+	beats atomic.Int32
+}
+
+func (b *beatStore) HeartbeatScanJob(ctx context.Context, id uuid.UUID, at time.Time) error {
+	b.beats.Add(1)
+	return b.queueStore.HeartbeatScanJob(ctx, id, at)
+}
+
+func TestHeartbeat_SetLeaseAfterStartTakesEffect(t *testing.T) {
+	bs := &beatStore{queueStore: newSQLite(t)}
+	pm := NewProcessManager(&fakeEngine{}, bs, nil, DispatchInline) // default lease 300s
+	release := make(chan struct{})
+	started := make(chan struct{})
+	pm.SetRunner(ScanTypeSourceCode, func(ctx context.Context, job models.ScanJob) error {
+		close(started)
+		<-release
+		return nil
+	})
+	id, _, err := pm.RequestScan(context.Background(), ScanRequest{ProjectIdentifier: "p", GitURL: "https://example.com/r.git"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	pm.SetLease(90 * time.Millisecond) // interval 30ms, set after the job started
+	deadline := time.Now().Add(5 * time.Second)
+	for bs.beats.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	close(release)
+	if bs.beats.Load() < 2 {
+		t.Fatalf("only %d heartbeats after SetLease", bs.beats.Load())
+	}
+	waitStatus(t, bs, id, models.ScanStatusCompleted)
+	_ = pm.Stop(context.Background())
+}
+
+func TestStop_QueueModeJobEndsFailedNotRunning(t *testing.T) {
+	st := newSQLite(t)
+	pm := NewProcessManager(&fakeEngine{}, st, bus.New(st.AppendEvent, 0), DispatchQueue)
+	started := make(chan struct{})
+	pm.SetRunner(ScanTypeSourceCode, func(ctx context.Context, job models.ScanJob) error {
+		close(started)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	id, _, err := pm.RequestScan(context.Background(), ScanRequest{ProjectIdentifier: "p", GitURL: "https://example.com/r.git"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, ok, err := st.ClaimPendingScanJob(context.Background(), time.Now().UTC(), 1)
+	if err != nil || !ok {
+		t.Fatalf("claim: %v %v", ok, err)
+	}
+	done := make(chan struct{})
+	go func() {
+		_ = pm.RunClaimedJob(context.Background(), *job) // caller ctx never ends: Stop must cancel it
+		close(done)
+	}()
+	<-started
+	_ = pm.Stop(context.Background()) // must wait for the claimed job
+	select {
+	case <-done:
+	default:
+		t.Fatal("Stop returned before the claimed job finished")
+	}
+	j, _ := st.GetScanJob(context.Background(), id)
+	if j.Status != models.ScanStatusFailed {
+		t.Fatalf("status %q, want FAILED", j.Status)
+	}
+}
+
+func TestRunClaimedJob_AfterStopErrors(t *testing.T) {
+	pm := NewProcessManager(&fakeEngine{}, newSQLite(t), nil, DispatchQueue)
+	_ = pm.Stop(context.Background())
+	if err := pm.RunClaimedJob(context.Background(), models.ScanJob{ID: uuid.Must(uuid.NewV4())}); err == nil {
+		t.Fatal("RunClaimedJob after Stop must error")
+	}
+}
+
+func TestCancelScan_MarksFailedCancelled(t *testing.T) {
+	st := newSQLite(t)
+	pm := NewProcessManager(&fakeEngine{}, st, nil, DispatchInline)
+	started := make(chan struct{})
+	pm.SetRunner(ScanTypeSourceCode, func(ctx context.Context, job models.ScanJob) error {
+		close(started)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	id, _, err := pm.RequestScan(context.Background(), ScanRequest{ProjectIdentifier: "p", GitURL: "https://example.com/r.git"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	if !pm.CancelScan(id) {
+		t.Fatal("CancelScan returned false for a running job")
+	}
+	waitStatus(t, st, id, models.ScanStatusFailed)
+	j, _ := st.GetScanJob(context.Background(), id)
+	if j.Metadata["error"] != "cancelled" {
+		t.Fatalf("metadata.error = %v, want cancelled", j.Metadata["error"])
+	}
+	if pm.CancelScan(id) {
+		t.Fatal("CancelScan must return false once the job is done")
+	}
+	_ = pm.Stop(context.Background())
+}
+
+func TestRunJob_FailureRecordsErrorInMetadata(t *testing.T) {
+	st := newSQLite(t)
+	pm := NewProcessManager(&fakeEngine{}, st, nil, DispatchInline)
+	pm.SetRunner(ScanTypeSourceCode, func(ctx context.Context, job models.ScanJob) error { return errors.New("boom") })
+	id, _, _ := pm.RequestScan(context.Background(), ScanRequest{ProjectIdentifier: "p", GitURL: "https://example.com/r.git"})
+	waitStatus(t, st, id, models.ScanStatusFailed)
+	j, _ := st.GetScanJob(context.Background(), id)
+	if j.Metadata["error"] != "boom" || j.Metadata["executor"] != "inline" {
+		t.Fatalf("metadata = %v", j.Metadata)
+	}
+	_ = pm.Stop(context.Background())
 }

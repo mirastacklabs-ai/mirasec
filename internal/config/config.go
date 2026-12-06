@@ -112,7 +112,8 @@ func (j JobQueueConfig) EffectiveBatchSize() int {
 
 // SQLiteConfig holds SQLite-specific settings.
 type SQLiteConfig struct {
-	// Path is the file path for the SQLite database.
+	// Path is the file path for the SQLite database. Empty (the default)
+	// means <data dir>/mirasec.db, resolved by internal/app.
 	Path string `yaml:"path"`
 	// WALMode enables WAL journal mode for better concurrency.
 	WALMode bool `yaml:"wal_mode"`
@@ -146,8 +147,8 @@ type MariaDBConfig struct {
 
 // SignaturesConfig controls on-disk signature seeding behavior.
 type SignaturesConfig struct {
-	// BaseDir is the path (relative to the binary working dir) where
-	// signature YAMLs are discovered. Defaults to `signatures/codescan`.
+	// BaseDir overrides the embedded signatures with a directory holding
+	// codescan/ and endpointscan/ subfolders. Empty uses the embedded set.
 	BaseDir string `yaml:"base_dir"`
 }
 
@@ -174,7 +175,7 @@ func Default() Config {
 		Server: ServerConfig{Name: "mirasec", Port: 8020, ShutdownTimeoutSeconds: 30},
 		Storage: StorageConfig{
 			Driver: "sqlite",
-			SQLite: SQLiteConfig{Path: "data/mirasec.db", WALMode: true, MaxOpenConns: 1},
+			SQLite: SQLiteConfig{WALMode: true, MaxOpenConns: 1},
 		},
 	}
 }
@@ -197,7 +198,22 @@ func Load(path string) (Config, error) {
 	default:
 		return cfg, fmt.Errorf("failed to read config %s: %w", path, err)
 	}
+	return cfg, applyEnv(&cfg)
+}
 
+// Resolve is like Load, but an empty path means defaults plus environment
+// overrides only: it never reads a config.yaml from the working directory.
+func Resolve(path string) (Config, error) {
+	if path == "" {
+		cfg := Default()
+		return cfg, applyEnv(&cfg)
+	}
+	return Load(path)
+}
+
+// applyEnv layers the MIRASEC_* environment overrides over cfg.
+func applyEnv(c *Config) error {
+	cfg := c
 	if v := os.Getenv("MIRASEC_STORAGE_DRIVER"); v != "" {
 		cfg.Storage.Driver = v
 	}
@@ -207,14 +223,14 @@ func Load(path string) (Config, error) {
 	if v := os.Getenv("MIRASEC_SQLITE_WAL_MODE"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			return cfg, fmt.Errorf("invalid MIRASEC_SQLITE_WAL_MODE: %w", err)
+			return fmt.Errorf("invalid MIRASEC_SQLITE_WAL_MODE: %w", err)
 		}
 		cfg.Storage.SQLite.WALMode = b
 	}
 	if v := os.Getenv("MIRASEC_SQLITE_MAX_OPEN_CONNS"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			return cfg, fmt.Errorf("invalid MIRASEC_SQLITE_MAX_OPEN_CONNS: %w", err)
+			return fmt.Errorf("invalid MIRASEC_SQLITE_MAX_OPEN_CONNS: %w", err)
 		}
 		cfg.Storage.SQLite.MaxOpenConns = n
 	}
@@ -224,28 +240,28 @@ func Load(path string) (Config, error) {
 	if v := os.Getenv("MIRASEC_JOB_QUEUE_WORKERS"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			return cfg, fmt.Errorf("invalid MIRASEC_JOB_QUEUE_WORKERS: %w", err)
+			return fmt.Errorf("invalid MIRASEC_JOB_QUEUE_WORKERS: %w", err)
 		}
 		cfg.Storage.JobQueue.Workers = n
 	}
 	if v := os.Getenv("MIRASEC_JOB_QUEUE_POLL_INTERVAL_MS"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			return cfg, fmt.Errorf("invalid MIRASEC_JOB_QUEUE_POLL_INTERVAL_MS: %w", err)
+			return fmt.Errorf("invalid MIRASEC_JOB_QUEUE_POLL_INTERVAL_MS: %w", err)
 		}
 		cfg.Storage.JobQueue.PollIntervalMS = n
 	}
 	if v := os.Getenv("MIRASEC_JOB_QUEUE_CLAIM_LEASE_SECONDS"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			return cfg, fmt.Errorf("invalid MIRASEC_JOB_QUEUE_CLAIM_LEASE_SECONDS: %w", err)
+			return fmt.Errorf("invalid MIRASEC_JOB_QUEUE_CLAIM_LEASE_SECONDS: %w", err)
 		}
 		cfg.Storage.JobQueue.ClaimLeaseSeconds = n
 	}
 	if v := os.Getenv("MIRASEC_JOB_QUEUE_BATCH_SIZE"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			return cfg, fmt.Errorf("invalid MIRASEC_JOB_QUEUE_BATCH_SIZE: %w", err)
+			return fmt.Errorf("invalid MIRASEC_JOB_QUEUE_BATCH_SIZE: %w", err)
 		}
 		cfg.Storage.JobQueue.BatchSize = n
 	}
@@ -253,5 +269,5 @@ func Load(path string) (Config, error) {
 		cfg.Signatures.BaseDir = v
 	}
 
-	return cfg, nil
+	return nil
 }

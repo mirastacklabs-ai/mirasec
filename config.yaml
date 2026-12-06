@@ -6,7 +6,7 @@ server:
 storage:
   driver: sqlite  # 'sqlite' | 'mariadb'
   sqlite:
-    path: "data/mirasec.db"
+    # path: ""  # default: <data dir>/mirasec.db (MIRASEC_DATA_DIR / --data-dir)
     wal_mode: true
     max_open_conns: 1
     conn_max_lifetime_seconds: 0
@@ -19,7 +19,7 @@ storage:
     dsn: ""  # e.g. "user:pass@tcp(localhost:3306)/mirasec?parseTime=true"
 
 signatures:
-  base_dir: "signatures/codescan"
+  # base_dir: ""  # empty = embedded signatures; or a dir with codescan/ and endpointscan/
 
 quantum:
   policy_path: ""  # empty = policy embedded in the binary

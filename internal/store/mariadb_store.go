@@ -471,7 +471,19 @@ func (s *mariadbStore) GetCBOMByObjectID(ctx context.Context, id uuid.UUID) (*mo
 	return env, err
 }
 
+// UpdateScanMetadata merges metadata into the job's existing metadata
+// (top-level keys; the given values win).
 func (s *mariadbStore) UpdateScanMetadata(ctx context.Context, scanID uuid.UUID, metadata map[string]any) error {
+	if cur, err := s.GetScanJob(ctx, scanID); err == nil && cur != nil && len(cur.Metadata) > 0 {
+		merged := make(map[string]any, len(cur.Metadata)+len(metadata))
+		for k, v := range cur.Metadata {
+			merged[k] = v
+		}
+		for k, v := range metadata {
+			merged[k] = v
+		}
+		metadata = merged
+	}
 	m, err := marshalJSON(metadata)
 	if err != nil {
 		return fmt.Errorf("marshal metadata: %w", err)

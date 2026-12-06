@@ -67,6 +67,7 @@ type ProcessManager struct {
 	closed    bool
 	lease     time.Duration
 	wg        sync.WaitGroup
+	jobs      map[uuid.UUID]context.CancelCauseFunc // running jobs by scan ID
 }
 
 // defaultLease is the liveness lease used until SetLease overrides it.
@@ -78,7 +79,7 @@ const terminalWriteTimeout = 10 * time.Second
 // NewProcessManager constructs a manager backed by the provided dependencies.
 // b may be nil, in which case events are persisted straight to the store.
 func NewProcessManager(e engine.Engine, s store.Store, b *bus.Bus, d Dispatch) *ProcessManager {
-	pm := &ProcessManager{engine: e, store: s, bus: b, dispatch: d, runners: map[string]Runner{}, lease: defaultLease}
+	pm := &ProcessManager{engine: e, store: s, bus: b, dispatch: d, runners: map[string]Runner{}, lease: defaultLease, jobs: map[uuid.UUID]context.CancelCauseFunc{}}
 	pm.workerCtx, pm.cancel = context.WithCancel(context.Background())
 	pm.runners[ScanTypeSourceCode] = pm.runSourceJob
 	pm.runners[ScanTypeEndpoint] = pm.runEndpointJob
@@ -90,6 +91,13 @@ func (pm *ProcessManager) SetRunner(scanType string, r Runner) {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
 	pm.runners[scanType] = r
+}
+
+// Lease returns the liveness lease currently in effect.
+func (pm *ProcessManager) Lease() time.Duration {
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+	return pm.lease
 }
 
 // SetLease sets the liveness lease; running jobs heartbeat every lease/3.
@@ -107,10 +115,33 @@ func (pm *ProcessManager) SetEndpointDetector(d *endpoint.EndpointDetector) {
 	pm.endpointDetector = d
 }
 
+// errCancelled is the cancellation cause set by CancelScan.
+var errCancelled = errors.New("cancelled")
+
 // RunClaimedJob executes a job that a queue worker has already transitioned to
-// running.
+// running. Stop cancels it and waits for it to finish; after Stop it errors.
 func (pm *ProcessManager) RunClaimedJob(ctx context.Context, job models.ScanJob) error {
+	pm.mu.Lock()
+	if pm.closed {
+		pm.mu.Unlock()
+		return errManagerStopped
+	}
+	pm.wg.Add(1)
+	pm.mu.Unlock()
+	defer pm.wg.Done()
 	return pm.runJob(ctx, job)
+}
+
+// CancelScan cancels a job running in this process. It reports whether a
+// running job was found; the job ends failed with metadata error "cancelled".
+func (pm *ProcessManager) CancelScan(id uuid.UUID) bool {
+	pm.mu.RLock()
+	cancel, ok := pm.jobs[id]
+	pm.mu.RUnlock()
+	if ok {
+		cancel(errCancelled)
+	}
+	return ok
 }
 
 // Start readies the store schema and binds the manager's base context to ctx.
@@ -311,6 +342,19 @@ func (pm *ProcessManager) launch(ctx context.Context, job models.ScanJob, failMs
 
 func (pm *ProcessManager) runJob(ctx context.Context, job models.ScanJob) error {
 	logging.Logger.Infow("starting scan job", "scanId", job.ID.String())
+	// The job ends with the caller's context, with Stop, or with CancelScan.
+	ctx, cancel := context.WithCancelCause(ctx)
+	pm.mu.Lock()
+	stopOnClose := context.AfterFunc(pm.workerCtx, func() { cancel(nil) })
+	pm.jobs[job.ID] = cancel
+	pm.mu.Unlock()
+	defer func() {
+		stopOnClose()
+		pm.mu.Lock()
+		delete(pm.jobs, job.ID)
+		pm.mu.Unlock()
+		cancel(nil)
+	}()
 	start := time.Now().UTC()
 	pm.updateStatus(ctx, job.ID, models.ScanStatusRunning, &start, nil)
 
@@ -323,20 +367,46 @@ func (pm *ProcessManager) runJob(ctx context.Context, job models.ScanJob) error 
 	}
 
 	stopBeat := pm.startHeartbeat(ctx, job.ID)
+	defer stopBeat()
 	err := pm.execute(ctx, job, scanType)
 	stopBeat()
 
 	finish := time.Now().UTC()
 	status := models.ScanStatusCompleted
-	if err != nil {
-		status = models.ScanStatusFailed
-	}
 	// The terminal write must survive cancellation of the job context (Stop).
 	tctx, tcancel := context.WithTimeout(context.WithoutCancel(ctx), terminalWriteTimeout)
 	defer tcancel()
+	if err != nil {
+		status = models.ScanStatusFailed
+		reason := err.Error()
+		if errors.Is(context.Cause(ctx), errCancelled) {
+			reason = errCancelled.Error()
+		}
+		pm.recordError(tctx, job.ID, reason)
+	}
 	pm.finishJob(tctx, job.ID, status, finish)
 	logging.Logger.Infow("scan job finished", "scanId", job.ID.String(), "status", status, "duration", finish.Sub(start))
 	return err
+}
+
+// recordError stores the failure reason in the job metadata so status queries
+// can report it. It runs before the terminal status write.
+func (pm *ProcessManager) recordError(ctx context.Context, id uuid.UUID, reason string) {
+	if pm.store == nil {
+		return
+	}
+	j, err := pm.store.GetScanJob(ctx, id)
+	if err != nil || j == nil {
+		return
+	}
+	meta := make(map[string]any, len(j.Metadata)+1)
+	for k, v := range j.Metadata {
+		meta[k] = v
+	}
+	meta["error"] = reason
+	if err := pm.store.UpdateScanMetadata(ctx, id, meta); err != nil {
+		logging.Logger.Warnw("failed to record scan error", "scanId", id.String(), "error", err)
+	}
 }
 
 // execute routes a job to the runner registered for its scan type.
@@ -524,35 +594,42 @@ func (pm *ProcessManager) runEndpointJob(ctx context.Context, job models.ScanJob
 }
 
 // startHeartbeat refreshes the job's liveness timestamp every lease/3 until the
-// returned stop function is called.
+// returned stop function is called. The lease is re-read on every check, so a
+// SetLease after the job started takes effect within a second.
 func (pm *ProcessManager) startHeartbeat(ctx context.Context, id uuid.UUID) func() {
 	q, ok := pm.store.(store.ScanJobQueue)
 	if !ok {
 		return func() {}
 	}
-	pm.mu.RLock()
-	interval := pm.lease / 3
-	pm.mu.RUnlock()
-	if interval <= 0 {
-		interval = defaultLease / 3
+	interval := func() time.Duration {
+		pm.mu.RLock()
+		defer pm.mu.RUnlock()
+		return pm.lease / 3
 	}
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		t := time.NewTicker(interval)
-		defer t.Stop()
+		last := time.Now()
 		for {
+			wait := interval()
+			if wait <= 0 || wait > time.Second {
+				wait = time.Second
+			}
 			select {
 			case <-stop:
 				return
-			case <-t.C:
-				hctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), terminalWriteTimeout)
-				if err := q.HeartbeatScanJob(hctx, id, time.Now().UTC()); err != nil {
-					logging.Logger.Warnw("scan heartbeat failed", "scanId", id.String(), "error", err)
-				}
-				cancel()
+			case <-time.After(wait):
 			}
+			if time.Since(last) < interval() {
+				continue
+			}
+			last = time.Now()
+			hctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), terminalWriteTimeout)
+			if err := q.HeartbeatScanJob(hctx, id, time.Now().UTC()); err != nil {
+				logging.Logger.Warnw("scan heartbeat failed", "scanId", id.String(), "error", err)
+			}
+			cancel()
 		}
 	}()
 	var once sync.Once

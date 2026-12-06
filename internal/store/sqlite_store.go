@@ -231,7 +231,11 @@ func (s *sqliteStore) EnsureSchema(ctx context.Context) error {
 		return fmt.Errorf("inspect scan_jobs: %w", err)
 	}
 	if hasHeartbeat == 0 {
-		if _, err := s.db.ExecContext(ctx, "ALTER TABLE scan_jobs ADD COLUMN heartbeat_at TEXT"); err != nil {
+		if afterHeartbeatCheck != nil {
+			afterHeartbeatCheck()
+		}
+		// Another process starting on the same file may have added it first.
+		if _, err := s.db.ExecContext(ctx, "ALTER TABLE scan_jobs ADD COLUMN heartbeat_at TEXT"); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
 			return fmt.Errorf("add heartbeat_at: %w", err)
 		}
 	}
@@ -508,7 +512,19 @@ func (s *sqliteStore) GetCBOMByObjectID(ctx context.Context, id uuid.UUID) (*mod
 	return env, err
 }
 
+// UpdateScanMetadata merges metadata into the job's existing metadata
+// (top-level keys; the given values win).
 func (s *sqliteStore) UpdateScanMetadata(ctx context.Context, scanID uuid.UUID, metadata map[string]any) error {
+	if cur, err := s.GetScanJob(ctx, scanID); err == nil && cur != nil && len(cur.Metadata) > 0 {
+		merged := make(map[string]any, len(cur.Metadata)+len(metadata))
+		for k, v := range cur.Metadata {
+			merged[k] = v
+		}
+		for k, v := range metadata {
+			merged[k] = v
+		}
+		metadata = merged
+	}
 	m, err := marshalJSON(metadata)
 	if err != nil {
 		return fmt.Errorf("marshal metadata: %w", err)
@@ -1440,3 +1456,7 @@ func scanSignature(row Scannable) (*Signature, error) {
 	}
 	return &sig, nil
 }
+
+// afterHeartbeatCheck is a test hook that runs between the heartbeat_at column
+// check and its ALTER, to simulate a second process upgrading the same file.
+var afterHeartbeatCheck func()

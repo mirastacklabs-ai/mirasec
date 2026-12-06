@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -1153,5 +1154,99 @@ func TestClaim_InlineRowsDoNotStarveQueueJob(t *testing.T) {
 	job, ok, err := st.ClaimPendingScanJob(ctx, time.Now().UTC(), limit)
 	if err != nil || !ok || job.ID != q {
 		t.Fatalf("claim: job=%v ok=%v err=%v", job, ok, err)
+	}
+}
+
+func TestEnsureSchema_ToleratesConcurrentHeartbeatColumn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	createLegacyDB(t, path)
+	st, err := NewSQLiteStore(config.SQLiteConfig{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	// Simulate a second process adding the column between our check and ALTER.
+	afterHeartbeatCheck = func() {
+		if _, err := st.db.Exec("ALTER TABLE scan_jobs ADD COLUMN heartbeat_at TEXT"); err != nil {
+			t.Errorf("simulated peer alter: %v", err)
+		}
+	}
+	defer func() { afterHeartbeatCheck = nil }()
+	if err := st.EnsureSchema(context.Background()); err != nil {
+		t.Fatalf("EnsureSchema must tolerate duplicate column: %v", err)
+	}
+}
+
+func createLegacyDB(t *testing.T, path string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	_, err = db.Exec(`CREATE TABLE scan_jobs (
+		scan_id TEXT PRIMARY KEY, git_url TEXT, project_identifier TEXT, branch TEXT, revision TEXT,
+		status TEXT NOT NULL DEFAULT 'pending', requested_by TEXT, created_at TEXT NOT NULL,
+		started_at TEXT, finished_at TEXT, metadata_json TEXT)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLegacyDB_RunningRowRequeuedByStartedAt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	createLegacyDB(t, path)
+	raw, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
+	id := "22222222-2222-2222-2222-222222222222"
+	if _, err := raw.Exec(`INSERT INTO scan_jobs (scan_id, status, created_at, started_at, metadata_json) VALUES (?, 'RUNNING', ?, ?, '{}')`, id, old, old); err != nil {
+		t.Fatal(err)
+	}
+	_ = raw.Close()
+
+	st, err := NewSQLiteStore(config.SQLiteConfig{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	for i := 0; i < 2; i++ {
+		if err := st.EnsureSchema(context.Background()); err != nil {
+			t.Fatalf("EnsureSchema #%d: %v", i+1, err)
+		}
+	}
+	n, err := st.RequeueStaleRunningScanJobs(context.Background(), time.Now().UTC().Add(-time.Minute))
+	if err != nil || n != 1 {
+		t.Fatalf("requeued %d, err %v; want 1", n, err)
+	}
+	j, _ := st.GetScanJob(context.Background(), uuid.Must(uuid.FromString(id)))
+	if j == nil || j.Status != models.ScanStatusPending {
+		t.Fatalf("job after requeue: %+v", j)
+	}
+}
+
+func TestSQLiteUpdateScanMetadata_MergesIntoExisting(t *testing.T) {
+	st, err := NewSQLiteStore(config.SQLiteConfig{Path: filepath.Join(t.TempDir(), "t.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	ctx := context.Background()
+	if err := st.EnsureSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.Must(uuid.NewV4())
+	if err := st.CreateScanJob(ctx, models.ScanJob{ID: id, Status: models.ScanStatusPending, CreatedAt: time.Now().UTC(),
+		Metadata: map[string]any{"scanType": "sourcecode", "executor": "inline"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateScanMetadata(ctx, id, map[string]any{"cbomId": "c1", "executor": "inline"}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := st.GetScanJob(ctx, id)
+	if got.Metadata["scanType"] != "sourcecode" || got.Metadata["cbomId"] != "c1" || got.Metadata["executor"] != "inline" {
+		t.Fatalf("metadata not merged: %v", got.Metadata)
 	}
 }

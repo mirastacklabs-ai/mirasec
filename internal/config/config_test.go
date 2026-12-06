@@ -215,8 +215,8 @@ func TestLoad_EmptyConfigResolvesToSQLite(t *testing.T) {
 	if cfg.Storage.Driver != "sqlite" || cfg.Storage.NormalizedDriver() != "sqlite" {
 		t.Fatalf("driver = %q, want sqlite", cfg.Storage.Driver)
 	}
-	if cfg.Storage.SQLite.Path == "" {
-		t.Fatal("sqlite path should default")
+	if cfg.Storage.SQLite.Path != "" {
+		t.Fatalf("sqlite path must stay unset so the app derives it from the data dir, got %q", cfg.Storage.SQLite.Path)
 	}
 	if d := Default().Storage.Driver; d != "sqlite" {
 		t.Fatalf("Default driver = %q", d)
@@ -241,5 +241,35 @@ func TestLoad_EmptyPathMissingFileUsesDefaultsAndEnv(t *testing.T) {
 func TestLoad_ExplicitMissingPathIsError(t *testing.T) {
 	if _, err := Load(filepath.Join(t.TempDir(), "nope.yaml")); err == nil {
 		t.Fatal("expected error for explicit missing path")
+	}
+}
+
+func TestResolve_IgnoresCwdConfigAndAppliesEnv(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("server:\n  port: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MIRASEC_SQLITE_PATH", "/tmp/x.db")
+	cfg, err := Resolve("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.Port != 8020 || cfg.Storage.SQLite.Path != "/tmp/x.db" {
+		t.Fatalf("cwd config.yaml leaked or env ignored: port=%d path=%q", cfg.Server.Port, cfg.Storage.SQLite.Path)
+	}
+}
+
+func TestResolve_FileOverDefaultsAndMissingFileErrors(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "c.yaml")
+	if err := os.WriteFile(p, []byte("server:\n  port: 9\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Resolve(p)
+	if err != nil || cfg.Server.Port != 9 || cfg.Storage.Driver != "sqlite" {
+		t.Fatalf("cfg=%+v err=%v", cfg.Server, err)
+	}
+	if _, err := Resolve(filepath.Join(t.TempDir(), "nope.yaml")); err == nil {
+		t.Fatal("missing explicit file must error")
 	}
 }
