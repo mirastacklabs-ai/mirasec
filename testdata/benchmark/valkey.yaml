@@ -17,9 +17,9 @@ method:
     - 'EVP_PKEY|get_pubkey|SSL_CTX_use|tmp_ in src/tls.c and src/cli_common.c (manual review)'
   candidates: 26
 decisions:
-  - {id: d-free, match: '\b(DH|RSA|EC_KEY|DSA)_free\b', verdict: not-a-site, why: lifecycle call}
-  - {id: d-get-pubkey, match: 'X509_get_pubkey', verdict: not-a-site, why: accessor that extracts a key from a certificate, not a listed API}
-  - {id: d-pkey-type, match: 'EVP_PKEY \*', verdict: not-a-site, why: type-only reference}
+  - {id: d-free, match: '\b(DH|RSA|EC_KEY|DSA)_free\b', verdict: not-a-site, why: "lifecycle call"}
+  - {id: d-get-pubkey, match: 'X509_get_pubkey', verdict: not-a-site, why: "accessor that extracts a key from a certificate, not a listed API"}
+  - {id: d-pkey-type, match: 'EVP_PKEY \*', verdict: not-a-site, why: "type-only reference"}
 sites:
   - {path: src/cli_common.c, line: 66, asset: "TLS-KEX-LIBRARY-DEFAULT", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_new, no groups configured in this file"}
   - {path: src/cli_common.c, line: 86, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_use_certificate_chain_file, operator-chosen client cert"}
@@ -45,10 +45,10 @@ sites:
 rejected:
   - {path: src/config.c, line: 3725, why: "tls-dh-params-file is a config-option declaration (Ruling R3); the gated DH site is tls.c SSL_CTX_set_tmp_dh"}
   - {path: src/tls.c, line: 814, why: "preprocessor feature test defined(SSL_CTX_set_ecdh_auto), not a call (the call is line 815)"}
-  - {path: src/tls.c, line: 1529, why: X509_verify_cert_error_string is an error-text getter}
-  - {path: src/tls.c, line: 863, why: DH_free lifecycle}
-  - {path: src/tls.c, line: 867, why: DH_free lifecycle}
-  - {path: src/tls.c, line: 663, why: X509_get_pubkey accessor}
-  - {path: src/tls.c, line: 680, why: X509_get_pubkey accessor}
-  - {path: src/tls.c, line: 617, why: type-only EVP_PKEY reference}
+  - {path: src/tls.c, line: 1529, why: "X509_verify_cert_error_string is an error-text getter"}
+  - {path: src/tls.c, line: 863, why: "DH_free lifecycle"}
+  - {path: src/tls.c, line: 867, why: "DH_free lifecycle"}
+  - {path: src/tls.c, line: 663, why: "X509_get_pubkey accessor"}
+  - {path: src/tls.c, line: 680, why: "X509_get_pubkey accessor"}
+  - {path: src/tls.c, line: 617, why: "type-only EVP_PKEY reference"}
 falsePositives: []

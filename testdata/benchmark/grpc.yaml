@@ -18,12 +18,12 @@ method:
     - '[A-Z0-9]_(RSA|ECDSA|ED25519|EDDSA|DSA|ELG|ELGAMAL|DH|ECDH|X25519)\b|\b(RSA|ECDSA|DSA|EDDSA|Ed25519|ED25519|ECDH|ElGamal)\b'
   candidates: 155
 decisions:
-  - {id: d-free, match: '\b(RSA|DH|EC_KEY|DSA|EVP_PKEY|ECDSA_SIG)_free\b', verdict: not-a-site, why: lifecycle call}
-  - {id: d-ctx-in-groups-file, match: 'SSL_CTX_new in ssl_transport_security.cc', verdict: not-a-site, why: file has groups sites, context creation is not a site}
-  - {id: d-wrapper-enums, match: 'enumerator definitions and GRPC_TLS_GROUP_\w+ case labels', verdict: not-a-site, why: enum definitions are code points; group enumerators are represented by their group-name literals (known gap, reported). SSL_SIGN_* and GRPC_TLS_SIGNATURE_ALGORITHM_* case labels naming RSA/ECDSA ARE sites (added after designing the heuristic, see commit)}
-  - {id: d-sigalg-strings, match: '"(rsa_|ecdsa_)\w+"', verdict: not-a-site, why: IANA signature scheme names are not group literals; operator list reaches the engine only through the set1_sigalgs call}
-  - {id: d-accessors, match: 'X509_get_pubkey|EVP_PKEY_(cmp|eq|fromdata\w*)|ECDSA_SIG_get0|i2d_X509_NAME|X509_verify_cert\b|PEM_read_bio_X509_CRL', verdict: not-a-site, why: accessors, comparisons, name encoding, chain validation and CRL parsing are not listed public-key APIs}
-  - {id: d-log-strings, match: 'LOG\(.*\) << ".*(EVP_|SSL_CTX_)\w+', verdict: not-a-site, why: names inside log or error strings}
+  - {id: d-free, match: '\b(RSA|DH|EC_KEY|DSA|EVP_PKEY|ECDSA_SIG)_free\b', verdict: not-a-site, why: "lifecycle call"}
+  - {id: d-ctx-in-groups-file, match: 'SSL_CTX_new in ssl_transport_security.cc', verdict: not-a-site, why: "file has groups sites, context creation is not a site"}
+  - {id: d-wrapper-enums, match: 'enumerator definitions and GRPC_TLS_GROUP_\w+ case labels', verdict: not-a-site, why: "enum definitions are code points; group enumerators are represented by their group-name literals (known gap, reported). SSL_SIGN_* and GRPC_TLS_SIGNATURE_ALGORITHM_* case labels naming RSA/ECDSA ARE sites (added after designing the heuristic, see commit)"}
+  - {id: d-sigalg-strings, match: '"(rsa_|ecdsa_)\w+"', verdict: not-a-site, why: "IANA signature scheme names are not group literals; operator list reaches the engine only through the set1_sigalgs call"}
+  - {id: d-accessors, match: 'X509_get_pubkey|EVP_PKEY_(cmp|eq|fromdata\w*)|ECDSA_SIG_get0|i2d_X509_NAME|X509_verify_cert\b|PEM_read_bio_X509_CRL', verdict: not-a-site, why: "accessors, comparisons, name encoding, chain validation and CRL parsing are not listed public-key APIs"}
+  - {id: d-log-strings, match: 'LOG\(.*\) << ".*(EVP_|SSL_CTX_)\w+', verdict: not-a-site, why: "names inside log or error strings"}
 sites:
   - {path: src/core/credentials/call/gdch_service_account/gdch_service_account_credentials.cc, line: 139, asset: "ECDSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "d2i_ECDSA_SIG decodes an ECDSA signature"}
   - {path: src/core/credentials/call/gdch_service_account/gdch_service_account_credentials.cc, line: 271, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "PEM_read_bio_PrivateKey"}
@@ -93,18 +93,18 @@ sites:
   - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 640, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label GRPC_TLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA384"}
   - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 642, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label GRPC_TLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA512"}
 rejected:
-  - {path: src/core/tsi/ssl_transport_security.cc, line: 115, why: comment}
-  - {path: src/core/tsi/ssl_transport_security.cc, line: 565, why: comment}
-  - {path: src/core/tsi/ssl_transport_security.cc, line: 621, why: log string}
-  - {path: src/core/tsi/ssl_transport_security.cc, line: 1578, why: log string}
-  - {path: src/core/tsi/ssl_transport_security.cc, line: 2176, why: X509_verify_cert is chain validation, not a listed API}
-  - {path: src/core/tsi/ssl_transport_security.cc, line: 3593, why: SSL_CTX_new in a file with groups sites}
-  - {path: src/core/tsi/ssl_transport_security.cc, line: 3799, why: SSL_CTX_new in a file with groups sites}
-  - {path: src/core/credentials/call/jwt/jwt_verifier.cc, line: 474, why: X509_get_pubkey accessor}
-  - {path: src/core/credentials/call/jwt/jwt_verifier.cc, line: 575, why: comment}
-  - {path: src/core/credentials/call/jwt/jwt_verifier.cc, line: 687, why: log string}
-  - {path: src/core/credentials/call/gdch_service_account/gdch_service_account_credentials.cc, line: 111, why: ECDSA_SIG_get0 accessor shim}
-  - {path: src/core/credentials/transport/tls/grpc_tls_crl_provider.cc, line: 100, why: CRL parsing is not a listed API}
-  - {path: src/core/credentials/transport/tls/grpc_tls_crl_provider.cc, line: 64, why: i2d_X509_NAME name encoding}
-  - {path: src/core/config/config_vars.cc, line: 157, why: cipher suite list string, not a group list}
+  - {path: src/core/tsi/ssl_transport_security.cc, line: 115, why: "comment"}
+  - {path: src/core/tsi/ssl_transport_security.cc, line: 565, why: "comment"}
+  - {path: src/core/tsi/ssl_transport_security.cc, line: 621, why: "log string"}
+  - {path: src/core/tsi/ssl_transport_security.cc, line: 1578, why: "log string"}
+  - {path: src/core/tsi/ssl_transport_security.cc, line: 2176, why: "X509_verify_cert is chain validation, not a listed API"}
+  - {path: src/core/tsi/ssl_transport_security.cc, line: 3593, why: "SSL_CTX_new in a file with groups sites"}
+  - {path: src/core/tsi/ssl_transport_security.cc, line: 3799, why: "SSL_CTX_new in a file with groups sites"}
+  - {path: src/core/credentials/call/jwt/jwt_verifier.cc, line: 474, why: "X509_get_pubkey accessor"}
+  - {path: src/core/credentials/call/jwt/jwt_verifier.cc, line: 575, why: "comment"}
+  - {path: src/core/credentials/call/jwt/jwt_verifier.cc, line: 687, why: "log string"}
+  - {path: src/core/credentials/call/gdch_service_account/gdch_service_account_credentials.cc, line: 111, why: "ECDSA_SIG_get0 accessor shim"}
+  - {path: src/core/credentials/transport/tls/grpc_tls_crl_provider.cc, line: 100, why: "CRL parsing is not a listed API"}
+  - {path: src/core/credentials/transport/tls/grpc_tls_crl_provider.cc, line: 64, why: "i2d_X509_NAME name encoding"}
+  - {path: src/core/config/config_vars.cc, line: 157, why: "cipher suite list string, not a group list"}
 falsePositives: []

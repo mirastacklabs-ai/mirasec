@@ -18,12 +18,12 @@ method:
     - '(?i) rsa|elg|dsa|public.key|pubkey in contrib/'
   candidates: 112
 decisions:
-  - {id: d-free, match: '\b(DH|RSA|EC_KEY|DSA)_free\b', verdict: not-a-site, why: lifecycle call}
-  - {id: d-ctx-in-groups-file, match: 'SSL_CTX_new in be-secure-openssl.c', verdict: not-a-site, why: file has a groups site (2163), context creation is not a site}
-  - {id: d-dsa-area, match: '\b\w*dsa_\w+', verdict: not-a-site, why: PostgreSQL dsa = dynamic shared area, unrelated to the signature algorithm}
-  - {id: d-pgp-enum, match: 'PGP_PUB_\w+ = \d+', verdict: not-a-site, why: protocol code point enum definition}
-  - {id: d-pgp-pub-case, match: '(case|!=)\s+PGP_PUB_(RSA|ELG|DSA)\w*', verdict: site, why: constant selects or compares a public-key algorithm}
-  - {id: d-mpi-fields, match: '\.(rsa|elg|dsa)\.', verdict: not-a-site, why: struct field access}
+  - {id: d-free, match: '\b(DH|RSA|EC_KEY|DSA)_free\b', verdict: not-a-site, why: "lifecycle call"}
+  - {id: d-ctx-in-groups-file, match: 'SSL_CTX_new in be-secure-openssl.c', verdict: not-a-site, why: "file has a groups site (2163), context creation is not a site"}
+  - {id: d-dsa-area, match: '\b\w*dsa_\w+', verdict: not-a-site, why: "PostgreSQL dsa = dynamic shared area, unrelated to the signature algorithm"}
+  - {id: d-pgp-enum, match: 'PGP_PUB_\w+ = \d+', verdict: not-a-site, why: "protocol code point enum definition"}
+  - {id: d-pgp-pub-case, match: '(case|!=)\s+PGP_PUB_(RSA|ELG|DSA)\w*', verdict: site, why: "constant selects or compares a public-key algorithm"}
+  - {id: d-mpi-fields, match: '\.(rsa|elg|dsa)\.', verdict: not-a-site, why: "struct field access"}
 sites:
   - {path: contrib/pgcrypto/pgp-info.c, line: 55, asset: "ElGamal", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "ElGamal OpenPGP code"}
   - {path: contrib/pgcrypto/pgp-info.c, line: 56, asset: "RSA", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA OpenPGP code"}
@@ -111,21 +111,21 @@ sites:
   - {path: src/interfaces/libpq/fe-secure-openssl.c, line: 1346, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_use_PrivateKey_file PEM"}
   - {path: src/interfaces/libpq/fe-secure-openssl.c, line: 1362, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_use_PrivateKey_file ASN1"}
 rejected:
-  - {path: contrib/pgcrypto/pgp.h, line: 66, why: enum type name, no algorithm}
-  - {path: contrib/pgcrypto/pgp.h, line: 68, why: enum definition of a code point}
-  - {path: contrib/pgcrypto/pgp.h, line: 69, why: enum definition of a code point}
-  - {path: contrib/pgcrypto/pgp.h, line: 70, why: enum definition of a code point}
-  - {path: contrib/pgcrypto/pgp.h, line: 71, why: enum definition of a code point}
-  - {path: contrib/pgcrypto/pgp.h, line: 72, why: enum definition of a code point}
-  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 106, why: comment}
-  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 133, why: comment}
-  - {path: contrib/pgcrypto/px.h, line: 77, why: error code define}
-  - {path: src/backend/libpq/be-secure-openssl.c, line: 1690, why: X509_verify_cert_error_string is an error-text getter}
-  - {path: src/backend/libpq/be-secure-openssl.c, line: 2337, why: comment}
-  - {path: src/interfaces/libpq/fe-secure-openssl.c, line: 394, why: comment}
-  - {path: src/interfaces/libpq/fe-secure-openssl.c, line: 1450, why: X509_verify_cert_error_string is an error-text getter}
+  - {path: contrib/pgcrypto/pgp.h, line: 66, why: "enum type name, no algorithm"}
+  - {path: contrib/pgcrypto/pgp.h, line: 68, why: "enum definition of a code point"}
+  - {path: contrib/pgcrypto/pgp.h, line: 69, why: "enum definition of a code point"}
+  - {path: contrib/pgcrypto/pgp.h, line: 70, why: "enum definition of a code point"}
+  - {path: contrib/pgcrypto/pgp.h, line: 71, why: "enum definition of a code point"}
+  - {path: contrib/pgcrypto/pgp.h, line: 72, why: "enum definition of a code point"}
+  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 106, why: "comment"}
+  - {path: contrib/pgcrypto/pgp-pubdec.c, line: 133, why: "comment"}
+  - {path: contrib/pgcrypto/px.h, line: 77, why: "error code define"}
+  - {path: src/backend/libpq/be-secure-openssl.c, line: 1690, why: "X509_verify_cert_error_string is an error-text getter"}
+  - {path: src/backend/libpq/be-secure-openssl.c, line: 2337, why: "comment"}
+  - {path: src/interfaces/libpq/fe-secure-openssl.c, line: 394, why: "comment"}
+  - {path: src/interfaces/libpq/fe-secure-openssl.c, line: 1450, why: "X509_verify_cert_error_string is an error-text getter"}
   - {path: src/include/libpq/libpq.h, line: 140, why: "DEFAULT_SSL_GROUPS \"none\" is not a group list"}
-  - {path: src/backend/utils/misc/guc.c, line: 195, why: GUC option name string, not a group list}
-  - {path: src/backend/libpq/be-secure-openssl.c, line: 406, why: SSL_CTX_new in a file with a groups site}
-  - {path: src/backend/libpq/be-secure-openssl.c, line: 666, why: SSL_CTX_new in a file with a groups site}
+  - {path: src/backend/utils/misc/guc.c, line: 195, why: "GUC option name string, not a group list"}
+  - {path: src/backend/libpq/be-secure-openssl.c, line: 406, why: "SSL_CTX_new in a file with a groups site"}
+  - {path: src/backend/libpq/be-secure-openssl.c, line: 666, why: "SSL_CTX_new in a file with a groups site"}
 falsePositives: []
