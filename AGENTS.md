@@ -28,7 +28,7 @@ Once the Makefile wraps these, use `make test`, `make lint` and `make secrets` i
 - Go 1.25, `gofmt` and `golangci-lint` clean.
 - Tests never touch real data stores or the network: use an in-memory or temp SQLite store and
   local TLS test servers. Tests needing nmap or the network sit behind the `integration` build tag.
-- Stable IDs are UUIDv5 (`github.com/gofrs/uuid/v5`).
+- Stable (content-derived) IDs are UUIDv5; submission and event IDs are UUIDv7 (`github.com/gofrs/uuid/v5`).
 - Dependencies: prefer Apache-2.0. Flag anything else in the PR and record it in `docs/licenses.md`.
 - No secrets in committed files. Local secrets go in a gitignored `.env.local`.
 - Stage files by name, never `git add .` or `git add -A`.

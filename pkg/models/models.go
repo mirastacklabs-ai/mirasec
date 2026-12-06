@@ -20,20 +20,26 @@ func NewScanID(repoURL, branch, revision string) uuid.UUID {
 	return uuid.NewV5(NamespaceUUID, name)
 }
 
-// NewScanIDFromSubmission returns a deterministic UUID for a scan request
-// based on the git URL, project identifier, and the submission time. This
-// ensures different submissions for the same repo/project at different
-// times receive distinct UUIDs while keeping the values deterministic when
-// the submission time is supplied.
+// NewEventID returns a random, time-ordered UUIDv7 for an event occurrence.
+// Event and submission IDs identify one occurrence, not content, so they must
+// never be derived from a clock reading: two occurrences in the same clock
+// tick would collide.
+func NewEventID() uuid.UUID {
+	id, err := uuid.NewV7()
+	if err != nil {
+		// crypto/rand failure is effectively fatal; fall back to a v4 rather than panic
+		return uuid.Must(uuid.NewV4())
+	}
+	return id
+}
+
+// NewScanIDFromSubmission returns a new, unique, time-ordered UUIDv7 for a scan
+// submission. A submission is an occurrence, not content, so the ID is random:
+// the same source and project submitted twice (even in the same clock tick)
+// get distinct IDs. The arguments are kept for caller compatibility and no
+// longer influence the result.
 func NewScanIDFromSubmission(gitURL, projectIdentifier string, submittedAt time.Time) uuid.UUID {
-	if projectIdentifier == "" {
-		projectIdentifier = "default"
-	}
-	if submittedAt.IsZero() {
-		submittedAt = time.Now().UTC()
-	}
-	name := fmt.Sprintf("scan:%s:%s:%s", gitURL, projectIdentifier, submittedAt.UTC().Format(time.RFC3339Nano))
-	return uuid.NewV5(NamespaceUUID, name)
+	return NewEventID()
 }
 
 // NewCBOMID returns a deterministic UUID for a CBOM envelope.

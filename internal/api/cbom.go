@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -46,7 +45,7 @@ func MakeCBOMHandler(store store.Store, cc cache.CacheClient) http.HandlerFunc {
 			http.Error(w, "invalid CycloneDX payload", http.StatusBadRequest)
 			return
 		}
-		scanID := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("scan:%s:%d", project, time.Now().UnixNano()))
+		scanID := models.NewEventID()
 		envelope, err := models.NewCBOMEnvelope(scanID, project, body, time.Now().UTC(), "")
 		if err != nil {
 			http.Error(w, "failed to build CBOM envelope", http.StatusInternalServerError)

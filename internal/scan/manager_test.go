@@ -316,14 +316,17 @@ func TestStop_QueueModeJobEndsFailedNotRunning(t *testing.T) {
 	}()
 	<-started
 	_ = pm.Stop(context.Background()) // must wait for the claimed job
-	select {
-	case <-done:
-	default:
-		t.Fatal("Stop returned before the claimed job finished")
-	}
+	// Stop returns when the job's wg slot is released, which happens just before
+	// RunClaimedJob returns to the goroutine above, so the guarantee to assert is
+	// the terminal write, not that goroutine's close(done).
 	j, _ := st.GetScanJob(context.Background(), id)
 	if j.Status != models.ScanStatusFailed {
-		t.Fatalf("status %q, want FAILED", j.Status)
+		t.Fatalf("Stop returned before the claimed job finished: status %q, want FAILED", j.Status)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("RunClaimedJob did not return")
 	}
 }
 

@@ -117,7 +117,7 @@ func (s *NmapScanner) Scan(ctx context.Context, subnet string, opts ScanOptions,
 
 		logging.Logger.Infow("host discovery complete", "liveHosts", len(liveHosts))
 		if publisher != nil {
-			evID := uuid.Must(uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("event:discovery:%s:%s", subnet, time.Now().UTC().Format(time.RFC3339))), nil)
+			evID := models.NewEventID()
 			_ = publisher(models.ProgressEvent{ID: evID, ScanID: uuid.Nil, Timestamp: time.Now().UTC(), Type: "discovery", Payload: map[string]any{"liveHosts": len(liveHosts)}})
 		}
 
@@ -234,7 +234,7 @@ func (s *NmapScanner) Scan(ctx context.Context, subnet string, opts ScanOptions,
 					}
 					// publish per-host progress
 					if publisher != nil {
-						evID := uuid.Must(uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("event:%s:%s", ipAddr, time.Now().UTC().Format(time.RFC3339))), nil)
+						evID := models.NewEventID()
 						ev := models.ProgressEvent{ID: evID, ScanID: uuid.Nil, Timestamp: time.Now().UTC(), Type: "host", Payload: map[string]any{"ip": ipAddr, "ports": endpoint.Ports}}
 						_ = publisher(ev)
 					}
@@ -343,7 +343,7 @@ func (s *NmapScanner) Scan(ctx context.Context, subnet string, opts ScanOptions,
 		}
 		// publish per-host progress
 		if publisher != nil {
-			evID := uuid.Must(uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("event:%s:%s", ipAddr, time.Now().UTC().Format(time.RFC3339))), nil)
+			evID := models.NewEventID()
 			ev := models.ProgressEvent{ID: evID, ScanID: uuid.Nil, Timestamp: time.Now().UTC(), Type: "host", Payload: map[string]any{"ip": ipAddr, "ports": endpoint.Ports}}
 			_ = publisher(ev)
 		}

@@ -197,15 +197,12 @@ func (pm *ProcessManager) RequestScan(ctx context.Context, req ScanRequest) (uui
 	if hasURL && req.Branch == "" {
 		req.Branch = "main"
 	}
-	// Include the API request timestamp and project identifier as part of
-	// the scan name used to generate the UUID. This ensures submissions
-	// are uniquely identified by gitUrl + projectIdentifier + submission time.
+	// Each submission gets a fresh time-ordered UUIDv7 scan ID.
 	ts := time.Now().UTC()
 	logging.Logger.Debugw("requesting source scan", "gitUrl", req.GitURL, "projectIdentifier", req.ProjectIdentifier, "requestedBy", req.RequestedBy, "branch", req.Branch, "revision", req.Revision)
 	scanID := models.NewScanIDFromSubmission(source, req.ProjectIdentifier, ts)
 	// Provisional CBOM ID (will be replaced by real CBOM id after generation)
-	cbomName := fmt.Sprintf("cbom:provisional:%s:%s", scanID.String(), ts)
-	cbomID := uuid.NewV5(models.NamespaceUUID, cbomName)
+	cbomID := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("cbom:provisional:%s", scanID.String()))
 	// ensure metadata contains provisional cbom id so it is persisted with the job
 	// copy caller metadata without the internal local-path keys, so only
 	// RequestScan can ever point a job at a folder
@@ -262,11 +259,11 @@ func (pm *ProcessManager) RequestEndpointScan(ctx context.Context, endpoint stri
 	if strings.TrimSpace(projectIdentifier) == "" {
 		projectIdentifier = endpoint
 	}
-	// Generate unique scan ID including timestamp to allow multiple scans of the same endpoint
+	// Each endpoint scan gets a fresh UUIDv7 so repeated scans of one endpoint never collide
 	ts := time.Now().UTC()
-	scanID := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("endpoint:%s:%s", endpoint, ts.Format(time.RFC3339Nano)))
-	// Deterministically derive reportID now so it can be returned to clients immediately
-	reportID := uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("endpointScanReport:%s:%s:%s", endpoint, ts.Format(time.RFC3339Nano), scanID.String()))
+	scanID := models.NewEventID()
+	// Allocate the reportID now so it can be returned to clients immediately
+	reportID := models.NewEventID()
 	job := models.ScanJob{
 		ID:                scanID,
 		GitURL:            "", // GitURL is for code scans only
@@ -370,6 +367,11 @@ func (pm *ProcessManager) runJob(ctx context.Context, job models.ScanJob) error 
 	defer stopBeat()
 	err := pm.execute(ctx, job, scanType)
 	stopBeat()
+	// Deregister before the terminal write: once a client can observe the final
+	// status, CancelScan must already report the job as gone.
+	pm.mu.Lock()
+	delete(pm.jobs, job.ID)
+	pm.mu.Unlock()
 
 	finish := time.Now().UTC()
 	status := models.ScanStatusCompleted
@@ -494,10 +496,10 @@ func (pm *ProcessManager) runEndpointJob(ctx context.Context, job models.ScanJob
 							ridUUID = parsed
 						} else {
 							logging.Logger.Warnw("invalid reportId in metadata, generating fallback report id", "scanId", job.ID.String(), "error", perr)
-							ridUUID = uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("endpointScanReport:%s:%s:%s", endpoint, time.Now().UTC().Format(time.RFC3339Nano), job.ID.String()))
+							ridUUID = models.NewEventID()
 						}
 					} else {
-						ridUUID = uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("endpointScanReport:%s:%s:%s", endpoint, time.Now().UTC().Format(time.RFC3339Nano), job.ID.String()))
+						ridUUID = models.NewEventID()
 					}
 					rep := models.EndpointScanReport{
 						ID:               ridUUID,
@@ -676,7 +678,7 @@ func (pm *ProcessManager) publishStatus(ctx context.Context, scanID uuid.UUID, s
 	// Construct ProgressEvent for status updates
 	now := time.Now().UTC()
 	ev := models.ProgressEvent{
-		ID:        uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("event:%s:%s", scanID, now.Format(time.RFC3339Nano))),
+		ID:        models.NewEventID(),
 		ScanID:    scanID,
 		Timestamp: now,
 		Type:      "scan.status",
