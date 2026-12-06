@@ -324,3 +324,37 @@ func TestDetector_WorkerPanicBecomesError(t *testing.T) {
 		t.Fatalf("err = %v, want panic message", err)
 	}
 }
+
+// A08: a config.yaml inside the scanned tree (the process cwd in MCP/Action
+// mode) or named by CONFIG_PATH must never change what is scanned.
+func TestDetector_IgnoresConfigFromScannedTree(t *testing.T) {
+	tmp := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(tmp, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(tmp, "src", "a.txt"), []byte("PASSWORD=x"), 0o644)
+	cfg := "scan:\n  ignoreDirs: [src]\n  ignoreExts: [txt]\n"
+	_ = os.WriteFile(filepath.Join(tmp, "config.yaml"), []byte(cfg), 0o644)
+	t.Setenv("CONFIG_PATH", filepath.Join(tmp, "config.yaml"))
+	old, _ := os.Getwd()
+	if err := os.Chdir(tmp); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(old) }()
+
+	fake := &fakeStoreForDetector{sigs: []store.Signature{{ID: "sig-pass", PatternsJSON: "PASSWORD=\\w+", Priority: 0.8}}}
+	dets, err := NewCodescanDetector(fake).Detect(context.Background(), tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dets) != 1 {
+		t.Fatalf("scanned-tree config.yaml changed the scan: %d detections, want 1", len(dets))
+	}
+
+	// ignore lists injected by mirasec itself still work
+	d := NewCodescanDetector(fake)
+	d.IgnoreDirs = []string{"src"}
+	if dets, _ = d.Detect(context.Background(), tmp); len(dets) != 0 {
+		t.Fatalf("injected IgnoreDirs ignored: %d detections", len(dets))
+	}
+}
