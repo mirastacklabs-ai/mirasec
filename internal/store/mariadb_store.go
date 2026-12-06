@@ -898,7 +898,7 @@ func (s *mariadbStore) Close() error {
 	return s.db.Close()
 }
 
-func (s *mariadbStore) ClaimPendingScanJob(ctx context.Context, startedAt time.Time, excludeScanType string, limit int) (*models.ScanJob, bool, error) {
+func (s *mariadbStore) ClaimPendingScanJob(ctx context.Context, startedAt time.Time, limit int) (*models.ScanJob, bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, false, fmt.Errorf("begin tx: %w", err)
@@ -936,11 +936,7 @@ func (s *mariadbStore) ClaimPendingScanJob(ctx context.Context, startedAt time.T
 		} else {
 			metadata = map[string]any{}
 		}
-		scanType := ""
-		if v, ok := metadata["scanType"]; ok {
-			scanType = fmt.Sprintf("%v", v)
-		}
-		if strings.EqualFold(scanType, excludeScanType) {
+		if v, ok := metadata["executor"]; ok && fmt.Sprintf("%v", v) == "inline" {
 			continue
 		}
 		res, err := tx.ExecContext(ctx,
@@ -966,9 +962,66 @@ func (s *mariadbStore) ClaimPendingScanJob(ctx context.Context, startedAt time.T
 	return nil, false, nil
 }
 
+func (s *mariadbStore) FailStaleInlineJobs(ctx context.Context, cutoff time.Time, reason string) (int64, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT scan_id, metadata_json FROM scan_jobs WHERE status = ? AND started_at IS NOT NULL AND started_at < ? AND metadata_json LIKE '%\"executor\":\"inline\"%'",
+		models.ScanStatusRunning, cutoff,
+	)
+	if err != nil {
+		return 0, fmt.Errorf("select stale inline: %w", err)
+	}
+	type stale struct {
+		id   string
+		meta map[string]any
+	}
+	var found []stale
+	for rows.Next() {
+		var id string
+		var metaStr sql.NullString
+		if err := rows.Scan(&id, &metaStr); err != nil {
+			_ = rows.Close()
+			return 0, fmt.Errorf("scan stale inline: %w", err)
+		}
+		meta := map[string]any{}
+		if metaStr.Valid && metaStr.String != "" {
+			_ = json.Unmarshal([]byte(metaStr.String), &meta)
+		}
+		if meta == nil {
+			meta = map[string]any{}
+		}
+		found = append(found, stale{id, meta})
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return 0, err
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	now := time.Now().UTC()
+	var n int64
+	for _, f := range found {
+		f.meta["error"] = reason
+		mb, err := json.Marshal(f.meta)
+		if err != nil {
+			return n, fmt.Errorf("marshal metadata: %w", err)
+		}
+		res, err := s.db.ExecContext(ctx,
+			"UPDATE scan_jobs SET status = ?, finished_at = ?, metadata_json = ? WHERE scan_id = ? AND status = ?",
+			models.ScanStatusFailed, nullTimeValue(&now), string(mb), f.id, models.ScanStatusRunning,
+		)
+		if err != nil {
+			return n, fmt.Errorf("fail stale inline: %w", err)
+		}
+		a, _ := res.RowsAffected()
+		n += a
+	}
+	return n, nil
+}
+
 func (s *mariadbStore) RequeueStaleRunningScanJobs(ctx context.Context, cutoff time.Time) (int64, error) {
 	res, err := s.db.ExecContext(ctx,
-		"UPDATE scan_jobs SET status = ?, started_at = NULL WHERE status = ? AND started_at IS NOT NULL AND started_at < ?",
+		"UPDATE scan_jobs SET status = ?, started_at = NULL WHERE status = ? AND started_at IS NOT NULL AND started_at < ? AND (metadata_json IS NULL OR metadata_json NOT LIKE '%\"executor\":\"inline\"%')",
 		models.ScanStatusPending, models.ScanStatusRunning, cutoff,
 	)
 	if err != nil {

@@ -11,10 +11,13 @@ DOCKER = docker run --rm -v "$(CURDIR)":/src $(CACHES) -w /src
 
 PLATFORMS = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
 
-.PHONY: deps test integration lint fmt secrets cross
+.PHONY: deps tidy test integration lint fmt secrets cross
 
 deps: ## fetch the modules the build needs into the cache volume (needs network)
 	$(DOCKER) $(GO_IMAGE) sh -c "go build ./... && go vet ./..."
+
+tidy: ## go mod tidy (needs network)
+	$(DOCKER) $(GO_IMAGE) go mod tidy
 
 test: ## unit tests, no network
 	$(DOCKER) --network none $(GO_IMAGE) go test -race -count=1 $(PKG) $(if $(RUN),-run '$(RUN)')

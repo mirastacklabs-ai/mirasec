@@ -3,7 +3,6 @@ package networkdiscovery
 import (
 	"context"
 	"fmt"
-	"math/big"
 	"net"
 	"os"
 	"strings"
@@ -15,70 +14,6 @@ import (
 	nmap "github.com/mirastacklabs-ai/mirasec/internal/thirdparty/nmap"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 )
-
-// expandCIDR returns a slice of IP strings covered by the provided IP network.
-func expandCIDR(ipNet *net.IPNet) []string {
-	ips := []string{}
-	// Convert network IP to big.Int
-	ones, bits := ipNet.Mask.Size()
-	if bits == 0 {
-		return ips
-	}
-	// number of addresses = 2^(bits-ones)
-	hostBits := uint(bits - ones)
-	if hostBits > 32 && bits == 32 {
-		// defensive: avoid accidental overflow
-		return ips
-	}
-	count := new(big.Int).Lsh(big.NewInt(1), hostBits)
-
-	start := ipToBigInt(ipNet.IP)
-	for i := big.NewInt(0); i.Cmp(count) < 0; i.Add(i, big.NewInt(1)) {
-		cur := new(big.Int).Add(start, i)
-		ip := bigIntToIP(cur, bits)
-		ips = append(ips, ip.String())
-	}
-	return ips
-}
-
-func incIP(ip net.IP) {
-	for j := len(ip) - 1; j >= 0; j-- {
-		ip[j]++
-		if ip[j] != 0 {
-			break
-		}
-	}
-}
-
-func ipToBigInt(ip net.IP) *big.Int {
-	ip = ip.To16()
-	bi := big.NewInt(0)
-	bi.SetBytes(ip)
-	return bi
-}
-
-func bigIntToIP(bi *big.Int, bits int) net.IP {
-	// produce 16-byte IP for IPv6 or 4-byte for IPv4
-	b := bi.Bytes()
-	if bits == 32 {
-		// IPv4 - ensure we have exactly 4 bytes (truncate high-order bytes if necessary)
-		buf := make([]byte, 4)
-		if len(b) >= 4 {
-			copy(buf, b[len(b)-4:])
-		} else {
-			copy(buf[4-len(b):], b)
-		}
-		return net.IP(buf)
-	}
-	// IPv6
-	buf := make([]byte, 16)
-	if len(b) >= 16 {
-		copy(buf, b[len(b)-16:])
-	} else {
-		copy(buf[16-len(b):], b)
-	}
-	return net.IP(buf)
-}
 
 // nseAvailable checks for common nmap NSE script engine files/dirs
 // returning true if the runtime image contains nmap script data.

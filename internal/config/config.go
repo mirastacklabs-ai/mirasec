@@ -14,7 +14,6 @@ import (
 type Config struct {
 	Server     ServerConfig     `yaml:"server"`
 	Storage    StorageConfig    `yaml:"storage"`
-	Valkey     ValkeyConfig     `yaml:"valkey"`
 	Signatures SignaturesConfig `yaml:"signatures"`
 	Quantum    QuantumConfig    `yaml:"quantum"`
 	Scanning   ScanningConfig   `yaml:"scanning"`
@@ -72,17 +71,17 @@ type StorageConfig struct {
 	Driver  string        `yaml:"driver"`
 	SQLite  SQLiteConfig  `yaml:"sqlite"`
 	MariaDB MariaDBConfig `yaml:"mariadb"`
-	// JobQueue tunes the SQL-backed durable scan job queue used when
-	// Valkey is not configured.
+	// JobQueue tunes the SQL-backed scan job queue used by `serve`.
 	JobQueue JobQueueConfig `yaml:"job_queue"`
 }
 
 // JobQueueConfig tunes the SQL-backed durable scan job queue.
 type JobQueueConfig struct {
-	Enabled           bool `yaml:"enabled"`
-	PollIntervalMS    int  `yaml:"poll_interval_ms"`
-	ClaimLeaseSeconds int  `yaml:"claim_lease_seconds"`
-	BatchSize         int  `yaml:"batch_size"`
+	// Workers is the number of concurrent scan workers; <= 0 means runtime.NumCPU().
+	Workers           int `yaml:"workers"`
+	PollIntervalMS    int `yaml:"poll_interval_ms"`
+	ClaimLeaseSeconds int `yaml:"claim_lease_seconds"`
+	BatchSize         int `yaml:"batch_size"`
 }
 
 // PollInterval returns the effective poll interval, defaulting to 500ms.
@@ -143,24 +142,6 @@ type MariaDBConfig struct {
 	DSN string `yaml:"dsn"`
 }
 
-// ValkeyConfig describes the Valkey stream configuration.
-type ValkeyConfig struct {
-	URL       string `yaml:"url"`
-	APIKey    string `yaml:"api_key"`
-	Password  string `yaml:"password"`
-	Namespace string `yaml:"namespace"`
-	Stream    string `yaml:"stream"`
-	// Per-scan-type stream names. If unset, the application will use
-	// sensible defaults (`sourcecodescan`, `endpointscan`, `networkdiscoveryscan`).
-	StreamSource    string `yaml:"stream_source"`
-	StreamEndpoint  string `yaml:"stream_endpoint"`
-	StreamNetwork   string `yaml:"stream_network"`
-	Group           string `yaml:"group"`
-	Consumer        string `yaml:"consumer"`
-	DLQ             string `yaml:"dlq"`
-	CacheTTLSeconds int    `yaml:"cache_ttl_seconds"`
-}
-
 // SignaturesConfig controls on-disk signature seeding behavior.
 type SignaturesConfig struct {
 	// BaseDir is the path (relative to the binary working dir) where
@@ -184,9 +165,21 @@ func (s StorageConfig) NormalizedDriver() string {
 	return d
 }
 
-// Load reads the configuration from the supplied path.
+// Default returns the built-in configuration: SQLite storage in every mode.
+// MariaDB is opt-in via config only.
+func Default() Config {
+	return Config{
+		Server: ServerConfig{Name: "mirasec", Port: 8020, ShutdownTimeoutSeconds: 30},
+		Storage: StorageConfig{
+			Driver: "sqlite",
+			SQLite: SQLiteConfig{Path: "data/mirasec.db", WALMode: true, MaxOpenConns: 1},
+		},
+	}
+}
+
+// Load reads the configuration from the supplied path, layered over Default().
 func Load(path string) (Config, error) {
-	var cfg Config
+	cfg := Default()
 	if path == "" {
 		path = "config.yaml"
 	}
@@ -221,12 +214,12 @@ func Load(path string) (Config, error) {
 	if v := os.Getenv("MIRASEC_MARIADB_DSN"); v != "" {
 		cfg.Storage.MariaDB.DSN = v
 	}
-	if v := os.Getenv("MIRASEC_JOB_QUEUE_ENABLED"); v != "" {
-		b, err := strconv.ParseBool(v)
+	if v := os.Getenv("MIRASEC_JOB_QUEUE_WORKERS"); v != "" {
+		n, err := strconv.Atoi(v)
 		if err != nil {
-			return cfg, fmt.Errorf("invalid MIRASEC_JOB_QUEUE_ENABLED: %w", err)
+			return cfg, fmt.Errorf("invalid MIRASEC_JOB_QUEUE_WORKERS: %w", err)
 		}
-		cfg.Storage.JobQueue.Enabled = b
+		cfg.Storage.JobQueue.Workers = n
 	}
 	if v := os.Getenv("MIRASEC_JOB_QUEUE_POLL_INTERVAL_MS"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -248,9 +241,6 @@ func Load(path string) (Config, error) {
 			return cfg, fmt.Errorf("invalid MIRASEC_JOB_QUEUE_BATCH_SIZE: %w", err)
 		}
 		cfg.Storage.JobQueue.BatchSize = n
-	}
-	if v := os.Getenv("MIRASEC_VALKEY_URL"); v != "" {
-		cfg.Valkey.URL = v
 	}
 	if v := os.Getenv("MIRASEC_SIGNATURES_BASE_DIR"); v != "" {
 		cfg.Signatures.BaseDir = v

@@ -10,9 +10,9 @@ import (
 
 	uuid "github.com/gofrs/uuid/v5"
 
+	"github.com/mirastacklabs-ai/mirasec/internal/bus"
 	"github.com/mirastacklabs-ai/mirasec/internal/engine"
 	"github.com/mirastacklabs-ai/mirasec/internal/logging"
-	"github.com/mirastacklabs-ai/mirasec/internal/queue/valkey"
 	endpoint "github.com/mirastacklabs-ai/mirasec/internal/scanner/endpoint"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
@@ -28,31 +28,56 @@ type ScanRequest struct {
 	Metadata          map[string]any `json:"metadata,omitempty"`
 }
 
+// Scan types routed by the manager.
+const (
+	ScanTypeSourceCode = "sourcecode"
+	ScanTypeEndpoint   = "endpoint"
+)
+
+// Dispatch selects how requested scans are executed.
+type Dispatch int
+
+const (
+	// DispatchInline runs a scan in a goroutine of the requesting process (mcp, scan).
+	DispatchInline Dispatch = iota
+	// DispatchQueue leaves jobs pending for RunScanWorkers to claim (serve).
+	DispatchQueue
+)
+
+// Runner executes one claimed or inline job.
+type Runner func(ctx context.Context, job models.ScanJob) error
+
 // ProcessManager persists scan metadata and dispatches engine work.
 type ProcessManager struct {
 	engine           engine.Engine
 	endpointDetector *endpoint.EndpointDetector
 	store            store.Store
-	// Separate queue clients for different scan types. Nil values mean
-	// the manager will execute jobs immediately instead of enqueueing.
-	sourceQueue   valkey.QueueClient
-	endpointQueue valkey.QueueClient
-	networkQueue  valkey.QueueClient
+	bus              *bus.Bus
+	dispatch         Dispatch
+
+	mu      sync.RWMutex
+	runners map[string]Runner
 
 	workerCtx context.Context
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
-
-	// durableQueueDispatch, when true, means a durable SQL-backed worker owns
-	// job execution: RequestScan and RequestEndpointScan persist the job as
-	// pending and return without executing it.
-	durableQueueDispatch bool
 }
 
 // NewProcessManager constructs a manager backed by the provided dependencies.
-func NewProcessManager(e engine.Engine, s store.Store, sourceQ, endpointQ, networkQ valkey.QueueClient) *ProcessManager {
-	pm := &ProcessManager{engine: e, store: s, sourceQueue: sourceQ, endpointQueue: endpointQ, networkQueue: networkQ}
+// b may be nil, in which case events are persisted straight to the store.
+func NewProcessManager(e engine.Engine, s store.Store, b *bus.Bus, d Dispatch) *ProcessManager {
+	pm := &ProcessManager{engine: e, store: s, bus: b, dispatch: d, runners: map[string]Runner{}}
+	pm.workerCtx, pm.cancel = context.WithCancel(context.Background())
+	pm.runners[ScanTypeSourceCode] = pm.runSourceJob
+	pm.runners[ScanTypeEndpoint] = pm.runEndpointJob
 	return pm
+}
+
+// SetRunner registers (or replaces) the runner for a scan type.
+func (pm *ProcessManager) SetRunner(scanType string, r Runner) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	pm.runners[scanType] = r
 }
 
 // SetEndpointDetector sets the HTTP endpoint detector for endpoint scans.
@@ -60,53 +85,23 @@ func (pm *ProcessManager) SetEndpointDetector(d *endpoint.EndpointDetector) {
 	pm.endpointDetector = d
 }
 
-// SetDurableQueueDispatch enables durable-queue ownership of job execution.
-// It must be called before Start and is mutually exclusive with configured
-// Valkey queues.
-func (pm *ProcessManager) SetDurableQueueDispatch(enabled bool) {
-	pm.durableQueueDispatch = enabled
-}
-
-// RunClaimedJob executes a job that a durable queue worker has already
-// transitioned to running. It performs no status transition of its own on
-// entry.
+// RunClaimedJob executes a job that a queue worker has already transitioned to
+// running.
 func (pm *ProcessManager) RunClaimedJob(ctx context.Context, job models.ScanJob) error {
 	return pm.runJob(ctx, job)
 }
 
-// Start readies the store schema and begins queue polling when configured.
+// Start readies the store schema and binds the manager's base context to ctx.
 func (pm *ProcessManager) Start(ctx context.Context) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	pm.cancel()
 	pm.workerCtx, pm.cancel = context.WithCancel(ctx)
 	if pm.store != nil {
 		if err := pm.store.EnsureSchema(pm.workerCtx); err != nil {
 			logging.Logger.Errorw("failed to ensure store schema", "error", err)
 		}
-	}
-	// Start dedicated queue workers for each configured queue so each
-	// scan type uses its own consumer group and worker pool.
-	if pm.sourceQueue != nil {
-		pm.wg.Add(1)
-		go func() {
-			defer pm.wg.Done()
-			pm.queueWorker(pm.workerCtx, pm.sourceQueue)
-		}()
-	}
-	if pm.endpointQueue != nil {
-		pm.wg.Add(1)
-		go func() {
-			defer pm.wg.Done()
-			pm.queueWorker(pm.workerCtx, pm.endpointQueue)
-		}()
-	}
-	if pm.networkQueue != nil {
-		pm.wg.Add(1)
-		go func() {
-			defer pm.wg.Done()
-			pm.queueWorker(pm.workerCtx, pm.networkQueue)
-		}()
 	}
 }
 
@@ -137,7 +132,8 @@ func (pm *ProcessManager) RequestScan(ctx context.Context, req ScanRequest) (uui
 	req.Metadata["cbomId"] = cbomID.String()
 	// mark as a source code (CBOM) scan so downstream workers and status
 	// routing can distinguish scan types.
-	req.Metadata["scanType"] = "sourcecode"
+	req.Metadata["scanType"] = ScanTypeSourceCode
+	pm.markExecutor(req.Metadata)
 
 	job := models.ScanJob{
 		ID:                scanID,
@@ -157,32 +153,7 @@ func (pm *ProcessManager) RequestScan(ctx context.Context, req ScanRequest) (uui
 		logging.Logger.Infow("persisted scan job", "scanId", job.ID.String())
 		logging.Logger.Debugw("persisted ScanJob to store", "scanId", job.ID.String(), "metadata", job.Metadata)
 	}
-	if pm.sourceQueue != nil {
-		if err := pm.sourceQueue.Enqueue(ctx, valkey.JobMessage{
-			ScanID:            job.ID.String(),
-			GitURL:            job.GitURL,
-			Revision:          job.Revision,
-			Branch:            job.Branch,
-			RequestedBy:       job.RequestedBy,
-			ProjectIdentifier: job.ProjectIdentifier,
-			Metadata:          job.Metadata,
-		}); err != nil {
-			logging.Logger.Errorw("failed to enqueue job", "scanId", job.ID.String(), "error", err)
-			return scanID, cbomID, err
-		}
-		logging.Logger.Infow("enqueued scan job to source queue", "scanId", job.ID.String())
-		logging.Logger.Debugw("enqueued job to sourceQueue", "scanId", job.ID.String(), "queueMetadata", job.Metadata)
-	} else if pm.durableQueueDispatch {
-		logging.Logger.Infow("job queued for durable worker", "scanId", job.ID.String())
-	} else {
-		go func() {
-			workerCtx := pm.requestContext(ctx)
-			if err := pm.runJob(workerCtx, job); err != nil {
-				logging.Logger.Errorw("scan failed", "scanId", job.ID.String(), "error", err)
-			}
-		}()
-		logging.Logger.Infow("executing scan job immediately", "scanId", job.ID.String())
-	}
+	pm.launch(ctx, job, "scan failed")
 	return scanID, cbomID, nil
 }
 
@@ -206,8 +177,9 @@ func (pm *ProcessManager) RequestEndpointScan(ctx context.Context, endpoint stri
 		ProjectIdentifier: projectIdentifier,
 		Status:            models.ScanStatusPending,
 		CreatedAt:         ts,
-		Metadata:          map[string]any{"scanType": "endpoint", "endpoint": endpoint, "sni": sni, "offensive": offensive, "reportId": reportID.String()},
+		Metadata:          map[string]any{"scanType": ScanTypeEndpoint, "endpoint": endpoint, "sni": sni, "offensive": offensive, "reportId": reportID.String()},
 	}
+	pm.markExecutor(job.Metadata)
 	logging.Logger.Debugw("requesting endpoint scan", "scanId", job.ID.String(), "endpoint", endpoint, "sni", sni, "project", projectIdentifier, "reportId", reportID.String())
 	if pm.store != nil {
 		if err := pm.store.CreateScanJob(ctx, job); err != nil {
@@ -215,72 +187,39 @@ func (pm *ProcessManager) RequestEndpointScan(ctx context.Context, endpoint stri
 		}
 		// Ensure metadata is visible even if the initial create did not persist
 		// the full metadata payload (defensive: UpdateScanMetadata is best-effort).
-		meta := map[string]any{"scanType": "endpoint", "endpoint": endpoint, "sni": sni, "offensive": offensive, "reportId": reportID.String()}
+		meta := map[string]any{"scanType": ScanTypeEndpoint, "endpoint": endpoint, "sni": sni, "offensive": offensive, "reportId": reportID.String()}
+		pm.markExecutor(meta)
 		if err := pm.store.UpdateScanMetadata(ctx, job.ID, meta); err != nil {
 			logging.Logger.Errorw("failed to update scan metadata after create", "scanId", job.ID.String(), "error", err)
 		}
 		logging.Logger.Infow("persisted endpoint scan job", "scanId", job.ID.String(), "endpoint", endpoint, "project", projectIdentifier)
 	}
-	if pm.endpointQueue != nil {
-		if err := pm.endpointQueue.Enqueue(ctx, valkey.JobMessage{ScanID: job.ID.String(), GitURL: "", ProjectIdentifier: projectIdentifier, Metadata: job.Metadata}); err != nil {
-			logging.Logger.Errorw("failed to enqueue endpoint job", "scanId", job.ID.String(), "error", err)
-			return scanID, reportID, err
-		}
-		logging.Logger.Infow("enqueued endpoint scan job to endpoint queue", "scanId", job.ID.String())
-		logging.Logger.Debugw("enqueued job to endpointQueue", "scanId", job.ID.String(), "metadata", job.Metadata)
-	} else if pm.durableQueueDispatch {
-		logging.Logger.Infow("job queued for durable worker", "scanId", job.ID.String())
-	} else {
-		go func() {
-			workerCtx := pm.requestContext(ctx)
-			if err := pm.runJob(workerCtx, job); err != nil {
-				logging.Logger.Errorw("endpoint scan failed", "scanId", job.ID.String(), "error", err)
-			}
-		}()
-		logging.Logger.Infow("executing endpoint scan job immediately", "scanId", job.ID.String())
-	}
+	pm.launch(ctx, job, "endpoint scan failed")
 	return scanID, reportID, nil
 }
 
-func (pm *ProcessManager) queueWorker(ctx context.Context, q valkey.QueueClient) {
-	if q == nil {
+// markExecutor tags inline jobs so queue workers never claim them.
+func (pm *ProcessManager) markExecutor(meta map[string]any) {
+	if pm.dispatch == DispatchInline {
+		meta["executor"] = "inline"
+	}
+}
+
+// launch runs the job in the background for inline dispatch; for queue dispatch
+// the job stays pending until a worker claims it.
+func (pm *ProcessManager) launch(ctx context.Context, job models.ScanJob, failMsg string) {
+	if pm.dispatch != DispatchInline {
+		logging.Logger.Infow("job queued for scan worker", "scanId", job.ID.String())
 		return
 	}
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		default:
+	pm.wg.Add(1)
+	go func() {
+		defer pm.wg.Done()
+		if err := pm.runJob(pm.requestContext(ctx), job); err != nil {
+			logging.Logger.Errorw(failMsg, "scanId", job.ID.String(), "error", err)
 		}
-		logging.Logger.Debugw("queueWorker awaiting claim")
-		msg, err := q.Claim(ctx)
-		if err != nil {
-			logging.Logger.Errorw("queue claim failed", "error", err)
-			time.Sleep(1 * time.Second)
-			continue
-		}
-		// empty message means nothing to process
-		if msg.ID == "" {
-			time.Sleep(500 * time.Millisecond)
-			continue
-		}
-		logging.Logger.Debugw("queueWorker claimed message", "msgId", msg.ID, "scanId", msg.ScanID)
-		job, err := pm.jobFromMessage(msg)
-		if err != nil {
-			logging.Logger.Errorw("invalid queue job", "msgId", msg.ID, "error", err)
-			_ = q.Ack(ctx, msg)
-			continue
-		}
-		logging.Logger.Debugw("queueWorker dispatching job to runJob", "scanId", job.ID.String())
-		if err := pm.runJob(ctx, job); err != nil {
-			logging.Logger.Errorw("runJob failed", "scanId", job.ID.String(), "error", err)
-			_ = q.Fail(ctx, msg, err)
-			_ = q.Ack(ctx, msg)
-			continue
-		}
-		_ = q.Ack(ctx, msg)
-		logging.Logger.Debugw("queueWorker acknowledged message", "msgId", msg.ID, "scanId", job.ID.String())
-	}
+	}()
+	logging.Logger.Infow("executing scan job inline", "scanId", job.ID.String())
 }
 
 func (pm *ProcessManager) runJob(ctx context.Context, job models.ScanJob) error {
@@ -288,7 +227,6 @@ func (pm *ProcessManager) runJob(ctx context.Context, job models.ScanJob) error 
 	start := time.Now().UTC()
 	pm.updateStatus(ctx, job.ID, models.ScanStatusRunning, &start, nil)
 
-	var err error
 	// Route based on scanType metadata (endpoint vs repository/code scan)
 	scanType := ""
 	if job.Metadata != nil {
@@ -297,163 +235,7 @@ func (pm *ProcessManager) runJob(ctx context.Context, job models.ScanJob) error 
 		}
 	}
 
-	if scanType == "endpoint" {
-		if pm.endpointDetector == nil {
-			err = fmt.Errorf("endpoint detector not configured")
-		} else {
-			// Extract endpoint, SNI and offensive flags from metadata
-			endpoint := ""
-			sni := ""
-			offensive := false
-			if job.Metadata != nil {
-				if v, ok := job.Metadata["endpoint"].(string); ok {
-					endpoint = v
-				}
-				if v, ok := job.Metadata["sni"].(string); ok {
-					sni = v
-				}
-				if v, ok := job.Metadata["offensive"].(bool); ok {
-					offensive = v
-				}
-			}
-			if endpoint == "" {
-				err = fmt.Errorf("endpoint missing from metadata")
-			} else {
-				pm.endpointDetector.SetOffensiveTests(offensive)
-				logging.Logger.Infow("routing to endpoint scanner", "scanId", job.ID.String(), "endpoint", endpoint, "project", job.ProjectIdentifier, "sni", sni, "offensive", offensive)
-				err = pm.endpointDetector.RunEndpointScan(ctx, job.ID, endpoint)
-				// After the endpoint detector completes, attempt to aggregate
-				// results into a single JSON report and persist it to the store
-				if pm.store != nil {
-					// gather certificates and crypto assets
-					certs := []any{}
-					cryptoAssets, _ := pm.store.ListCryptoAssets(ctx, job.ID, 1000, 0)
-					for _, a := range cryptoAssets {
-						if a.AssetType == "certificate-signature" {
-							certs = append(certs, a.Metadata)
-						}
-					}
-					// quantum findings
-					quantums, _ := pm.store.ListQuantumFindings(ctx, job.ID, 1000, 0)
-					// vulnerabilities
-					vulns, _ := pm.store.ListTLSVulnerabilities(ctx, job.ID, 1000, 0)
-					// assemble report
-					report := map[string]any{
-						"scanId":          job.ID.String(),
-						"endpoint":        endpoint,
-						"generatedAt":     time.Now().UTC().Format(time.RFC3339),
-						"certificates":    certs,
-						"quantumFindings": quantums,
-						"cryptoAssets":    cryptoAssets,
-						"vulnerabilities": vulns,
-					}
-					b, merr := json.Marshal(report)
-					if merr == nil {
-						certsB, _ := json.Marshal(certs)
-						quantB, _ := json.Marshal(quantums)
-						cryptoB, _ := json.Marshal(cryptoAssets)
-						vulnsB, _ := json.Marshal(vulns)
-						var ridUUID uuid.UUID
-						if rid, ok := job.Metadata["reportId"].(string); ok {
-							if parsed, perr := uuid.FromString(rid); perr == nil {
-								ridUUID = parsed
-							} else {
-								logging.Logger.Warnw("invalid reportId in metadata, generating fallback report id", "scanId", job.ID.String(), "error", perr)
-								ridUUID = uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("endpointScanReport:%s:%s:%s", endpoint, time.Now().UTC().Format(time.RFC3339Nano), job.ID.String()))
-							}
-						} else {
-							ridUUID = uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("endpointScanReport:%s:%s:%s", endpoint, time.Now().UTC().Format(time.RFC3339Nano), job.ID.String()))
-						}
-						rep := models.EndpointScanReport{
-							ID:               ridUUID,
-							ScanID:           job.ID,
-							Endpoint:         endpoint,
-							Generated:        time.Now().UTC(),
-							ReportJSON:       string(b),
-							CertificatesJson: certsB,
-							QuantumJson:      quantB,
-							CryptoJson:       cryptoB,
-							VulnerJson:       vulnsB,
-						}
-						// compute per-target grouping and attach to the report
-						{
-							assetTarget := map[string]string{}
-							targetsMap := map[string]map[string][]any{}
-							for _, a := range cryptoAssets {
-								target := endpoint
-								if len(a.Evidence) > 0 && a.Evidence[0].File != "" {
-									target = a.Evidence[0].File
-								}
-								assetTarget[a.ID.String()] = target
-								m := targetsMap[target]
-								if m == nil {
-									m = map[string][]any{"certificates": {}, "cryptoAssets": {}, "protocols": {}, "vulnerabilities": {}, "quantumFindings": {}}
-									targetsMap[target] = m
-								}
-								if a.AssetType == "certificate-signature" {
-									m["certificates"] = append(m["certificates"], a.Metadata)
-								} else {
-									m["cryptoAssets"] = append(m["cryptoAssets"], a)
-								}
-								if a.AssetType == "tls-protocol" {
-									m["protocols"] = append(m["protocols"], a.Name)
-								}
-							}
-							for _, q := range quantums {
-								t := assetTarget[q.AssetID.String()]
-								if t == "" {
-									t = endpoint
-								}
-								m := targetsMap[t]
-								if m == nil {
-									m = map[string][]any{"certificates": {}, "cryptoAssets": {}, "protocols": {}, "vulnerabilities": {}, "quantumFindings": {}}
-									targetsMap[t] = m
-								}
-								m["quantumFindings"] = append(m["quantumFindings"], q)
-							}
-							for _, v := range vulns {
-								t := fmt.Sprintf("%s:%d", v.Endpoint, v.Port)
-								if t == ":0" || t == ":" {
-									t = endpoint
-								}
-								m := targetsMap[t]
-								if m == nil {
-									m = map[string][]any{"certificates": {}, "cryptoAssets": {}, "protocols": {}, "vulnerabilities": {}, "quantumFindings": {}}
-									targetsMap[t] = m
-								}
-								m["vulnerabilities"] = append(m["vulnerabilities"], v)
-							}
-							targetsArr := make([]map[string]any, 0, len(targetsMap))
-							for t, m := range targetsMap {
-								summary := map[string]any{"vulnerabilities": len(m["vulnerabilities"])}
-								targetsArr = append(targetsArr, map[string]any{
-									"target":          t,
-									"generatedAt":     time.Now().UTC().Format(time.RFC3339),
-									"protocols":       m["protocols"],
-									"certificates":    m["certificates"],
-									"cryptoAssets":    m["cryptoAssets"],
-									"vulnerabilities": m["vulnerabilities"],
-									"quantumFindings": m["quantumFindings"],
-									"summary":         summary,
-								})
-							}
-							targetsB, _ := json.Marshal(targetsArr)
-							rep.TargetsJson = targetsB
-						}
-						if cerr := pm.store.CreateEndpointScanReport(ctx, rep); cerr != nil {
-							logging.Logger.Errorw("failed to persist endpoint scan report", "scanId", job.ID.String(), "error", cerr)
-						}
-					} else {
-						logging.Logger.Warnw("failed to marshal endpoint scan report", "scanId", job.ID.String(), "error", merr)
-					}
-				}
-			}
-		}
-	} else {
-		// Repository/code scan - use CBOM engine
-		logging.Logger.Infow("routing to CBOM engine", "scanId", job.ID.String(), "repo", job.GitURL, "project", job.ProjectIdentifier)
-		_, err = pm.engine.ProcessScan(ctx, pm.engineInput(job))
-	}
+	err := pm.execute(ctx, job, scanType)
 
 	finish := time.Now().UTC()
 	status := models.ScanStatusCompleted
@@ -465,6 +247,184 @@ func (pm *ProcessManager) runJob(ctx context.Context, job models.ScanJob) error 
 	return err
 }
 
+// execute routes a job to the runner registered for its scan type.
+func (pm *ProcessManager) execute(ctx context.Context, job models.ScanJob, scanType string) error {
+	if scanType == "" {
+		scanType = ScanTypeSourceCode
+	}
+	pm.mu.RLock()
+	r := pm.runners[scanType]
+	pm.mu.RUnlock()
+	if r == nil {
+		return fmt.Errorf("no runner for scan type %q", scanType)
+	}
+	return r(ctx, job)
+}
+
+// runSourceJob runs a repository scan through the CBOM engine.
+func (pm *ProcessManager) runSourceJob(ctx context.Context, job models.ScanJob) error {
+	logging.Logger.Infow("routing to CBOM engine", "scanId", job.ID.String(), "repo", job.GitURL, "project", job.ProjectIdentifier)
+	_, err := pm.engine.ProcessScan(ctx, pm.engineInput(job))
+	return err
+}
+
+// runEndpointJob runs an endpoint scan and persists its aggregated report.
+func (pm *ProcessManager) runEndpointJob(ctx context.Context, job models.ScanJob) error {
+	var err error
+	if pm.endpointDetector == nil {
+		err = fmt.Errorf("endpoint detector not configured")
+	} else {
+		// Extract endpoint, SNI and offensive flags from metadata
+		endpoint := ""
+		sni := ""
+		offensive := false
+		if job.Metadata != nil {
+			if v, ok := job.Metadata["endpoint"].(string); ok {
+				endpoint = v
+			}
+			if v, ok := job.Metadata["sni"].(string); ok {
+				sni = v
+			}
+			if v, ok := job.Metadata["offensive"].(bool); ok {
+				offensive = v
+			}
+		}
+		if endpoint == "" {
+			err = fmt.Errorf("endpoint missing from metadata")
+		} else {
+			pm.endpointDetector.SetOffensiveTests(offensive)
+			logging.Logger.Infow("routing to endpoint scanner", "scanId", job.ID.String(), "endpoint", endpoint, "project", job.ProjectIdentifier, "sni", sni, "offensive", offensive)
+			err = pm.endpointDetector.RunEndpointScan(ctx, job.ID, endpoint)
+			// After the endpoint detector completes, attempt to aggregate
+			// results into a single JSON report and persist it to the store
+			if pm.store != nil {
+				// gather certificates and crypto assets
+				certs := []any{}
+				cryptoAssets, _ := pm.store.ListCryptoAssets(ctx, job.ID, 1000, 0)
+				for _, a := range cryptoAssets {
+					if a.AssetType == "certificate-signature" {
+						certs = append(certs, a.Metadata)
+					}
+				}
+				// quantum findings
+				quantums, _ := pm.store.ListQuantumFindings(ctx, job.ID, 1000, 0)
+				// vulnerabilities
+				vulns, _ := pm.store.ListTLSVulnerabilities(ctx, job.ID, 1000, 0)
+				// assemble report
+				report := map[string]any{
+					"scanId":          job.ID.String(),
+					"endpoint":        endpoint,
+					"generatedAt":     time.Now().UTC().Format(time.RFC3339),
+					"certificates":    certs,
+					"quantumFindings": quantums,
+					"cryptoAssets":    cryptoAssets,
+					"vulnerabilities": vulns,
+				}
+				b, merr := json.Marshal(report)
+				if merr == nil {
+					certsB, _ := json.Marshal(certs)
+					quantB, _ := json.Marshal(quantums)
+					cryptoB, _ := json.Marshal(cryptoAssets)
+					vulnsB, _ := json.Marshal(vulns)
+					var ridUUID uuid.UUID
+					if rid, ok := job.Metadata["reportId"].(string); ok {
+						if parsed, perr := uuid.FromString(rid); perr == nil {
+							ridUUID = parsed
+						} else {
+							logging.Logger.Warnw("invalid reportId in metadata, generating fallback report id", "scanId", job.ID.String(), "error", perr)
+							ridUUID = uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("endpointScanReport:%s:%s:%s", endpoint, time.Now().UTC().Format(time.RFC3339Nano), job.ID.String()))
+						}
+					} else {
+						ridUUID = uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("endpointScanReport:%s:%s:%s", endpoint, time.Now().UTC().Format(time.RFC3339Nano), job.ID.String()))
+					}
+					rep := models.EndpointScanReport{
+						ID:               ridUUID,
+						ScanID:           job.ID,
+						Endpoint:         endpoint,
+						Generated:        time.Now().UTC(),
+						ReportJSON:       string(b),
+						CertificatesJson: certsB,
+						QuantumJson:      quantB,
+						CryptoJson:       cryptoB,
+						VulnerJson:       vulnsB,
+					}
+					// compute per-target grouping and attach to the report
+					{
+						assetTarget := map[string]string{}
+						targetsMap := map[string]map[string][]any{}
+						for _, a := range cryptoAssets {
+							target := endpoint
+							if len(a.Evidence) > 0 && a.Evidence[0].File != "" {
+								target = a.Evidence[0].File
+							}
+							assetTarget[a.ID.String()] = target
+							m := targetsMap[target]
+							if m == nil {
+								m = map[string][]any{"certificates": {}, "cryptoAssets": {}, "protocols": {}, "vulnerabilities": {}, "quantumFindings": {}}
+								targetsMap[target] = m
+							}
+							if a.AssetType == "certificate-signature" {
+								m["certificates"] = append(m["certificates"], a.Metadata)
+							} else {
+								m["cryptoAssets"] = append(m["cryptoAssets"], a)
+							}
+							if a.AssetType == "tls-protocol" {
+								m["protocols"] = append(m["protocols"], a.Name)
+							}
+						}
+						for _, q := range quantums {
+							t := assetTarget[q.AssetID.String()]
+							if t == "" {
+								t = endpoint
+							}
+							m := targetsMap[t]
+							if m == nil {
+								m = map[string][]any{"certificates": {}, "cryptoAssets": {}, "protocols": {}, "vulnerabilities": {}, "quantumFindings": {}}
+								targetsMap[t] = m
+							}
+							m["quantumFindings"] = append(m["quantumFindings"], q)
+						}
+						for _, v := range vulns {
+							t := fmt.Sprintf("%s:%d", v.Endpoint, v.Port)
+							if t == ":0" || t == ":" {
+								t = endpoint
+							}
+							m := targetsMap[t]
+							if m == nil {
+								m = map[string][]any{"certificates": {}, "cryptoAssets": {}, "protocols": {}, "vulnerabilities": {}, "quantumFindings": {}}
+								targetsMap[t] = m
+							}
+							m["vulnerabilities"] = append(m["vulnerabilities"], v)
+						}
+						targetsArr := make([]map[string]any, 0, len(targetsMap))
+						for t, m := range targetsMap {
+							summary := map[string]any{"vulnerabilities": len(m["vulnerabilities"])}
+							targetsArr = append(targetsArr, map[string]any{
+								"target":          t,
+								"generatedAt":     time.Now().UTC().Format(time.RFC3339),
+								"protocols":       m["protocols"],
+								"certificates":    m["certificates"],
+								"cryptoAssets":    m["cryptoAssets"],
+								"vulnerabilities": m["vulnerabilities"],
+								"quantumFindings": m["quantumFindings"],
+								"summary":         summary,
+							})
+						}
+						targetsB, _ := json.Marshal(targetsArr)
+						rep.TargetsJson = targetsB
+					}
+					if cerr := pm.store.CreateEndpointScanReport(ctx, rep); cerr != nil {
+						logging.Logger.Errorw("failed to persist endpoint scan report", "scanId", job.ID.String(), "error", cerr)
+					}
+				} else {
+					logging.Logger.Warnw("failed to marshal endpoint scan report", "scanId", job.ID.String(), "error", merr)
+				}
+			}
+		}
+	}
+	return err
+}
+
 func (pm *ProcessManager) updateStatus(ctx context.Context, scanID uuid.UUID, status string, startedAt, finishedAt *time.Time) {
 	// Construct ProgressEvent for status updates
 	now := time.Now().UTC()
@@ -472,7 +432,7 @@ func (pm *ProcessManager) updateStatus(ctx context.Context, scanID uuid.UUID, st
 		ID:        uuid.NewV5(models.NamespaceUUID, fmt.Sprintf("event:%s:%s", scanID, now.Format(time.RFC3339Nano))),
 		ScanID:    scanID,
 		Timestamp: now,
-		Type:      "STATUS",
+		Type:      "scan.status",
 		Payload:   map[string]any{"status": status},
 	}
 	if startedAt != nil {
@@ -481,80 +441,21 @@ func (pm *ProcessManager) updateStatus(ctx context.Context, scanID uuid.UUID, st
 	if finishedAt != nil {
 		ev.Payload["finishedAt"] = finishedAt.Format(time.RFC3339)
 	}
-	// Publish to the appropriate Valkey queue based on scanType when possible.
-	// If a store is available, try to fetch the ScanJob to determine the scanType
-	// (endpoint | network-discovery | sourcecode). Fall back to the previous
-	// preference ordering if the job or metadata cannot be retrieved.
-	publishTo := func(q valkey.QueueClient) {
-		if q == nil {
-			return
-		}
-		if err := q.Publish(ctx, ev); err != nil {
-			logging.Logger.Errorw("failed to publish status event", "scanId", scanID.String(), "error", err)
-		}
-	}
-	// attempt to determine scanType from persisted ScanJob
-	var scanType string
-	if pm.store != nil {
-		if job, err := pm.store.GetScanJob(ctx, scanID); err == nil && job != nil {
-			if job.Metadata != nil {
-				if v, ok := job.Metadata["scanType"].(string); ok {
-					scanType = v
-				}
-			}
-		}
-	}
-	switch scanType {
-	case "endpoint":
-		publishTo(pm.endpointQueue)
-	case "network-discovery":
-		publishTo(pm.networkQueue)
-	case "sourcecode", "":
-		// default to source queue when unknown/empty (preserves prior behaviour)
-		publishTo(pm.sourceQueue)
-	default:
-		// unknown scanType: fall back to source -> endpoint -> network
-		if pm.sourceQueue != nil {
-			publishTo(pm.sourceQueue)
-		} else if pm.endpointQueue != nil {
-			publishTo(pm.endpointQueue)
-		} else {
-			publishTo(pm.networkQueue)
-		}
-	}
-	// Persist as a durable ScanEvent in the store (if available)
-	if pm.store != nil {
+	// Publish on the bus, which persists the event through store.AppendEvent.
+	if pm.bus != nil {
+		pm.bus.Publish(ctx, ev)
+	} else if pm.store != nil {
 		if err := pm.store.AppendEvent(ctx, ev); err != nil {
 			logging.Logger.Errorw("failed to append scan event", "scanId", scanID.String(), "error", err)
 		}
+	}
+	if pm.store != nil {
 		// Also update the ScanJob status and timestamps so status is visible
 		// when clients query the ScanJob directly (e.g., GET /api/v1/scan/{scanId}).
 		if err := pm.store.UpdateScanStatus(ctx, scanID, status, startedAt, finishedAt); err != nil {
 			logging.Logger.Errorw("failed to update scan status on job", "scanId", scanID.String(), "error", err)
 		}
 	}
-}
-
-func (pm *ProcessManager) jobFromMessage(msg valkey.JobMessage) (models.ScanJob, error) {
-	if msg.ScanID == "" {
-		return models.ScanJob{}, fmt.Errorf("scanId is required")
-	}
-	// GitURL can be empty for endpoint scans (metadata contains the endpoint)
-	id, err := uuid.FromString(msg.ScanID)
-	if err != nil {
-		return models.ScanJob{}, err
-	}
-	j := models.ScanJob{
-		ID:                id,
-		GitURL:            msg.GitURL,
-		Branch:            msg.Branch,
-		Revision:          msg.Revision,
-		RequestedBy:       msg.RequestedBy,
-		ProjectIdentifier: msg.ProjectIdentifier,
-		Metadata:          msg.Metadata,
-	}
-	logging.Logger.Debugw("constructed ScanJob from message", "scanId", j.ID.String(), "projectIdentifier", j.ProjectIdentifier, "metadata", j.Metadata)
-	return j, nil
 }
 
 func (pm *ProcessManager) engineInput(job models.ScanJob) map[string]any {

@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -16,12 +15,11 @@ import (
 
 	apidocs "github.com/mirastacklabs-ai/mirasec/api"
 	api "github.com/mirastacklabs-ai/mirasec/internal/api"
-	"github.com/mirastacklabs-ai/mirasec/internal/cache/valkeycache"
+	"github.com/mirastacklabs-ai/mirasec/internal/bus"
+	"github.com/mirastacklabs-ai/mirasec/internal/cache"
 	"github.com/mirastacklabs-ai/mirasec/internal/config"
 	"github.com/mirastacklabs-ai/mirasec/internal/engine/cbom"
-	"github.com/mirastacklabs-ai/mirasec/internal/engine/networkdiscovery"
 	"github.com/mirastacklabs-ai/mirasec/internal/logging"
-	"github.com/mirastacklabs-ai/mirasec/internal/queue/valkey"
 	"github.com/mirastacklabs-ai/mirasec/internal/scan"
 	"github.com/mirastacklabs-ai/mirasec/internal/scanner/endpoint"
 	"github.com/mirastacklabs-ai/mirasec/internal/signatures"
@@ -29,7 +27,6 @@ import (
 	sigfs "github.com/mirastacklabs-ai/mirasec/signatures"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	httpSwagger "github.com/swaggo/http-swagger"
-	"github.com/valkey-io/valkey-go/valkeycompat"
 )
 
 func main() {
@@ -101,78 +98,22 @@ func main() {
 		logging.Logger.Info("quantum signatures loaded and transferred to endpoint scanner")
 	}
 
-	// Configure three distinct queues (source-code, endpoint, network)
-	qSource, qEndpoint, qNetwork := (*valkey.Queue)(nil), (*valkey.Queue)(nil), (*valkey.Queue)(nil)
-	var qerr error
-	if cfg.Valkey.URL != "" {
-		// Allow overrides from config for per-scan-type streams; fall back
-		// to the canonical names if not provided.
-		streamSource := cfg.Valkey.StreamSource
-		if strings.TrimSpace(streamSource) == "" {
-			streamSource = "sourcecodescan"
-		}
-		streamEndpoint := cfg.Valkey.StreamEndpoint
-		if strings.TrimSpace(streamEndpoint) == "" {
-			streamEndpoint = "endpointscan"
-		}
-		streamNetwork := cfg.Valkey.StreamNetwork
-		if strings.TrimSpace(streamNetwork) == "" {
-			streamNetwork = "networkdiscoveryscan"
-		}
-
-		qSource, qerr = configureQueueWithStream(cfg, streamSource)
-		if qerr != nil {
-			logging.Logger.Errorw("source valkey queue unavailable", "error", qerr)
-		}
-		qEndpoint, qerr = configureQueueWithStream(cfg, streamEndpoint)
-		if qerr != nil {
-			logging.Logger.Errorw("endpoint valkey queue unavailable", "error", qerr)
-		}
-		qNetwork, qerr = configureQueueWithStream(cfg, streamNetwork)
-		if qerr != nil {
-			logging.Logger.Errorw("network valkey queue unavailable", "error", qerr)
+	// In-process event bus (persisted via the store) and in-memory cache.
+	evBus := bus.New(ws.AppendEvent, 0)
+	ttl := 5 * time.Minute
+	if env := os.Getenv("MIRASEC_CACHE_TTL"); env != "" {
+		if sec, err := strconv.Atoi(env); err == nil && sec > 0 {
+			ttl = time.Duration(sec) * time.Second
 		}
 	}
-	if qSource == nil && qEndpoint == nil && qNetwork == nil {
-		logging.Logger.Warn("running without a Valkey queue - scans will execute immediately")
-	} else {
-		logging.Logger.Infow("valkey queues configured (per-scan-type)")
-	}
-
-	// Choose a backing client for the valkey cache (prefer source queue)
-	var cache *valkeycache.Cache
-	var cacheClient valkeycompat.Cmdable
-	if qSource != nil {
-		cacheClient = qSource.Client()
-	} else if qEndpoint != nil {
-		cacheClient = qEndpoint.Client()
-	} else if qNetwork != nil {
-		cacheClient = qNetwork.Client()
-	}
-	if cacheClient != nil {
-		ttl := time.Duration(cfg.Valkey.CacheTTLSeconds) * time.Second
-		if env := os.Getenv("VALKEY_CACHE_TTL"); env != "" {
-			if s, err := strconv.Atoi(env); err == nil {
-				ttl = time.Duration(s) * time.Second
-			}
-		}
-		if ttl == 0 {
-			ttl = 5 * time.Minute
-		}
-		cache = valkeycache.New(cacheClient, ttl)
-		logging.Logger.Infow("valkey cache enabled", "ttl", ttl.String())
-	}
-	eng := cbom.New(ws, cache, cfg.Quantum.PolicyPath)
-	// Do not pass `qNetwork` into the ProcessManager so the manager doesn't
-	// compete with the dedicated network discovery worker for network queue
-	// messages. The network discovery worker is started separately below.
-	pm := scan.NewProcessManager(eng, ws, qSource, qEndpoint, nil)
+	memCache := cache.NewMemory(ttl, 10000)
+	eng := cbom.New(ws, memCache, cfg.Quantum.PolicyPath)
+	// serve: jobs stay pending in the SQL queue until scan workers claim them.
+	pm := scan.NewProcessManager(eng, ws, evBus, scan.DispatchQueue)
 
 	// Initialize HTTP endpoint scanner and wire to ProcessManager
 	endpointDetector := endpoint.NewEndpointDetector(ws)
-	if cache != nil {
-		endpointDetector.SetCache(cache)
-	}
+	endpointDetector.SetCache(memCache)
 	// Create and set connection pool for TLS scanning (maxIdle=10, idleTime=30s)
 	connPool := endpoint.NewTLSConnPool(10, 30*time.Second)
 	endpointDetector.SetConnPool(connPool)
@@ -187,47 +128,18 @@ func main() {
 	if err := eng.Start(ctx); err != nil {
 		log.Fatalf("engine start failed: %v", err)
 	}
-	// Start durable scan job queue worker when Valkey is not configured.
-	durableEnabled := qSource == nil && qEndpoint == nil && cfg.Storage.JobQueue.Enabled
-	if durableEnabled {
-		jobQueue, ok := ws.(store.ScanJobQueue)
-		if !ok {
-			logging.Logger.Fatalf("durable queue not supported for driver: %s", cfg.Storage.Driver)
-		}
-		pm.SetDurableQueueDispatch(true)
-		go func() {
-			if err := scan.RunDurableScanWorker(ctx, jobQueue, pm, cfg.Storage.JobQueue); err != nil && !errors.Is(err, context.Canceled) {
-				logging.Logger.Errorw("durable scan worker stopped", "error", err)
-			}
-		}()
-		logging.Logger.Info("durable scan worker started")
-	}
-
 	pm.Start(ctx)
 
-	// Initialize and start the network discovery workers (dedicated queue)
-	// Use the process-wide nmap semaphore to throttle concurrent nmap processes.
-	if qNetwork != nil && ws != nil {
-		// Initialize global semaphore with configured limit (fallback to 4)
-		limit := cfg.Scanner.MaxConcurrentNmap
-		if limit <= 0 {
-			limit = 4
-		}
-		if err := networkdiscovery.InitGlobalNmapSemaphore(limit); err != nil {
-			logging.Logger.Errorw("failed to init nmap semaphore", "error", err)
-		}
-
-		workers := cfg.Scanner.DiscoverWorkers
-		if workers <= 0 {
-			workers = 1
-		}
-		for i := 0; i < workers; i++ {
-			go networkdiscovery.RunDiscoverWorker(ctx, qNetwork, ws)
-		}
-		logging.Logger.Infow("network discovery workers started", "workers", workers, "semaphore_limit", limit)
-	} else {
-		logging.Logger.Warn("network discovery workers not started: network queue or store unavailable")
+	// SQL-backed scan workers (queue is always on in serve mode).
+	jobQueue, ok := ws.(store.ScanJobQueue)
+	if !ok {
+		logging.Logger.Fatalf("scan queue not supported for driver: %s", cfg.Storage.Driver)
 	}
+	go func() {
+		if err := scan.RunScanWorkers(ctx, jobQueue, pm, cfg.Storage.JobQueue); err != nil && !errors.Is(err, context.Canceled) {
+			logging.Logger.Errorw("scan workers stopped", "error", err)
+		}
+	}()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api", api.HealthHandler)
@@ -252,7 +164,7 @@ func main() {
 	// GET /api/v1/scan/list - list scans
 	mux.HandleFunc("GET /api/v1/scan/list", api.MakeListScanJobsHandler(ws))
 	// GET /api/v1/scan/{scanId} - check scan status
-	mux.HandleFunc("GET /api/v1/scan/{scanId}", api.MakeScanStatusHandler(ws, qSource))
+	mux.HandleFunc("GET /api/v1/scan/{scanId}", api.MakeScanStatusHandler(ws))
 	// GET /api/v1/scan/endpoint/{scanId}/certificates - list certs
 	mux.HandleFunc("GET /api/v1/scan/endpoint/{scanId}/certificates", api.MakeEndpointCertificatesHandler(ws))
 	// GET /api/v1/scan/endpoint/{scanId}/report - aggregated endpoint report
@@ -264,7 +176,7 @@ func main() {
 	mux.HandleFunc("GET /api/v1/endpoint/scan/list", api.MakeListEndpointScansHandler(ws))
 
 	// POST /api/v1/sourcecode-cbom/{projectIdentifier} - store CBOM
-	mux.HandleFunc("POST /api/v1/sourcecode-cbom/{projectIdentifier}", api.MakeCBOMHandler(ws, cache))
+	mux.HandleFunc("POST /api/v1/sourcecode-cbom/{projectIdentifier}", api.MakeCBOMHandler(ws, memCache))
 
 	// POST /api/v1/sourcecode-cbom/search - search CBOMs by gitUrl in request body
 	mux.HandleFunc("POST /api/v1/sourcecode-cbom/search", api.MakeCBOMSearchByGitURLHandler(ws))
@@ -313,11 +225,6 @@ func main() {
 	mux.HandleFunc("GET /api/v1/scans/{scanId}/quantum-findings", api.MakeListQuantumFindingsHandler(ws))
 	mux.HandleFunc("GET /api/v1/scan/endpoint/{scanId}/vulnerabilities", api.MakeListVulnerabilitiesHandler(ws))
 
-	// Network Discovery endpoints
-	mux.HandleFunc("POST /api/v1/network_discovery/scan", api.MakeNetworkDiscoveryScanHandler(ws, qNetwork))
-	mux.HandleFunc("GET /api/v1/network_discovery/list", api.MakeNetworkDiscoveryListHandler(ws))
-	mux.HandleFunc("POST /api/v1/network_discovery/report", api.MakeNetworkDiscoveryReportHandler(ws))
-
 	// Default redirect from root to Swagger UI
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" {
@@ -353,82 +260,6 @@ func main() {
 	_ = pm.Stop(ctxShutdown)
 	_ = eng.Stop(ctxShutdown)
 	log.Println("shutdown complete")
-}
-
-func configureQueue(conf config.Config) (*valkey.Queue, error) {
-	urlStr := strings.TrimSpace(conf.Valkey.URL)
-	if urlStr == "" {
-		return nil, nil
-	}
-	addr := urlStr
-	if parsed, err := url.Parse(urlStr); err == nil && parsed.Host != "" {
-		addr = parsed.Host
-	}
-	queueCfg := valkey.Config{Addr: addr}
-	if p := strings.TrimSpace(conf.Valkey.Password); p != "" {
-		queueCfg.Password = p
-	} else if ak := strings.TrimSpace(conf.Valkey.APIKey); ak != "" {
-		queueCfg.Password = ak
-	}
-	// Set queue stream/group settings with fallbacks
-	if stream := strings.TrimSpace(conf.Valkey.Stream); stream != "" {
-		queueCfg.Stream = stream
-	} else {
-		queueCfg.Stream = "scan.jobs" // default
-	}
-	if group := strings.TrimSpace(conf.Valkey.Group); group != "" {
-		queueCfg.Group = group
-	} else {
-		queueCfg.Group = "scan-workers" // default
-	}
-	if consumer := strings.TrimSpace(conf.Valkey.Consumer); consumer != "" {
-		queueCfg.Consumer = consumer
-	} else {
-		queueCfg.Consumer = fmt.Sprintf("worker-%d", time.Now().UnixNano()) // default
-	}
-	if dlq := strings.TrimSpace(conf.Valkey.DLQ); dlq != "" {
-		queueCfg.DLQ = dlq
-	} else {
-		queueCfg.DLQ = queueCfg.Stream + ".dlq" // default
-	}
-	logging.Logger.Infow("configuring valkey queue", "stream", queueCfg.Stream, "group", queueCfg.Group, "consumer", queueCfg.Consumer)
-	return valkey.NewQueue(queueCfg)
-}
-
-// configureQueueWithStream is a convenience wrapper to create a queue using
-// the supplied config but override the stream name so different scan types
-// can use separate streams/consumer groups.
-func configureQueueWithStream(conf config.Config, stream string) (*valkey.Queue, error) {
-	q, err := configureQueue(conf)
-	if err != nil || q == nil {
-		return nil, err
-	}
-	// If a custom stream was requested, create a new queue using the same
-	// connection parameters but the specified stream name.
-	// Note: valkey.NewQueue expects a Config; rebuild minimal config.
-	urlStr := strings.TrimSpace(conf.Valkey.URL)
-	if urlStr == "" {
-		return nil, nil
-	}
-	addr := urlStr
-	if parsed, err := url.Parse(urlStr); err == nil && parsed.Host != "" {
-		addr = parsed.Host
-	}
-	queueCfg := valkey.Config{Addr: addr}
-	if p := strings.TrimSpace(conf.Valkey.Password); p != "" {
-		queueCfg.Password = p
-	} else if ak := strings.TrimSpace(conf.Valkey.APIKey); ak != "" {
-		queueCfg.Password = ak
-	}
-	queueCfg.Stream = stream
-	if group := strings.TrimSpace(conf.Valkey.Group); group != "" {
-		queueCfg.Group = group
-	} else {
-		queueCfg.Group = "scan-workers"
-	}
-	queueCfg.Consumer = fmt.Sprintf("%s-%d", queueCfg.Group, time.Now().UnixNano())
-	queueCfg.DLQ = queueCfg.Stream + ".dlq"
-	return valkey.NewQueue(queueCfg)
 }
 
 // seedSignatures calls the signatures loader and returns counts or an error.

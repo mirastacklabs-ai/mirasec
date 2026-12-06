@@ -10,7 +10,6 @@ import (
 
 	uuid "github.com/gofrs/uuid/v5"
 	"github.com/mirastacklabs-ai/mirasec/internal/logging"
-	"github.com/mirastacklabs-ai/mirasec/internal/queue/valkey"
 	"github.com/mirastacklabs-ai/mirasec/internal/scan"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
@@ -62,7 +61,7 @@ func MakeScanHandler(pm *scan.ProcessManager) http.HandlerFunc {
 }
 
 // MakeScanStatusHandler returns a handler for GET /api/v1/scan/{scanId}
-func MakeScanStatusHandler(st store.Store, q valkey.QueueClient) http.HandlerFunc {
+func MakeScanStatusHandler(st store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -149,26 +148,6 @@ func MakeScanStatusHandler(st store.Store, q valkey.QueueClient) http.HandlerFun
 		// the underlying cause should be investigated via logs).
 		if job.ID == uuid.Nil {
 			job.ID = scanID
-		}
-		// If Valkey is available, try to fetch most recent status event and merge
-		if q != nil {
-			if ev, err := q.LastEvent(r.Context(), scanID.String()); err == nil && ev.ID != uuid.Nil {
-				if s, ok := ev.Payload["status"].(string); ok && s != "" {
-					job.Status = s
-				}
-				if ststr, ok := ev.Payload["startedAt"].(string); ok && ststr != "" {
-					if t, err := time.Parse(time.RFC3339, ststr); err == nil {
-						job.StartedAt = &t
-					}
-				}
-				if ftstr, ok := ev.Payload["finishedAt"].(string); ok && ftstr != "" {
-					if t, err := time.Parse(time.RFC3339, ftstr); err == nil {
-						job.FinishedAt = &t
-					}
-				}
-			} else if err != nil {
-				logging.Logger.Errorw("failed to query valkey for latest status", "scanId", scanID.String(), "error", err)
-			}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)

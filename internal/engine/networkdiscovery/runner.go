@@ -34,7 +34,7 @@ func RunCmdAndParse(ctx context.Context, command string, args []string, onHost f
 	}
 
 	// Ensure process is killed if context is cancelled.
-	doneCh := make(chan error, 1)
+	doneCh := make(chan struct{})
 	go func() {
 		select {
 		case <-ctx.Done():
