@@ -3,7 +3,7 @@ version: "0.1.2"
 language: rust
 description: "rustls provider and configuration APIs: signature scheme references, key-exchange group definitions and lists (hybrid ML-KEM groups are PQC-ready), private-key loads and TLS contexts."
 tags: [crypto,rust,public-key]
-prefilter: ["SignatureScheme", "KX_GROUPS", "kx_groups", "pub static", "pub const FFDHE", "SigningKey", "Signer::try_from", "ClientConfig", "ServerConfig", "any_"]
+prefilter: ["SignatureScheme", "KX_GROUPS", "kx_groups", "pub static", "pub const FFDHE", "SigningKey", "Signer::try_from", "ClientConfig", "ServerConfig", "any_", "webpki::"]
 patterns:
   - signatureId: rustls-signature-scheme
     type: regex
@@ -70,8 +70,17 @@ patterns:
 
   - signatureId: rustls-kx-groups-field
     type: regex
-    value: '\bkx_groups\s*:\s*(?:Cow::\w+\(\s*)?(vec!\[[^\]]*\]|&?\[[^\]]*\])'
+    value: '\bkx_groups\s*:\s*(?:Cow::\w+\(\s*)?(vec!\[[^\]]*\]|&?\[[^\]]*\]|[\w:.]+(?:\([^)]*\))?\s*[,}\n])'
     role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: webpki-algorithm
+    type: regex
+    value: '\bwebpki::(?:ring|aws_lc_rs)::((?:RSA_|ECDSA_)\w+|ED25519)\b'
+    usage: signature
     scope: file
     evidence:
       snippetLines: 2

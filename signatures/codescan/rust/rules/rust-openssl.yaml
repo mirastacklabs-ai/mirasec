@@ -25,7 +25,16 @@ patterns:
 
   - signatureId: openssl-ecgroup
     type: regex
-    value: '\bEcGroup::from_curve_name\s*\('
+    value: '\bEcGroup::from_curve_name\s*\(\s*(?:\w+::)*Nid::(\w+)'
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-ecgroup-dynamic
+    type: regex
+    value: '\bEcGroup::from_curve_name\s*\(\s*[a-z_]\w*\s*\)'
     name: EC
     scope: file
     evidence:

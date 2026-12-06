@@ -1,3 +1,5 @@
+use openssl::ec::EcGroup;
+use openssl::nid::Nid;
 use openssl::ssl::{SslConnector, SslMethod};
 
 pub fn client() -> Result<(), openssl::error::ErrorStack> {
@@ -9,5 +11,11 @@ pub fn client() -> Result<(), openssl::error::ErrorStack> {
 pub fn legacy() -> Result<(), openssl::error::ErrorStack> {
     let mut ctx = SslConnector::builder(SslMethod::tls())?;
     ctx.set_groups_list("X25519:P-256")?; // mirasec:expect TLS-KEX-CLASSICAL
+    Ok(())
+}
+
+pub fn curves(name: Nid) -> Result<(), openssl::error::ErrorStack> {
+    let _p384 = EcGroup::from_curve_name(openssl::nid::Nid::SECP384R1)?; // mirasec:expect SECP384R1
+    let _dyn = EcGroup::from_curve_name(name)?; // mirasec:expect EC
     Ok(())
 }
