@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -406,4 +407,18 @@ func TestStop_HonoursContextDeadline(t *testing.T) {
 		t.Fatal("Stop ignored its context")
 	}
 	close(release)
+}
+
+func TestRunJob_PanicMarksFailedWithoutStack(t *testing.T) {
+	st := newSQLite(t)
+	pm := NewProcessManager(&fakeEngine{}, st, nil, DispatchInline)
+	pm.SetRunner(ScanTypeSourceCode, func(ctx context.Context, job models.ScanJob) error { panic("parser exploded") })
+	id, _, _ := pm.RequestScan(context.Background(), ScanRequest{ProjectIdentifier: "p", GitURL: "https://example.com/r.git"})
+	waitStatus(t, st, id, models.ScanStatusFailed)
+	j, _ := st.GetScanJob(context.Background(), id)
+	msg, _ := j.Metadata["error"].(string)
+	if !strings.Contains(msg, "parser exploded") || strings.Contains(msg, "goroutine") || strings.Contains(msg, ".go:") {
+		t.Fatalf("error = %q, want panic message without stack", msg)
+	}
+	_ = pm.Stop(context.Background())
 }

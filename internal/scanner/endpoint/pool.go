@@ -2,7 +2,11 @@ package endpoint
 
 import (
 	"context"
+	"fmt"
+	"runtime/debug"
 	"sync"
+
+	"github.com/mirastacklabs-ai/mirasec/internal/logging"
 )
 
 // Task is a unit of work run by the worker pool. It returns a result and an error.
@@ -35,6 +39,12 @@ func RunTasks(ctx context.Context, concurrency int, tasks []Task) []TaskResult {
 		go func(idx int, t Task) {
 			defer wg.Done()
 			defer func() { <-sem }()
+			defer func() {
+				if r := recover(); r != nil {
+					logging.Logger.Errorw("endpoint task panicked", "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+					results[idx] = TaskResult{nil, fmt.Errorf("internal error: %v", r)}
+				}
+			}()
 			val, err := t(ctx)
 			results[idx] = TaskResult{val, err}
 		}(i, task)

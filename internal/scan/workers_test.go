@@ -168,3 +168,30 @@ func waitWorkers(t *testing.T, done <-chan error) {
 		t.Fatal("workers did not stop")
 	}
 }
+
+// A panicking job must not kill the worker: it ends failed and the next job runs.
+func TestRunScanWorkers_PanicDoesNotKillWorker(t *testing.T) {
+	st := newSQLite(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	pm := NewProcessManager(&fakeEngine{}, st, bus.New(st.AppendEvent, 0), DispatchQueue)
+	pm.SetRunner("boom", func(ctx context.Context, job models.ScanJob) error { panic("kaboom") })
+	pm.SetRunner("ok", func(ctx context.Context, job models.ScanJob) error { return nil })
+	mk := func(ty string) uuid.UUID {
+		id := uuid.NewV5(models.NamespaceUUID, "job:"+ty)
+		if err := st.CreateScanJob(ctx, models.ScanJob{ID: id, ProjectIdentifier: "p", Status: models.ScanStatusPending, CreatedAt: time.Now().UTC(), Metadata: map[string]any{"scanType": ty}}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	boom := mk("boom")
+	done := make(chan error, 1)
+	go func() {
+		done <- RunScanWorkers(ctx, st, pm, config.JobQueueConfig{Workers: 1, PollIntervalMS: 10, ClaimLeaseSeconds: 3600})
+	}()
+	waitStatus(t, st, boom, models.ScanStatusFailed)
+	ok := mk("ok")
+	waitStatus(t, st, ok, models.ScanStatusCompleted)
+	cancel()
+	waitWorkers(t, done)
+}

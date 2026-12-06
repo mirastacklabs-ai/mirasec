@@ -8,10 +8,78 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
+	"syscall"
+	"time"
 
 	"golang.org/x/crypto/ocsp"
 )
+
+const (
+	revocationTimeout  = 10 * time.Second
+	revocationRedirect = 2
+)
+
+// Body caps; variables so tests can lower them.
+var (
+	maxCRLBytes  int64 = 10 << 20 // 10 MiB
+	maxOCSPBytes int64 = 1 << 20  // 1 MiB
+)
+
+// cgnatPrefix is the carrier-grade NAT range (some clouds expose metadata here).
+var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
+
+// blockedRevocationIP reports whether ip is a destination revocation fetches
+// must never reach: loopback, link-local (incl. cloud metadata 169.254.169.254),
+// private (RFC1918, ULA), CGNAT, unspecified or multicast addresses.
+func blockedRevocationIP(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return !ip.IsValid() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsPrivate() || ip.IsUnspecified() || ip.IsMulticast() || cgnatPrefix.Contains(ip)
+}
+
+// guardDialControl runs after DNS resolution, on the concrete IP being dialled,
+// so a hostname that resolves (or redirects) to an internal address is refused.
+func guardDialControl(network, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil || blockedRevocationIP(ip) {
+		return fmt.Errorf("revocation fetch to %s refused: internal or non-routable address", host)
+	}
+	return nil
+}
+
+// revocationClient returns the HTTP client for CRL/OCSP fetches: http/https only,
+// 10 s timeout, at most 2 redirects, dialling only public addresses. Tests may
+// inject d.revocationDial to reach a local server.
+func (d *EndpointDetector) revocationClient() *http.Client {
+	dial := d.revocationDial
+	if dial == nil {
+		dial = (&net.Dialer{Timeout: revocationTimeout, Control: guardDialControl}).DialContext
+	}
+	return &http.Client{
+		Timeout:   revocationTimeout,
+		Transport: &http.Transport{Proxy: nil, DialContext: dial, DisableKeepAlives: true},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) > revocationRedirect {
+				return errors.New("too many redirects")
+			}
+			return checkRevocationScheme(req.URL.Scheme)
+		},
+	}
+}
+
+func checkRevocationScheme(scheme string) error {
+	if scheme != "http" && scheme != "https" {
+		return fmt.Errorf("unsupported revocation URL scheme %q", scheme)
+	}
+	return nil
+}
 
 // OCSPResult holds OCSP check results
 type OCSPResult struct {
@@ -93,7 +161,11 @@ func (d *EndpointDetector) FetchOCSP(ctx context.Context, leaf *x509.Certificate
 			res.FetchErr = err.Error()
 			continue
 		}
-		client := &http.Client{Timeout: d.timeout}
+		if err := checkRevocationScheme(schemeOf(url)); err != nil {
+			res.FetchErr = err.Error()
+			continue
+		}
+		client := d.revocationClient()
 		httpReq, err := http.NewRequestWithContext(ctx, "POST", url, io.NopCloser(bytesReader(req)))
 		if err != nil {
 			res.FetchErr = err.Error()
@@ -106,7 +178,7 @@ func (d *EndpointDetector) FetchOCSP(ctx context.Context, leaf *x509.Certificate
 			res.FetchErr = err.Error()
 			continue
 		}
-		body, err := io.ReadAll(resp.Body)
+		body, err := io.ReadAll(io.LimitReader(resp.Body, maxOCSPBytes))
 		_ = resp.Body.Close()
 		if err != nil {
 			res.FetchErr = err.Error()
@@ -131,6 +203,14 @@ func (d *EndpointDetector) FetchOCSP(ctx context.Context, leaf *x509.Certificate
 	return res, errors.New("none of OCSP servers returned a valid response")
 }
 
+func schemeOf(raw string) string {
+	u, err := http.NewRequest(http.MethodGet, raw, nil)
+	if err != nil {
+		return ""
+	}
+	return u.URL.Scheme
+}
+
 // bytesReader helper
 func bytesReader(b []byte) *readerCloser { return &readerCloser{r: io.NopCloser(bytes.NewReader(b))} }
 
@@ -146,16 +226,23 @@ func (d *EndpointDetector) CheckCRLDistributionPoints(ctx context.Context, leaf 
 	if len(leaf.CRLDistributionPoints) == 0 {
 		return results, nil
 	}
-	client := &http.Client{Timeout: d.timeout}
+	client := d.revocationClient()
 	for _, url := range leaf.CRLDistributionPoints {
 		r := CRLResult{URL: url}
-		resp, err := client.Get(url)
+		var resp *http.Response
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err == nil {
+			err = checkRevocationScheme(httpReq.URL.Scheme)
+		}
+		if err == nil {
+			resp, err = client.Do(httpReq)
+		}
 		if err != nil {
 			r.FetchErr = err.Error()
 			results = append(results, r)
 			continue
 		}
-		body, err := io.ReadAll(resp.Body)
+		body, err := io.ReadAll(io.LimitReader(resp.Body, maxCRLBytes))
 		_ = resp.Body.Close()
 		if err != nil {
 			r.FetchErr = err.Error()

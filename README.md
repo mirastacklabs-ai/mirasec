@@ -278,17 +278,14 @@ Press Ctrl+C (SIGINT) to cancel running scans in `mirasec scan` and to shut `ser
 Real output from `mirasec scan source testdata/fixtures/cryptoapp` (the small fixture in this repository; its Go and Java files use RSA and AES). The summary goes to stderr, the CBOM JSON to stdout, and the exit status is 1 because quantum-vulnerable findings were found:
 
 ```
-scan a8f02b60-bd94-5ce5-90f0-2d5a06c378a9 completed: 6 vulnerable finding(s) (P0=6)
+scan 01a24974-0568-7352-b316-d24ba10f12ae completed: 3 vulnerable finding(s) (P0=3)
   [P0] RSA at KeyGen.java:5: public_key_shor
-  [P0] RSA at KeyGen.java:5: public_key_shor
-  [P0] RSA/ECB/PKCS1PADDING at Wrap.java:5: public_key_shor
-  [P0] RSA/ECB/PKCS1PADDING at Wrap.java:5: public_key_shor
   [P0] RSA/ECB/PKCS1PADDING at Wrap.java:5: public_key_shor
   [P0] RSA-GENERATEKEY at main.go:15: public_key_shor
 exit status 1
 ```
 
-An excerpt of the CBOM JSON on stdout (23 KB in total; the IDs differ on every run, and the order of findings and components can vary between runs):
+An excerpt of the CBOM JSON on stdout (11 KB in total; the IDs differ on every run, and the order of findings and components can vary between runs):
 
 ```json
 {
