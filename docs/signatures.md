@@ -35,6 +35,22 @@ patterns:
 - `patterns[].evidence`: how much context to attach to a finding.
 - `patterns[].name`: the algorithm or library name for a `regex` pattern without a capture group, for example `name: RSA`.
 - `patterns[].assetType`: `algorithm` (default), `library`, `protocol`, `key` or `certificate`.
+- `patterns[].usage`: `signature`, `key_exchange`, `encryption`, `hash`, `mac`, `rng` or `kdf`. It sets the asset's usage, which selects the migration deadline category.
+- `patterns[].heuristic`: `true` marks name-matched custom code (a function called `rsa_sign`, say). The pattern's `confidence` must be 0.6 or lower, and findings carry the `heuristic` tag (CLI Top lines end in ` (heuristic)`).
+- `patterns[].role`: `tls-context` or `tls-groups`. The engine post-pass classifies TLS group lists (`tls-groups` needs capture group 1 to be the group-list expression). The pattern's `name` is ignored.
+- File level: `tags` must include `public-key` for a pack that detects public-key crypto (coverage keys on it), and an optional `prefilter: [string, ...]` lists literal substrings; a file containing none of them skips the signature's regex patterns (a speed-up, for example `["SSL_", "EVP_", "RSA_"]`). Packs written for v0.1.2 use `version: "0.1.2"`. `language` is one of `c`, `cpp`, `go`, `python`, `javascript`, `typescript`, `rust`, `java`, `generic`.
+
+Not rule fields, by design: the scope of a finding (`main`, `test`, `vendored`) comes from the file path; whether an algorithm is post-quantum comes from the policy's reading of the name; the class is the pattern's `usage`.
+
+Authoring rules: anchor each regex at the API identifier (the reported line is where the match starts); cross lines with `\s*`, `[^)]*` or `[^}]*`, never `(?s).*`; exclude lifecycle and type-only forms in the regex itself; one pattern per canonical name.
+
+### Language detection
+
+Files are classified by extension. A file with an unknown extension gets only `generic` rules; content-based guessing applies only to files with no extension. `vendor/` directories are scanned and their findings tagged `vendored` (`node_modules`, virtualenvs and build outputs are still skipped). Test, example, benchmark and fuzz code is tagged `test`; everything else is `main`.
+
+### Coverage
+
+After a source scan mirasec reports, per language, the number of files, the crypto-relevant files, whether public-key rules exist (a loaded signature tagged `public-key` for that language), and the rule packs (`signatureId@version`). `overall` is `incomplete` when a language without public-key rules has crypto-relevant files in main or vendored code, or when matches were dropped at the scan caps; shell scripts are not a coverage language yet. The result is then `incomplete` instead of `no-vulnerable-findings` (CLI exit 3). Endpoint scans carry no coverage section.
 
 ### What a match reports
 

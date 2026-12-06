@@ -253,9 +253,12 @@ Add `--profile <id>` to show each finding's migration deadline under a jurisdict
 
 | Code | Meaning |
 |---|---|
-| 0 | No quantum-vulnerable findings |
-| 1 | Quantum-vulnerable findings |
+| 0 | Complete scan, no quantum-vulnerable findings |
+| 1 | Quantum-vulnerable findings (any scope: main, test or vendored) |
 | 2 | Usage error, failed scan or timeout |
+| 3 | `incomplete`: no vulnerable findings, but a language with crypto-relevant files has no public-key rules, or matches were dropped at the scan caps |
+
+The summary on stderr starts with `result: vulnerable | incomplete | no-vulnerable-findings` and lists coverage per language, so a clean exit code is never reported when mirasec had no rules for your code. Treat exit 3 as "not checked", not as "clean". See [Limitations](#limitations).
 
 That makes it usable as a CI gate:
 
@@ -337,6 +340,8 @@ The full CBOM for this fixture is in [docs/examples/cbom-cryptoapp.json](docs/ex
 
 ## Limitations
 
+- **Coverage is per language, and mirasec says so.** Public-key rules exist for the languages listed in the coverage section of every result (CLI summary, CBOM property `mirasec:coverage`, SARIF `run.properties.coverage`, MCP `coverage`). A language with crypto-relevant files and no public-key rules makes the result `incomplete` (exit 3), never `no-vulnerable-findings`.
+- **Not detected in v0.1.2:** algorithms chosen at runtime from config files or flags (reported as configurable where the API is visible), data flow through variables and constants defined in other files, and compiled code or closed binaries. Manifest-level library detection is a hint only. Shell scripts that call the `openssl` CLI are a roadmap item.
 - **Detection is rule-based.** Source detection uses regex and manifest rules, not data-flow analysis. Expect false positives and misses. An absence of findings is not proof that code is safe.
 - Source scans find crypto that is visible in code and manifests. They do not produce a full software bill of materials.
 - Live progress events are per process. With several `serve` instances sharing one MariaDB database, an instance that did not run the scan reads its events from the database.

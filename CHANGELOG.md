@@ -1,5 +1,36 @@
 # Changelog
 
+## v0.1.2
+
+### Fixed
+
+- **Public-key detection outside the JVM.** New rule packs for C, C++, Go, Python, JavaScript/TypeScript and Rust (RSA, ECDSA, ECDH, DH, Ed25519, X25519, X.509 and key loading, TLS contexts and group lists), measured against a pinned benchmark corpus. Closes #11.
+- **Language detection.** Files with an unknown extension (`.proto`, `.json`, ...) are no longer guessed by content and get only `generic` rules; content heuristics apply only to files without an extension. This removes false findings such as `.proto` read as Go and JOSE names in JSON. Closes #13.
+
+### Added
+
+- **Coverage.** Every source scan reports per-language file counts, crypto-relevant files, whether public-key rules exist, and the rule packs used (CLI summary, CBOM `mirasec:coverage`, SARIF `run.properties.coverage`, MCP `coverage`). A language with crypto-relevant files and no public-key rules makes the result `incomplete`, so a missing rule set is never reported as clean. Closes #12.
+- **Scope.** Findings are tagged `main`, `test` or `vendored` from the file path (CLI `by scope:` line, MCP `byScope`, SARIF `scope`).
+- **Heuristic tier.** Name-matched custom code (for example `rsa_sign`) is reported with confidence at most 0.6 and the `heuristic` tag.
+- **TLS group classification.** Literal TLS group lists are classified (classical, hybrid, post-quantum); non-literal lists are reported as configurable, and contexts with no groups site as library default.
+- **Benchmark.** A reproducible corpus benchmark with per-repository recall and precision gates.
+- **MCP instructions** spell out the workflow (scan, poll `get_scan_status`, `get_quantum_readiness`, `get_cbom` with `outputPath`), forbid falling back to the CLI and ask models to report coverage gaps. Closes #14.
+- **Docs**: "Claude Code: install, upgrade, verify" in `docs/setup.md` (pinned plugin and `claude mcp add` routes, upgrade steps, verification). Closes #16.
+
+### Changed
+
+- **Exit codes:** a new exit code **3** means `incomplete` (no vulnerable findings, but coverage gaps or dropped matches). Exit 1 counts vulnerable findings in any scope. 0 is now only a complete, clean scan; 2 is unchanged. The GitHub Action treats exit 3 like 0 for `fail-on` and warns.
+- **Result values:** one vocabulary, `vulnerable | incomplete | no-vulnerable-findings`. The `mirasec:quantum-readiness` `score` and the `get_quantum_readiness` `score` use it and replace `resistant-or-unknown` and `unknown`; consumers parsing the old values must be updated.
+- Files with an unknown extension get only `generic` rules.
+- `vendor/` directories are now scanned and findings are tagged `vendored`; `node_modules`, virtualenvs and build outputs stay skipped.
+- New output properties: CBOM `mirasec:coverage`, `usage` on `mirasec:cryptographic-assets` entries and schema-valid `cryptoProperties` on certificate, protocol and key components; SARIF `run.properties.coverage` and `.result`, and `result.properties.scope`, `.heuristic`, `.confidence`; MCP `summaryView` gains `result`, `byScope` and `coverage`, and `get_quantum_readiness` rows gain `asset`, `location`, `scope`, `heuristic` and `confidence`.
+- JOSE algorithm names are P1 in every language (`EdDSA` stays P0). Import lines are never sites, so a few v0.1.1 findings on Python imports disappear.
+- **CI:** the npm publish step passes tarballs as `./npm-dist/...` so npm no longer reads them as GitHub shorthand. Closes #15.
+
+### Not detected
+
+Algorithms chosen at runtime from config files or flags, data flow across files, and compiled code. See Limitations in the README.
+
 ## v0.1.1
 
 ### Fixed

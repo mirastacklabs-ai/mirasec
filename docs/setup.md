@@ -27,6 +27,39 @@ mirasec setup <harness|all> [--scope user|project] [--dry-run] [--no-skills] [--
 Skills directories shared by several harnesses (for example `~/.agents/skills`) are installed once. Existing identical skills are
 skipped; locally modified ones are kept and reported as "skipped (modified locally)" ("differs from the bundled version") unless you pass `--force`. With `--force` the previous version is saved under `<user cache dir>/mirasec/skill-backups/<timestamp>/<skill>/`, never inside a skills directory.
 
+## Claude Code: install, upgrade, verify
+
+**Install, plugin route** (MCP server plus the `quantum-scan` and `quantum-remediate` skills):
+
+```
+/plugin marketplace add mirastacklabs-ai/mirasec
+/plugin install mirasec@mirasec
+```
+
+The plugin's `plugin/.mcp.json` pins the server to an exact version (`npx -y mirasec@0.1.2 mcp`), so a plugin release always starts the matching server.
+
+**Install, MCP server only**, pinned:
+
+```bash
+claude mcp add --transport stdio --scope user mirasec -- npx -y mirasec@0.1.2 mcp
+```
+
+An unpinned `npx -y mirasec mcp` reuses npx's cache and can keep running an old version after a release.
+
+**Upgrade.** A running Claude Code session keeps the server it started with, so upgrading is three steps:
+
+1. `/plugin marketplace update mirasec`
+2. `/plugin update mirasec@mirasec`
+3. Quit Claude Code completely and start it again (`/mcp` reconnect is not enough to change the version).
+
+For the pinned `claude mcp add` route, remove and re-add the server with the new version (`claude mcp remove mirasec`, then the `add` command above with the new `<ver>`), then restart.
+
+**Verify.** Run `npx -y mirasec@0.1.2 version` (or `mirasec version`) for the CLI version. For the running server, the MCP `initialize` result carries `serverInfo.version`; `/mcp` in Claude Code shows the server and its tools. If the version is not the one you installed, a stale npx cache or an old session is the usual cause.
+
+**One server per session is expected.** Each Claude session (the `claude` CLI, the desktop app, each open window) starts its own `mirasec mcp` process, and they all share the default SQLite database in the data directory. Two `mirasec mcp` processes with two sessions open is normal, not a bug.
+
+MCP servers cannot install skills. The `quantum-scan` and `quantum-remediate` skills come only through the plugin or `mirasec setup`.
+
 ## Harnesses
 
 "auto" harnesses are written by the command. "manual" ones print the snippet and the path (the harness's config is JSONC or YAML, or
