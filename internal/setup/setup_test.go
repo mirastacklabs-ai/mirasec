@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -29,7 +30,7 @@ func testEnv(t *testing.T) Env {
 	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("COPILOT_HOME", "")
-	return Env{GOOS: runtime.GOOS, Home: home, AppData: filepath.Join(home, "AppData", "Roaming"),
+	return Env{GOOS: runtime.GOOS, CacheDir: filepath.Join(root, "cache"), Home: home, AppData: filepath.Join(home, "AppData", "Roaming"),
 		XDGConfig: filepath.Join(home, ".config"), Cwd: cwd}
 }
 
@@ -422,7 +423,7 @@ func TestCodex_FreshAppend(t *testing.T) {
 	if _, err := apply(t, env, "codex", Options{NoSkills: true}); err != nil {
 		t.Fatal(err)
 	}
-	want := "[mcp_servers.mirasec]\ncommand = \"npx\"\nargs = [\"-y\", \"mirasec\", \"mcp\"]\nstartup_timeout_sec = 30\ntool_timeout_sec = 120\n"
+	want := "[mcp_servers.mirasec]\ncommand = \"npx\"\nargs = [\"-y\", \"mirasec\", \"mcp\"]\nstartup_timeout_sec = 60\ntool_timeout_sec = 120\n"
 	if got := read(t, codexPath(env)); got != want {
 		t.Fatalf("got:\n%s", got)
 	}
@@ -542,7 +543,7 @@ func TestSkills_InstallSkipModifiedForce(t *testing.T) {
 	mod := filepath.Join(dir, "quantum-scan", "SKILL.md")
 	write(t, mod, "my edits\n")
 	out, _ = apply(t, env, "codex", Options{})
-	if read(t, mod) != "my edits\n" || !strings.Contains(out, "skipped (modified locally)") {
+	if read(t, mod) != "my edits\n" || !strings.Contains(out, "differs from the bundled version (use --force to replace)") {
 		t.Fatalf("modified skill not kept:\n%s", out)
 	}
 	if _, err := apply(t, env, "codex", Options{Force: true}); err != nil {
@@ -551,8 +552,18 @@ func TestSkills_InstallSkipModifiedForce(t *testing.T) {
 	if !strings.Contains(read(t, mod), "name: quantum-scan") {
 		t.Fatal("force did not restore")
 	}
-	if read(t, mod+".mirasec.bak") != "my edits\n" {
-		t.Fatal("force did not back up the modified skill")
+	if exists(mod + ".mirasec.bak") {
+		t.Fatal("skill backup must not live inside the skills dir")
+	}
+	var found bool
+	_ = filepath.WalkDir(filepath.Join(env.CacheDir, "mirasec", "skill-backups"), func(p string, d os.DirEntry, _ error) error {
+		if d != nil && !d.IsDir() && filepath.Base(p) == "SKILL.md" && filepath.Base(filepath.Dir(p)) == "quantum-scan" {
+			found = read(t, p) == "my edits\n"
+		}
+		return nil
+	})
+	if !found {
+		t.Fatal("force did not back up the modified skill into the cache dir")
 	}
 }
 
@@ -635,5 +646,121 @@ func TestDiff_Unified(t *testing.T) {
 	}
 	if unifiedDiff("a", "b", "same\n", "same\n") != "" {
 		t.Error("identical must give an empty diff")
+	}
+}
+
+// ---- fix round 1 ----
+
+func TestTOML_QuotedHeaderForms(t *testing.T) {
+	for _, hdr := range []string{"[mcp_servers.'mirasec']", "['mcp_servers'.\"mirasec\"]", "[ mcp_servers.mirasec ]", "[\"mcp_servers\".mirasec] # c"} {
+		doc := hdr + "\ncommand = \"old\"\n\n[other]\nx = 1\n"
+		if _, st, err := setTOML(doc, tomlBlock("npx", []string{"-y"}), false); err != nil || st != stateExists {
+			t.Errorf("%s: want exists, got %v %v", hdr, st, err)
+		}
+		out, st, err := setTOML(doc, tomlBlock("npx", []string{"-y"}), true)
+		if err != nil || st != stateReplaced || strings.Contains(out, "old") || !strings.Contains(out, "[other]\nx = 1\n") {
+			t.Errorf("%s: force: %v %v\n%s", hdr, st, err, out)
+		}
+	}
+}
+
+func TestTOML_UnrecognisedHeaderFailsClosed(t *testing.T) {
+	doc := "[mcp_servers.mirasec]\ncommand = \"x\"\n[weird header!]\ny = 1\n"
+	for _, force := range []bool{false, true} {
+		if _, _, err := setTOML(doc, "[mcp_servers.mirasec]\n", force); !errors.Is(err, ErrManualTOML) {
+			t.Errorf("force=%v: want ErrManualTOML, got %v", force, err)
+		}
+	}
+	if _, _, err := setTOML("[[tool.x]]\na = 1\n", "[mcp_servers.mirasec]\n", false); err != nil {
+		t.Errorf("array of tables must be recognised: %v", err)
+	}
+}
+
+func TestTOML_BOMPreserved(t *testing.T) {
+	out, st, err := setTOML("\xef\xbb\xbfmodel = \"o3\"\n", "[mcp_servers.mirasec]\n", false)
+	if err != nil || st != stateAdded || !strings.HasPrefix(out, "\xef\xbb\xbfmodel") || strings.Count(out, "\xef\xbb\xbf") != 1 {
+		t.Fatalf("%v %v %q", st, err, out)
+	}
+	// a header on line 1 behind a BOM is still recognised
+	if _, st, err := setTOML("\xef\xbb\xbf[mcp_servers.mirasec]\n", "x", false); err != nil || st != stateExists {
+		t.Fatalf("bom header: %v %v", st, err)
+	}
+}
+
+func TestVSCodeProjectDetectsOnlyVSCodeOrMCPJSON(t *testing.T) {
+	env := testEnv(t)
+	tg, _ := resolveTarget("vscode", env, ScopeProject)
+	for _, d := range tg.Detect {
+		if strings.HasSuffix(d, ".github") {
+			t.Fatal(".github must not trigger detection")
+		}
+	}
+}
+
+func TestSharedProjectMCPJSON_OneEntryShapeAndDedupedInAll(t *testing.T) {
+	env := testEnv(t)
+	if err := os.MkdirAll(filepath.Join(env.Cwd, ".vscode"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(env.Cwd, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, err := apply(t, env, "all", Options{NoSkills: true, Scope: ScopeProject})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, filepath.Join(env.Cwd, ".mcp.json"))
+	if !strings.Contains(got, `"type": "stdio"`) || strings.Contains(got, `"tools"`) {
+		t.Fatalf("shared entry shape:\n%s", got)
+	}
+	if exists(filepath.Join(env.Cwd, ".mcp.json.mirasec.bak")) {
+		t.Fatal("second harness rewrote the shared file")
+	}
+	for _, id := range []string{"claude-code", "vscode"} {
+		if !regexp.MustCompile(`(?m)^` + id + `\s+configured`).MatchString(out) {
+			t.Errorf("%s not reported configured:\n%s", id, out)
+		}
+	}
+}
+
+func TestWindowsNpxUsesCmdC(t *testing.T) {
+	env := testEnv(t)
+	env.GOOS = "windows"
+	if _, err := apply(t, env, "cursor", Options{NoSkills: true}); err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		M map[string]struct {
+			Command string
+			Args    []string
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(read(t, filepath.Join(env.Home, ".cursor", "mcp.json"))), &v); err != nil {
+		t.Fatal(err)
+	}
+	e := v.M["mirasec"]
+	if e.Command != "cmd" || strings.Join(e.Args, " ") != "/c npx -y mirasec mcp" {
+		t.Fatalf("%+v", e)
+	}
+	env2 := testEnv(t)
+	env2.GOOS = "windows"
+	if _, err := apply(t, env2, "cursor", Options{NoSkills: true, Launcher: LauncherBinary, Executable: `C:\m.exe`}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(read(t, filepath.Join(env2.Home, ".cursor", "mcp.json")), `"command": "C:\\m.exe"`) {
+		t.Fatal("binary launcher must be unchanged on windows")
+	}
+}
+
+func TestWriteFile_AbortsWhenFileChangedMeanwhile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "c.json")
+	write(t, p, "v1")
+	prev := []byte("v1")
+	write(t, p, "someone else edited")
+	if _, err := writeFile(p, []byte("new"), 0o600, 0o700, "", prev, true); err == nil || !strings.Contains(err.Error(), "changed") {
+		t.Fatalf("want a changed-meanwhile error, got %v", err)
+	}
+	if read(t, p) != "someone else edited" {
+		t.Fatal("file overwritten")
 	}
 }

@@ -16,8 +16,8 @@ const setupUsage = `usage: mirasec setup list [--scope user|project]
        mirasec setup <harness|all> [--scope user|project] [--dry-run] [--no-skills] [--force] [--launcher npx|binary]
 
 Registers the mirasec MCP server in an AI coding harness's config and installs the
-mirasec Agent Skills. Existing config is backed up (<file>.mirasec.bak) and never
-reordered; files with comments (JSONC) or YAML are not edited: the snippet is printed.
+mirasec Agent Skills. Existing config is backed up (<file>.mirasec.bak); values and key
+order are preserved (formatting is normalised to 2-space indentation); files with comments (JSONC) or YAML are not edited: the snippet is printed.
 Run 'mirasec setup list' for the harness ids.
 `
 

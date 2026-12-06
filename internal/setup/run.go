@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"text/tabwriter"
+	"time"
 )
 
 // ErrUnknownHarness is returned for an id that is not in the registry.
@@ -61,7 +62,7 @@ func renderSnippet(t Target, c string, a []string) string {
 
 func tomlBlock(c string, a []string) string {
 	arr, _ := jsonArray(a)
-	return "[mcp_servers.mirasec]\ncommand = " + string(quote(c)) + "\nargs = " + arr + "\nstartup_timeout_sec = 30\ntool_timeout_sec = 120\n"
+	return "[mcp_servers.mirasec]\ncommand = " + string(quote(c)) + "\nargs = " + arr + "\nstartup_timeout_sec = 60\ntool_timeout_sec = 120\n"
 }
 
 func readIfExists(path string) ([]byte, bool, error) {
@@ -102,8 +103,8 @@ func indent(s, p string) string {
 }
 
 // configureMCP registers mirasec in one harness's config file.
-func configureMCP(id string, t Target, opt Options, out io.Writer) (outcome, error) {
-	c, a := opt.command()
+func configureMCP(id string, t Target, opt Options, goos string, out io.Writer) (outcome, error) {
+	c, a := opt.command(goos)
 	if t.Unsupported != "" {
 		return outSkipped, fmt.Errorf("%s: %s", id, t.Unsupported)
 	}
@@ -158,7 +159,7 @@ func configureMCP(id string, t Target, opt Options, out io.Writer) (outcome, err
 		_, _ = fmt.Fprintf(out, "%s: would configure %s\n%s", id, t.Path, unifiedDiff(from, t.Path, string(old), string(next)))
 		return outWould, nil
 	}
-	bak, err := writeFile(t.Path, next, 0o600, 0o700, t.Dir)
+	bak, err := writeFile(t.Path, next, 0o600, 0o700, t.Dir, old, existed)
 	if err != nil {
 		return outError, fmt.Errorf("%s: %w", id, err)
 	}
@@ -172,7 +173,8 @@ func configureMCP(id string, t Target, opt Options, out io.Writer) (outcome, err
 
 // installSkills copies the embedded skills into dir. Existing identical files
 // are left alone; locally modified ones are kept unless force is set.
-func installSkills(skills fs.FS, dir string, opt Options, out io.Writer) error {
+func installSkills(skills fs.FS, dir string, opt Options, env Env, out io.Writer) error {
+	stamp := time.Now().UTC().Format("20060102T150405Z")
 	var files []string
 	err := fs.WalkDir(skills, ".", func(p string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
@@ -198,16 +200,20 @@ func installSkills(skills fs.FS, dir string, opt Options, out io.Writer) error {
 		case existed && bytes.Equal(cur, data):
 			_, _ = fmt.Fprintf(out, "skills: unchanged %s\n", dest)
 		case existed && !opt.Force:
-			_, _ = fmt.Fprintf(out, "skills: skipped (modified locally) %s; use --force to overwrite\n", dest)
+			_, _ = fmt.Fprintf(out, "skills: skipped (modified locally) %s differs from the bundled version (use --force to replace)\n", dest)
 		case opt.DryRun:
 			_, _ = fmt.Fprintf(out, "skills: would install %s\n", dest)
 		default:
-			if _, err := writeFile(dest, data, 0o644, 0o755, ""); err != nil {
-				return err
-			}
 			verb := "installed"
 			if existed {
-				verb = "updated (backup kept)"
+				bak := joinPath(env.cacheDir(), "mirasec", "skill-backups", stamp, f)
+				if _, err := writeFileOpt(bak, cur, 0o600, 0o700, "", nil, false, false); err != nil {
+					return fmt.Errorf("backing up %s: %w", dest, err)
+				}
+				verb = "updated (previous version saved in " + bak + ")"
+			}
+			if _, err := writeFileOpt(dest, data, 0o644, 0o755, "", cur, existed, false); err != nil {
+				return err
 			}
 			_, _ = fmt.Fprintf(out, "skills: %s %s\n", verb, dest)
 		}
@@ -220,7 +226,7 @@ func applyOne(env Env, skills fs.FS, id string, opt Options, out io.Writer, done
 	if err != nil {
 		return outError, err
 	}
-	res, err := configureMCP(id, h.target(env, opt.Scope), opt, out)
+	res, err := configureMCP(id, h.target(env, opt.Scope), opt, env.GOOS, out)
 	if err != nil {
 		return res, err
 	}
@@ -230,7 +236,7 @@ func applyOne(env Env, skills fs.FS, id string, opt Options, out io.Writer, done
 			if id == "claude-code" {
 				_, _ = fmt.Fprintln(out, "note: the mirasec Claude Code plugin ships these skills too; skip them with --no-skills if you use it")
 			}
-			if err := installSkills(skills, dir, opt, out); err != nil {
+			if err := installSkills(skills, dir, opt, env, out); err != nil {
 				return res, fmt.Errorf("%s: skills: %w", id, err)
 			}
 		}
@@ -270,6 +276,7 @@ func Apply(env Env, skills fs.FS, id string, opt Options, out io.Writer) error {
 	type row struct{ id, result string }
 	var rows []row
 	var failed []string
+	handled := map[string]outcome{} // config path -> result, for harnesses sharing one file
 	for _, h := range harnesses {
 		t := h.target(env, opt.Scope)
 		switch {
@@ -279,8 +286,11 @@ func Apply(env Env, skills fs.FS, id string, opt Options, out io.Writer) error {
 			rows = append(rows, row{h.id, "manual only: run `mirasec setup " + h.id + "`"})
 		case !detected(t):
 			rows = append(rows, row{h.id, "not detected"})
+		case handled[t.Path] != "":
+			rows = append(rows, row{h.id, string(handled[t.Path]) + " (shared " + t.Path + ")"})
 		default:
 			res, err := applyOne(env, skills, h.id, opt, out, done)
+			handled[t.Path] = res
 			if err != nil {
 				failed = append(failed, err.Error())
 				rows = append(rows, row{h.id, "error"})

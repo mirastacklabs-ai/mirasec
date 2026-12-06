@@ -70,6 +70,7 @@ var harnesses = []harness{
 	{"claude-code", "Claude Code", func(e Env, sc Scope) Target {
 		if sc == ScopeProject {
 			t := jsonTarget(joinPath(e.Cwd, ".mcp.json"), e.Cwd)
+			t.Type = "stdio" // one shape shared with vscode's project .mcp.json
 			t.Detect = []string{joinPath(e.Cwd, ".claude"), joinPath(e.Cwd, ".mcp.json")}
 			return t
 		}
@@ -97,18 +98,17 @@ var harnesses = []harness{
 			}}
 	}, agentsSkills},
 	{"vscode", "VS Code (GitHub Copilot)", func(e Env, sc Scope) Target {
-		extra := []member{{"tools", raw(`["*"]`)}}
 		if sc == ScopeProject {
-			t := jsonTarget(joinPath(e.Cwd, ".mcp.json"), e.Cwd, extra...)
+			t := jsonTarget(joinPath(e.Cwd, ".mcp.json"), e.Cwd)
 			t.Type = "stdio"
-			t.Detect = []string{joinPath(e.Cwd, ".vscode"), joinPath(e.Cwd, ".github"), joinPath(e.Cwd, ".mcp.json")}
+			t.Detect = []string{joinPath(e.Cwd, ".vscode"), joinPath(e.Cwd, ".mcp.json")}
 			return t
 		}
 		home := e.getenv("COPILOT_HOME")
 		if home == "" {
 			home = joinPath(e.Home, ".copilot")
 		}
-		t := jsonTarget(joinPath(home, "mcp-config.json"), home, extra...)
+		t := jsonTarget(joinPath(home, "mcp-config.json"), home, member{"tools", raw(`["*"]`)})
 		t.Type = "stdio"
 		return t
 	}, agentsSkills},

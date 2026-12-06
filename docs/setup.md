@@ -4,7 +4,7 @@
 mirasec Agent Skills (`quantum-scan`, `quantum-remediate`). It edits files you own, so it is conservative:
 
 - It backs up the file first to `<file>.mirasec.bak` (an existing backup is never overwritten; a numbered one is made).
-- It adds or replaces only the `mirasec` entry. Every other key keeps its value and its order.
+- It adds or replaces only the `mirasec` entry. Every other key keeps its value and its order; the file's formatting is normalised to 2-space indentation.
 - It writes atomically (temp file and rename), keeps the file mode, follows symlinks (a dotfile link survives), and never deletes anything.
 - It is idempotent: a second run says "already configured" and writes nothing.
 - It never edits JSONC (comments, trailing commas) or YAML. It prints the exact snippet and path instead ("manual").
@@ -25,7 +25,7 @@ mirasec setup <harness|all> [--scope user|project] [--dry-run] [--no-skills] [--
 
 `setup all` configures every auto harness whose config directory already exists. It never creates a new harness's directory.
 Skills directories shared by several harnesses (for example `~/.agents/skills`) are installed once. Existing identical skills are
-skipped; locally modified ones are kept and reported as "skipped (modified locally)" unless you pass `--force`.
+skipped; locally modified ones are kept and reported as "skipped (modified locally)" ("differs from the bundled version") unless you pass `--force`. With `--force` the previous version is saved under `<user cache dir>/mirasec/skill-backups/<timestamp>/<skill>/`, never inside a skills directory.
 
 ## Harnesses
 
@@ -52,10 +52,11 @@ its path or shape is not confirmed); skills are still installed for them.
 
 Notes:
 
-- Codex gets `startup_timeout_sec = 30` and `tool_timeout_sec = 120` (the defaults, 10 s and 60 s, are too short for `npx` cold starts and scans).
+- Codex gets `startup_timeout_sec = 60` and `tool_timeout_sec = 120` (the defaults, 10 s and 60 s, are too short for `npx` cold starts; scan tools return within 50 s by design).
   Its TOML is edited textually: the block is appended, never re-serialized. An inline `mcp_servers = { ... }` or dotted-key form is left alone (manual).
 - Gemini CLI gets `"timeout": 600000`. VS Code gets `"type": "stdio"`.
-- On Windows, GUI harnesses may not find `npx` on their PATH. Use `--launcher binary`, or put Node on the system PATH.
+- On Windows the `npx` launcher is written as `cmd /c npx -y mirasec mcp` (npx is a `.cmd` shim harnesses cannot spawn directly). GUI harnesses may still lack Node on their PATH; use `--launcher binary` in that case.
+- With `--scope project`, `claude-code` and `vscode` share `.mcp.json` and get one entry (`"type": "stdio"`, `command`, `args`); `setup all` writes it once.
 - The Claude Code plugin ships the same skills; skip them with `--no-skills` if you installed the plugin.
 - OpenCode's shape differs between versions (V2 `mcp.servers.<name>`, V1 `mcp.<name>`), so it stays manual.
 

@@ -12,7 +12,8 @@ for d in .agents/skills/*/; do
     echo "ERROR: skill directory '$n' is not kebab-case" >&2
     exit 1
   fi
-  if ! grep -qx "name: $n" "$d/SKILL.md"; then
+  fm_name=$(awk 'NR==1 && $0=="---"{f=1; next} f && $0=="---"{exit} f && /^name:[[:space:]]*/{sub(/^name:[[:space:]]*/,""); gsub(/^["\x27]|["\x27][[:space:]]*$/,""); print; exit}' "$d/SKILL.md")
+  if [ "$fm_name" != "$n" ]; then
     echo "ERROR: $d/SKILL.md frontmatter name does not equal the directory name '$n'" >&2
     exit 1
   fi

@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -36,7 +37,13 @@ func within(dir, root string) bool {
 // keeping the original mode (newMode for a new file). Missing parent
 // directories are created with dirMode, but only inside root (the harness's own
 // config dir; "" = anywhere under the path).
-func writeFile(path string, data []byte, newMode, dirMode fs.FileMode, root string) (backup string, err error) {
+func writeFile(path string, data []byte, newMode, dirMode fs.FileMode, root string, prev []byte, hadPrev bool) (string, error) {
+	return writeFileOpt(path, data, newMode, dirMode, root, prev, hadPrev, true)
+}
+
+// writeFileOpt is writeFile with the in-place backup switchable (skills are
+// backed up to the cache dir instead, never next to the user's files).
+func writeFileOpt(path string, data []byte, newMode, dirMode fs.FileMode, root string, prev []byte, hadPrev, doBackup bool) (backup string, err error) {
 	if fi, lerr := os.Lstat(path); lerr == nil && fi.Mode()&fs.ModeSymlink != 0 {
 		real, rerr := filepath.EvalSymlinks(path)
 		if rerr != nil {
@@ -56,13 +63,14 @@ func writeFile(path string, data []byte, newMode, dirMode fs.FileMode, root stri
 	mode := newMode
 	if fi, serr := os.Stat(path); serr == nil {
 		mode = fi.Mode().Perm()
-		old, rerr := os.ReadFile(path)
-		if rerr != nil {
-			return "", rerr
+		if !hadPrev {
+			return "", fmt.Errorf("%s appeared while setup was running; nothing written", path)
 		}
-		backup = backupPath(path)
-		if err := os.WriteFile(backup, old, mode); err != nil {
-			return "", fmt.Errorf("backup failed, nothing written: %w", err)
+		if doBackup {
+			backup = backupPath(path)
+			if err := os.WriteFile(backup, prev, mode); err != nil {
+				return "", fmt.Errorf("backup failed, nothing written: %w", err)
+			}
 		}
 	}
 	tmp, err := os.CreateTemp(dir, ".mirasec-*.tmp")
@@ -89,6 +97,12 @@ func writeFile(path string, data []byte, newMode, dirMode fs.FileMode, root stri
 	if err := tmp.Close(); err != nil {
 		cleanup()
 		return backup, err
+	}
+	// the file must still be what we read and backed up
+	now, nerr := os.ReadFile(path)
+	if hadPrev && (nerr != nil || !bytes.Equal(now, prev)) || !hadPrev && nerr == nil {
+		cleanup()
+		return backup, fmt.Errorf("%s changed while setup was running; nothing written (the backup is untouched)", path)
 	}
 	if err := os.Rename(name, path); err != nil {
 		cleanup()

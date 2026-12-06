@@ -31,6 +31,7 @@ type Env struct {
 	AppData   string // %APPDATA% on Windows
 	XDGConfig string // $XDG_CONFIG_HOME, or empty
 	Cwd       string // project root for --scope project
+	CacheDir  string // user cache dir (skill backups); falls back to ~/.cache
 	Getenv    func(string) string
 }
 
@@ -44,7 +45,8 @@ func NewEnv() (Env, error) {
 	if err != nil {
 		return Env{}, err
 	}
-	return Env{GOOS: runtime.GOOS, Home: home, AppData: os.Getenv("APPDATA"),
+	cache, _ := os.UserCacheDir()
+	return Env{GOOS: runtime.GOOS, CacheDir: cache, Home: home, AppData: os.Getenv("APPDATA"),
 		XDGConfig: os.Getenv("XDG_CONFIG_HOME"), Cwd: cwd, Getenv: os.Getenv}, nil
 }
 
@@ -73,9 +75,21 @@ type Options struct {
 	Executable string // absolute path used by LauncherBinary
 }
 
-func (o Options) command() (string, []string) {
+// command is the server command line. On Windows npx is a .cmd shim that GUI
+// harnesses cannot spawn directly, so it runs through cmd /c.
+func (o Options) command(goos string) (string, []string) {
 	if o.Launcher == LauncherBinary {
 		return o.Executable, []string{"mcp"}
 	}
+	if goos == "windows" {
+		return "cmd", []string{"/c", "npx", "-y", "mirasec", "mcp"}
+	}
 	return "npx", []string{"-y", "mirasec", "mcp"}
+}
+
+func (e Env) cacheDir() string {
+	if e.CacheDir != "" {
+		return e.CacheDir
+	}
+	return joinPath(e.Home, ".cache")
 }
