@@ -674,3 +674,21 @@ func TestDetector_HashIncludeIsNotAComment(t *testing.T) {
 		t.Fatalf("a C preprocessor line must still match: %d", len(dets))
 	}
 }
+
+// A manifest hit on a file must not stop the signature's regex patterns from
+// running on the same file.
+func TestDetector_ManifestHitStillEvaluatesRegexPatterns(t *testing.T) {
+	sig := store.Signature{ID: "both", PatternsJSON: `[{"type":"manifest","value":"build.cfg"},{"type":"regex","value":"\"(AAA)\""}]`}
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{"build.cfg": "x = \"AAA\"\n"})
+	hints, named := 0, 0
+	for _, d := range dets {
+		if h, _ := d.Metadata["hint"].(bool); h {
+			hints++
+		} else if d.ComponentName == "AAA" {
+			named++
+		}
+	}
+	if hints != 1 || named != 1 {
+		t.Fatalf("hints=%d named=%d, want 1 and 1: %+v", hints, named, dets)
+	}
+}

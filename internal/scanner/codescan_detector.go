@@ -547,8 +547,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 				if detLang == "" {
 					detLang = p.sig.Language
 				}
-				// check manifests
-				matched := false
+				// check manifests (a hit never skips the regex patterns below)
 				for _, m := range p.manifests {
 					if strings.EqualFold(filepath.Base(path), m) || strings.Contains(content, m) {
 						line, offset := 0, 0
@@ -578,12 +577,8 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						prometheusDetectionsFound.WithLabelValues("codescan", "manifest").Inc()
 						prometheusDetectionsBySignature.WithLabelValues("codescan", p.sig.ID).Inc()
 						logging.Logger.Debugw("codescan manifest match", "signature", p.sig.ID, "file", path, "manifest", m)
-						matched = true
 						break
 					}
-				}
-				if matched {
-					continue
 				}
 				// every pattern is evaluated and every match is reported
 				for ri, cp := range p.regexps {
