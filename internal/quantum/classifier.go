@@ -337,7 +337,7 @@ func fallbackPolicy() Policy {
 	jose.Classify.Priority = "P1"
 	jose.Classify.RecommendedTargetByUsage = map[string]string{"signature": "ML-DSA-65"}
 	rsa := vuln("RSA", "RSASSA", "RSAES", "PKCS1", "OAEP", "PSS", "SHA1withRSA", "SHA256withRSA", "SHA384withRSA", "SHA512withRSA")
-	ecc := vuln("EC", "ECC", "ECDSA", "ECDH", "ECDHE", "ECIES", "EdDSA", "Ed25519", "Ed448", "XDH", "X25519", "X448", "SM2", "GOST3410", "GOST R 34.10", "GOST 34.10", "Elliptic", "secp", "prime256v1", "P-256", "P-384", "P-521", "curve25519", "brainpool")
+	ecc := vuln("EC", "ECC", "ECDSA", "ECDH", "ECDHE", "ECIES", "EdDSA", "Ed25519", "Ed448", "XDH", "X25519", "X448", "SM2", "GOST3410", "GOST R 34.10", "GOST 34.10", "Elliptic", "secp", "prime256v1", "prime192v", "prime239v", "sect1", "sect2", "sect4", "sect5", "P-256", "P-384", "P-521", "curve25519", "brainpool")
 	dh := vuln("DH", "DHE", "Diffie", "DiffieHellman", "DSA", "DSS", "ElGamal", "FFDHE")
 
 	other := func(assetType string, keys ...string) Mapping {

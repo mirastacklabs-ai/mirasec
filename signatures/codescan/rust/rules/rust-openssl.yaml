@@ -23,18 +23,21 @@ patterns:
       snippetLines: 2
     confidence: 0.95
 
+  # Known curve-name constants are captured so the finding carries the curve.
+  # Every other argument (an unknown Nid constant, Nid::from_raw, a variable or
+  # a call) falls back to the generic EC name; the second pattern is the
+  # complement of the first and the two never match the same site.
   - signatureId: openssl-ecgroup
     type: regex
-    value: '\bEcGroup::from_curve_name\s*\(\s*(?:\w+::)*Nid::(\w+)'
-    usage: key_exchange
+    value: '\bEcGroup::from_curve_name\s*\(\s*(?:[a-z_]\w*::)*Nid::((?:X9_62_PRIME|X25519|X448|SECP|SECT|BRAINPOOL)\w*)'
     scope: file
     evidence:
       snippetLines: 2
     confidence: 0.9
 
-  - signatureId: openssl-ecgroup-dynamic
+  - signatureId: openssl-ecgroup-fallback
     type: regex
-    value: '\bEcGroup::from_curve_name\s*\(\s*[a-z_]\w*\s*\)'
+    value: '\bEcGroup::from_curve_name\s*\(\s*(?:(?:[a-z_]\w*::)*Nid::(?:[^BSX\s)]|B(?:[^R\s)]|R(?:[^A\s)]|A(?:[^I\s)]|I(?:[^N\s)]|N(?:[^P\s)]|P(?:[^O\s)]|O(?:[^O\s)]|O(?:[^L\s)]))))))))|S(?:[^E\s)]|E(?:[^C\s)]|C(?:[^PT\s)])))|X(?:[^249\s)]|2(?:[^5\s)]|5(?:[^5\s)]|5(?:[^1\s)]|1(?:[^9\s)]))))|4(?:[^4\s)]|4(?:[^8\s)]))|9(?:[^_\s)]|_(?:[^6\s)]|6(?:[^2\s)]|2(?:[^_\s)]|_(?:[^P\s)]|P(?:[^R\s)]|R(?:[^I\s)]|I(?:[^M\s)]|M(?:[^E\s)])))))))))))|[a-z_]\w*(?:\.\w+(?:\(\))?|\(\))*\s*\))'
     name: EC
     scope: file
     evidence:

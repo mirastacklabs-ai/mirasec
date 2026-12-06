@@ -17,5 +17,11 @@ pub fn legacy() -> Result<(), openssl::error::ErrorStack> {
 pub fn curves(name: Nid) -> Result<(), openssl::error::ErrorStack> {
     let _p384 = EcGroup::from_curve_name(openssl::nid::Nid::SECP384R1)?; // mirasec:expect SECP384R1
     let _dyn = EcGroup::from_curve_name(name)?; // mirasec:expect EC
+    let _k163 = EcGroup::from_curve_name(Nid::SECT163K1)?; // mirasec:expect SECT163K1
+    let _p192 = EcGroup::from_curve_name(Nid::X9_62_PRIME192V1)?; // mirasec:expect X9_62_PRIME192V1
+    let _raw = EcGroup::from_curve_name(Nid::from_raw(7))?; // mirasec:expect EC
+    let _field = EcGroup::from_curve_name(self.nid)?; // mirasec:expect EC
+    let _call = EcGroup::from_curve_name(curve.nid())?; // mirasec:expect EC
+    let _unk = EcGroup::from_curve_name(Nid::SM2)?; // mirasec:expect EC
     Ok(())
 }
