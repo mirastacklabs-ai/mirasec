@@ -6,6 +6,8 @@ import (
 	"os"
 	"sort"
 	"strings"
+
+	"github.com/mirastacklabs-ai/mirasec/internal/scanner"
 )
 
 // FindingSite is one (path, line) reported by the scanner, deduplicated (plan C.1).
@@ -150,6 +152,11 @@ func LoadFindingsRoot(cbomPath, root string) ([]FindingSite, Coverage, error) {
 		}
 	}
 	sort.Strings(order)
+	for _, s := range sites {
+		if s.Scope == "" {
+			s.Scope = scanner.Scope(s.Path)
+		}
+	}
 	out := make([]FindingSite, 0, len(order))
 	for _, k := range order {
 		out = append(out, *sites[k])

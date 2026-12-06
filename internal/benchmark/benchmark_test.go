@@ -284,7 +284,7 @@ func TestValidate(t *testing.T) {
 	g := GroundTruth{Name: "t", Repo: "o/t", Commit: strings.Repeat("a", 40), Extensions: []string{".rs"}}
 	s := site("src/a.rs", 3, true)
 	s.Scope = "test"
-	g.Sites = []Site{s}
+	g.Sites = []Site{s, site("src/b.rs", 1, true)}
 	if err := g.Validate(); err != nil {
 		t.Errorf("rust inline test scope: %v", err)
 	}
@@ -401,5 +401,76 @@ func TestGroundTruthFilesValid(t *testing.T) {
 				t.Errorf("%s baseline: %v", f, err)
 			}
 		}
+	}
+}
+
+func TestExitGate(t *testing.T) {
+	gt := gtOf(site("src/a.c", 10, true))
+	f := []FindingSite{fs("src/a.c", 10, true)}
+	for _, code := range []int{0, 1, 3} {
+		if !gate(t, Score(gt, f, code, 1), "exit").Pass {
+			t.Errorf("exit %d must be accepted", code)
+		}
+	}
+	for _, code := range []int{2, 124, 137, -1} {
+		if gate(t, Score(gt, f, code, 1), "exit").Pass {
+			t.Errorf("exit %d must fail", code)
+		}
+	}
+}
+
+func TestVulnerableFindingBeatsExactNonVulnerable(t *testing.T) {
+	gt := gtOf(site("src/a.c", 10, true))
+	// non-vulnerable finding on the exact line, vulnerable one at +1: the vulnerable one must win the site
+	r := Score(gt, []FindingSite{fs("src/a.c", 10, false), fs("src/a.c", 11, true)}, 1, 1)
+	if r.Recall != 1 || r.TP != 1 {
+		t.Fatalf("vulnerable finding at +-1 must beat a non-vulnerable exact one: %+v", r)
+	}
+}
+
+func TestEmptyGroundTruthFails(t *testing.T) {
+	gt := gtOf()
+	if err := gt.Validate(); err == nil {
+		t.Fatal("no sites must be invalid")
+	}
+	p := Site{Path: "src/k.c", Line: 5, Asset: "X", Class: "key-establishment", PQCReady: true, Scope: "main", Note: "n"}
+	if err := gtOf(p).Validate(); err == nil {
+		t.Fatal("no main vulnerable site must be invalid")
+	}
+	if gate(t, Score(gtOf(), nil, 0, 1), "gt-valid").Pass {
+		t.Fatal("gt-valid gate must fail")
+	}
+}
+
+func TestMissingScopeFallsBackToPath(t *testing.T) {
+	gt := gtOf(site("src/a.c", 10, true))
+	f := fs("src/a.c", 10, true)
+	f.Scope = ""
+	extra := fs("src/b.c", 3, true)
+	extra.Scope = ""
+	r := Score(gt, []FindingSite{f, extra}, 1, 1)
+	if len(r.UnlabelledFPs) != 1 || r.FP != 1 {
+		t.Fatalf("scope-less main-path finding must count in precision: %+v", r)
+	}
+	testPath := fs("test/x.c", 3, true)
+	testPath.Scope = ""
+	if r := Score(gt, []FindingSite{f, testPath}, 1, 1); r.FP != 0 {
+		t.Fatalf("scope-less test-path finding is not main: %+v", r)
+	}
+}
+
+func TestLoadFindingsScopeFallback(t *testing.T) {
+	d := t.TempDir()
+	p := filepath.Join(d, "c.json")
+	doc := `{"metadata":{"properties":[{"name":"mirasec:cryptographic-assets","value":"[{\"id\":\"a\",\"name\":\"RSA\",\"evidence\":[{\"file\":\"test/x.c\",\"lineStart\":2},{\"file\":\"src/y.c\",\"lineStart\":3}]}]"},{"name":"mirasec:quantum-readiness","value":"{\"findings\":[{\"assetId\":\"a\",\"vulnerable\":true,\"priority\":\"P0\"}]}"}]}}`
+	if err := os.WriteFile(p, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, _, err := LoadFindings(p)
+	if err != nil || len(f) != 2 {
+		t.Fatalf("%v %+v", err, f)
+	}
+	if f[0].Path != "src/y.c" || f[0].Scope != "main" || f[1].Scope != "test" {
+		t.Fatalf("scope fallback: %+v", f)
 	}
 }

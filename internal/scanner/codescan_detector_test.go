@@ -782,3 +782,18 @@ func TestDetector_CapKeepsMainFirst(t *testing.T) {
 		t.Fatalf("scopes %v dropped %d", scopes, d.WalkStats.DroppedMatches)
 	}
 }
+
+func TestDetector_PrefilterIsCaseInsensitiveForCISignatures(t *testing.T) {
+	mk := func(tags string) store.Signature {
+		return store.Signature{ID: "f", Language: "java", Tags: []string{tags},
+			RuleJSON:     `{"prefilter":["FOO"]}`,
+			PatternsJSON: `[{"type":"regex","value":"bar\\(\"([a-z]+)\"\\)"}]`}
+	}
+	files := map[string]string{"A.java": "foo\nBAR(\"rsa\")\n"}
+	if dets := detectDir(t, []store.Signature{mk("case-insensitive")}, 1, files); len(dets) != 1 {
+		t.Fatalf("ci signature: prefilter must match case-insensitively, got %+v", dets)
+	}
+	if dets := detectDir(t, []store.Signature{mk("other")}, 1, files); len(dets) != 0 {
+		t.Fatalf("case-sensitive signature must not match: %+v", dets)
+	}
+}

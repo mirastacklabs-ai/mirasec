@@ -38,6 +38,17 @@ type SignatureStore interface {
 // Files are read from fsys under baseDir (a path inside fsys, e.g. "codescan");
 // use signatures.FS for the embedded set or os.DirFS(dir) for an override.
 func SeedSignatures(ctx context.Context, st SignatureStore, fsys fs.FS, baseDir string) (created int, updated int, err error) {
+	return seedSignatures(ctx, st, fsys, baseDir, false)
+}
+
+// SeedEmbeddedSignatures is SeedSignatures for the rule set embedded in the
+// binary: a file that fails to parse or validate is an error, never a silent
+// skip (a pack that does not load would be a false clean).
+func SeedEmbeddedSignatures(ctx context.Context, st SignatureStore, fsys fs.FS, baseDir string) (created int, updated int, err error) {
+	return seedSignatures(ctx, st, fsys, baseDir, true)
+}
+
+func seedSignatures(ctx context.Context, st SignatureStore, fsys fs.FS, baseDir string, strict bool) (created int, updated int, err error) {
 	// accept base directory (recursive walk will discover YAML files)
 	// Use Walk to support recursive glob since filepath.Glob doesn't support **
 	var files []string
@@ -74,6 +85,13 @@ func SeedSignatures(ctx context.Context, st SignatureStore, fsys fs.FS, baseDir 
 	}
 
 	idRe := regexp.MustCompile(`^[a-z0-9\-]+$`)
+	// reject logs and skips the file, or fails the whole seed in strict mode.
+	reject := func(file, reason string) error {
+		if strict {
+			return fmt.Errorf("signature file %s: %s", file, reason)
+		}
+		return nil
+	}
 
 	for _, f := range files {
 		b, rerr := fs.ReadFile(fsys, f)
@@ -84,31 +102,49 @@ func SeedSignatures(ctx context.Context, st SignatureStore, fsys fs.FS, baseDir 
 		if err := yaml.Unmarshal(b, &doc); err != nil {
 			// Don't fail startup on a single malformed signature file. Log and skip.
 			logging.Logger.Errorw("invalid yaml; skipping file", "file", f, "error", err)
+			if rerr := reject(f, "invalid yaml: "+err.Error()); rerr != nil {
+				return created, updated, rerr
+			}
 			continue
 		}
 		// strict validation of minimal required fields
 		idVal, ok := doc["signatureId"].(string)
 		if !ok || strings.TrimSpace(idVal) == "" {
 			logging.Logger.Errorw("signature missing required field 'signatureId'; skipping", "file", f)
+			if rerr := reject(f, "missing signatureId"); rerr != nil {
+				return created, updated, rerr
+			}
 			continue
 		}
 		if !idRe.MatchString(idVal) {
 			logging.Logger.Errorw("signature has invalid signatureId; skipping", "file", f, "signatureId", idVal)
+			if rerr := reject(f, "invalid signatureId"); rerr != nil {
+				return created, updated, rerr
+			}
 			continue
 		}
 		langVal, ok := doc["language"].(string)
 		if !ok || strings.TrimSpace(langVal) == "" {
 			logging.Logger.Errorw("signature missing required field 'language'; skipping", "file", f)
+			if rerr := reject(f, "missing language"); rerr != nil {
+				return created, updated, rerr
+			}
 			continue
 		}
 		patternsRaw, ok := doc["patterns"]
 		if !ok {
 			logging.Logger.Errorw("signature missing required field 'patterns'; skipping", "file", f)
+			if rerr := reject(f, "missing patterns"); rerr != nil {
+				return created, updated, rerr
+			}
 			continue
 		}
 		patternsArr, ok := patternsRaw.([]any)
 		if !ok || len(patternsArr) == 0 {
 			logging.Logger.Errorw("signature 'patterns' must be a non-empty array; skipping", "file", f)
+			if rerr := reject(f, "patterns must be a non-empty array"); rerr != nil {
+				return created, updated, rerr
+			}
 			continue
 		}
 		skip := false
@@ -136,6 +172,9 @@ func SeedSignatures(ctx context.Context, st SignatureStore, fsys fs.FS, baseDir 
 			}
 		}
 		if skip {
+			if rerr := reject(f, "invalid pattern entry"); rerr != nil {
+				return created, updated, rerr
+			}
 			continue
 		}
 
@@ -152,6 +191,9 @@ func SeedSignatures(ctx context.Context, st SignatureStore, fsys fs.FS, baseDir 
 			res, verr := schema.Validate(docLoader)
 			if verr != nil {
 				logging.Logger.Errorw("schema validation error; skipping file", "file", f, "error", verr)
+				if rerr := reject(f, "schema validation error: "+verr.Error()); rerr != nil {
+					return created, updated, rerr
+				}
 				continue
 			}
 			if !res.Valid() {
@@ -160,6 +202,9 @@ func SeedSignatures(ctx context.Context, st SignatureStore, fsys fs.FS, baseDir 
 					msgs = append(msgs, e.String())
 				}
 				logging.Logger.Errorw("rule does not conform to schema; skipping", "file", f, "errors", strings.Join(msgs, "; "))
+				if rerr := reject(f, "does not conform to schema: "+strings.Join(msgs, "; ")); rerr != nil {
+					return created, updated, rerr
+				}
 				continue
 			}
 		}
