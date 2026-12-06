@@ -57,6 +57,11 @@ mappings:
         - "Ed448"
         - "X25519"
         - "X448"
+        - "SM2"
+        - "GOST3410"
+        - "GOST R 34.10"
+        - "GOST 34.10"
+        - "Elliptic"
         - "secp"
         - "prime256v1"
         - "P-256"
@@ -81,6 +86,8 @@ mappings:
         - "Diffie"
         - "DiffieHellman"
         - "DSA"
+        - "DSS"
+        - "ElGamal"
     classify:
       vulnerable: true
       reason: "public_key_shor"

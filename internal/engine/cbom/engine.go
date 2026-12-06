@@ -914,7 +914,9 @@ func (c *CBOMEngine) ProcessEndpoints(ctx context.Context, scanID uuid.UUID, pro
 	}
 	if scanID != uuid.Nil {
 		if err := c.store.UpdateScanMetadata(ctx, scanID, map[string]any{"cbomObjectId": env.ID.String(), "cbomId": env.ID.String()}); err != nil {
-			return "", fmt.Errorf("record cbom id in scan metadata: %w", err)
+			// the CBOM is stored: return its id with the error so the caller
+			// records it and a retry does not create a duplicate CBOM
+			return env.ID.String(), fmt.Errorf("record cbom id in scan metadata: %w", err)
 		}
 	}
 	return env.ID.String(), nil

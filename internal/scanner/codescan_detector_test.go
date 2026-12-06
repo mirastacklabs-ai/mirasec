@@ -2,8 +2,9 @@ package scanner
 
 import (
 	"context"
-	"os"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -274,5 +275,36 @@ func TestDetector_CancelledContextDoesNotLeakFeeder(t *testing.T) {
 	}
 	if n := runtime.NumGoroutine(); n > before {
 		t.Fatalf("goroutine leak after cancelled Detect: before=%d after=%d", before, n)
+	}
+}
+
+// Q05: a cancelled context is an error, never a partial success.
+func TestDetector_CancelledContextReturnsError(t *testing.T) {
+	tmp := t.TempDir()
+	for i := 0; i < 50; i++ {
+		_ = os.WriteFile(filepath.Join(tmp, fmt.Sprintf("f%d.txt", i)), []byte("PASSWORD=x"), 0644)
+	}
+	fake := &fakeStoreForDetector{sigs: []store.Signature{{ID: "sig-pass", PatternsJSON: "PASSWORD=\\w+", Priority: 0.8}}}
+	d := NewCodescanDetector(fake)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := d.Detect(ctx, tmp); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Detect on cancelled ctx err = %v, want context.Canceled", err)
+	}
+}
+
+// A CryptoPP::RSA match is named by its captured class, so it classifies as RSA.
+func TestDetector_CryptoPPClassNamedByCapture(t *testing.T) {
+	tmp := t.TempDir()
+	_ = os.WriteFile(filepath.Join(tmp, "a.cpp"), []byte("CryptoPP::RSA::PrivateKey k;\n"), 0644)
+	fake := &fakeStoreForDetector{sigs: []store.Signature{{ID: "cpp-crypto-symbols", Language: "cpp",
+		PatternsJSON: `[{"type":"regex","value":"\\bCryptoPP::(AES|RSA|AutoSeededRandomPool|GCM)\\b","signatureId":"cryptopp-classes"}]`, Priority: 0.8}}}
+	dets, err := NewCodescanDetector(fake).Detect(context.Background(), tmp)
+	if err != nil || len(dets) == 0 {
+		t.Fatalf("dets=%d err=%v", len(dets), err)
+	}
+	_, findings := ProduceCryptoAssetsAndFindings(uuid.Nil, dets, "")
+	if !findings[0].Vulnerable {
+		t.Fatalf("CryptoPP::RSA must classify vulnerable (component %q)", dets[0].ComponentName)
 	}
 }

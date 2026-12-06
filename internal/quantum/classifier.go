@@ -2,12 +2,14 @@ package quantum
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"strings"
 	"sync"
 
 	uuid "github.com/gofrs/uuid/v5"
+	"github.com/mirastacklabs-ai/mirasec/internal/logging"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 	"github.com/mirastacklabs-ai/mirasec/signatures"
 	"gopkg.in/yaml.v3"
@@ -52,13 +54,18 @@ func NewClassifier(p Policy) *Classifier {
 
 func (c *Classifier) Classify(ctx context.Context, a models.CryptoAsset) models.QuantumFinding {
 	nm := newNameMatcher(a.Name)
+	nm.substr = strings.EqualFold(a.AssetType, "key")
 	mappings := c.policy.Mappings
 	if nm.isPQC {
-		// PQC/hybrid assets are evaluated before every classical mapping.
-		if pm, ok := c.pqcMapping(a.AssetType); ok {
-			mappings = []Mapping{pm}
-			nm.forcePQC = true
+		// PQC/hybrid assets are evaluated before every classical mapping. An
+		// operator policy without a PQC mapping gets the built-in one, so
+		// hybrids and ML-* are never reported as vulnerable.
+		pm, ok := c.pqcMapping(a.AssetType)
+		if !ok {
+			pm = builtinPQCMapping()
 		}
+		mappings = []Mapping{pm}
+		nm.forcePQC = true
 	}
 	for _, m := range mappings {
 		if !nm.forcePQC && !matchAsset(m, a, nm) {
@@ -150,6 +157,43 @@ type nameMatcher struct {
 	stripped string
 	isPQC    bool
 	forcePQC bool
+	substr   bool // key-type assets: substring match on the stripped name
+}
+
+// shortKeys are policy keys short enough to be a prefix of unrelated words
+// (ECLIPSE, DHCPV6, PKCS12, PSSH). A token matches one only when it equals the
+// key, continues with a digit, or continues with a known algorithm suffix.
+// PKCS1 takes no digit continuation (PKCS12 is a keystore format).
+var shortKeys = map[string]struct {
+	digit bool
+	conts []string
+}{
+	"EC":    {true, []string{"DSA", "DH", "DHE", "IES", "C", "P", "K"}},
+	"DH":    {true, []string{"E"}},
+	"DSA":   {true, nil},
+	"PSS":   {true, nil},
+	"ED":    {true, []string{"DSA", "25519", "448"}},
+	"PKCS1": {false, []string{"PADDING", "V15"}},
+}
+
+func shortKeyMatch(t, k string) bool {
+	sk := shortKeys[k]
+	if t == k {
+		return true
+	}
+	if !strings.HasPrefix(t, k) {
+		return false
+	}
+	rest := t[len(k):]
+	if sk.digit && rest[0] >= '0' && rest[0] <= '9' {
+		return true
+	}
+	for _, c := range sk.conts {
+		if strings.HasPrefix(rest, c) {
+			return true
+		}
+	}
+	return false
 }
 
 func newNameMatcher(name string) nameMatcher {
@@ -196,11 +240,19 @@ func (nm nameMatcher) matchesKey(key string) bool {
 	if k == "" {
 		return false
 	}
+	_, short := shortKeys[k]
+	if nm.substr && !short && strings.Contains(nm.stripped, k) {
+		return true
+	}
 	for _, t := range nm.tokens {
 		if prefixStoplist[t] {
 			continue
 		}
-		if strings.HasPrefix(t, k) {
+		if short {
+			if shortKeyMatch(t, k) {
+				return true
+			}
+		} else if strings.HasPrefix(t, k) {
 			return true
 		}
 	}
@@ -249,9 +301,18 @@ func firstNonEmpty(a, b string) string {
 // of truth. If the embedded file cannot be parsed it falls back to a minimal
 // built-in policy with the same classical and PQC keys.
 func LoadDefaultPolicy() Policy {
-	if p, err := LoadPolicyFromFS(signatures.FS, "standards/quantum-policy.yaml"); err == nil && len(p.Mappings) > 0 {
+	return loadDefaultFrom(signatures.FS, "standards/quantum-policy.yaml")
+}
+
+func loadDefaultFrom(fsys fs.FS, path string) Policy {
+	p, err := LoadPolicyFromFS(fsys, path)
+	if err == nil && len(p.Mappings) > 0 {
 		return p
 	}
+	if err == nil {
+		err = errors.New("no mappings")
+	}
+	logging.Logger.Warnw("quantum policy: embedded policy unusable, using built-in fallback", "path", path, "error", err)
 	return fallbackPolicy()
 }
 
@@ -272,8 +333,8 @@ func fallbackPolicy() Policy {
 		return m
 	}
 	rsa := vuln("RSA", "RSASSA", "RSAES", "PKCS1", "OAEP", "PSS", "SHA1withRSA", "SHA256withRSA", "SHA384withRSA", "SHA512withRSA")
-	ecc := vuln("EC", "ECC", "ECDSA", "ECDH", "ECDHE", "ECIES", "EdDSA", "Ed25519", "Ed448", "XDH", "X25519", "X448", "secp", "prime256v1", "P-256", "P-384", "P-521", "curve25519")
-	dh := vuln("DH", "DHE", "Diffie", "DiffieHellman", "DSA")
+	ecc := vuln("EC", "ECC", "ECDSA", "ECDH", "ECDHE", "ECIES", "EdDSA", "Ed25519", "Ed448", "XDH", "X25519", "X448", "SM2", "GOST3410", "GOST R 34.10", "GOST 34.10", "Elliptic", "secp", "prime256v1", "P-256", "P-384", "P-521", "curve25519")
+	dh := vuln("DH", "DHE", "Diffie", "DiffieHellman", "DSA", "DSS", "ElGamal")
 
 	other := func(assetType string, keys ...string) Mapping {
 		m := vuln(keys...)
@@ -294,6 +355,15 @@ func fallbackPolicy() Policy {
 	sym.Classify.RecommendedTargetByUsage = map[string]string{"encryption": "AES-256"}
 	sym.Classify.Notes = "Typically margin adjustments; review key sizes and modes."
 
+	pqc := builtinPQCMapping()
+
+	p.Mappings = []Mapping{rsa, ecc, dh, proto, cert, key, sym, pqc}
+	return p
+}
+
+// builtinPQCMapping is the post-quantum (not vulnerable) mapping used by the
+// fallback policy and for operator policies that define none.
+func builtinPQCMapping() Mapping {
 	var pqc Mapping
 	pqc.Match.AssetType = "algorithm"
 	pqc.Match.AnyNamePrefix = []string{"ML-KEM", "ML-DSA", "SLH-DSA", "KYBER", "DILITHIUM", "SPHINCS", "FALCON", "FN-DSA", "HQC"}
@@ -301,9 +371,7 @@ func fallbackPolicy() Policy {
 	pqc.Classify.Priority = "P3"
 	pqc.Classify.TransitionMode = "not-applicable"
 	pqc.Classify.Notes = "Asset already aligns with NIST PQC FIPS families (203/204/205)."
-
-	p.Mappings = []Mapping{rsa, ecc, dh, proto, cert, key, sym, pqc}
-	return p
+	return pqc
 }
 
 // LoadPolicyFromFile attempts to load a Policy from a YAML file at `path`.
