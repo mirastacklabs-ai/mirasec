@@ -12,7 +12,12 @@ import (
 
 func validateSARIF(t *testing.T, doc string) {
 	t.Helper()
-	raw, err := os.ReadFile("../../internal/report/testdata/sarif-schema-2.1.0.json")
+	p := os.Getenv("MIRASEC_SARIF_SCHEMA") // fetched, not vendored; see `make sarif-schema`
+	if p == "" {
+		t.Log("MIRASEC_SARIF_SCHEMA not set: skipping schema validation")
+		return
+	}
+	raw, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
 	}

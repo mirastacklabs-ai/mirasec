@@ -168,7 +168,7 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	var doc []byte
 	if *format == "sarif" {
-		doc, err = sarifDocument(ctx, a, id)
+		doc, err = sarifDocument(ctx, a, id, sarifRoot(target), stderr)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "mirasec: %v\n", err)
 			return 2

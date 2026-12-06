@@ -19,8 +19,17 @@ deps: ## fetch the modules the build needs into the cache volume (needs network)
 tidy: ## go mod tidy (needs network)
 	$(DOCKER) $(GO_IMAGE) go mod tidy
 
-test: ## unit tests, no network
-	$(DOCKER) --network none $(GO_IMAGE) go test -race -count=1 $(PKG) $(if $(RUN),-run '$(RUN)')
+SARIF_SCHEMA     = .cache/sarif-schema-2.1.0.json
+SARIF_SCHEMA_REF = 1742a253eb654bf8a4ed7c60eaef7412b2c23553
+SARIF_SCHEMA_SHA = c3b4bb2d6093897483348925aaa73af03b3e3f4bd4ca38cef26dcb4212a2682e
+
+.PHONY: sarif-schema
+sarif-schema: ## download the OASIS SARIF schema (not vendored) for the schema test; needs network
+	mkdir -p .cache
+	$(DOCKER) $(GO_IMAGE) sh -c 'curl -fsSL --retry 3 -o $(SARIF_SCHEMA) https://raw.githubusercontent.com/oasis-tcs/sarif-spec/$(SARIF_SCHEMA_REF)/sarif-2.1/schema/sarif-schema-2.1.0.json && echo "$(SARIF_SCHEMA_SHA)  $(SARIF_SCHEMA)" | sha256sum -c -'
+
+test: ## unit tests, no network (uses .cache/sarif-schema when `make sarif-schema` was run)
+	$(DOCKER) --network none $(if $(wildcard $(SARIF_SCHEMA)),-e MIRASEC_SARIF_SCHEMA=/src/$(SARIF_SCHEMA))  $(GO_IMAGE) go test -race -count=1 $(PKG) $(if $(RUN),-run '$(RUN)')
 
 integration: ## tests tagged `integration` (need nmap and network)
 	docker build -q -t $(TEST_IMAGE) -f Dockerfile.test .
@@ -80,7 +89,8 @@ mcp-interop: ## tools/list + tools/call through the MCP Inspector CLI
 ACTIONLINT_IMAGE ?= rhysd/actionlint:1.7.12
 
 action-test: ## offline tests of the GitHub Action helper scripts
-	$(DOCKER) --network none $(GO_IMAGE) bash scripts/action/test.sh
+	docker build -q -t mirasec-action-test:local -f scripts/action/Dockerfile.test scripts/action
+	$(DOCKER) --network none mirasec-action-test:local bash scripts/action/test.sh
 
 action-lint: ## shellcheck the action scripts, actionlint a workflow that uses ./ (checks action.yml inputs)
 	docker run --rm -v "$(CURDIR)":/repo -w /repo --entrypoint shellcheck $(ACTIONLINT_IMAGE) scripts/action/*.sh

@@ -32,6 +32,9 @@ const (
 	informationURI  = "https://github.com/mirastacklabs-ai/mirasec"
 	fingerprintKey  = "mirasec/v1"
 	rootArtifactURI = "."
+
+	defaultToolVersion = "0.0.0-dev"
+	maxRuleKeyLen      = 60
 )
 
 type (
@@ -62,6 +65,7 @@ type (
 		ShortDescription sarifText      `json:"shortDescription"`
 		FullDescription  sarifText      `json:"fullDescription"`
 		Help             sarifText      `json:"help"`
+		HelpURI          string         `json:"helpUri"`
 		Properties       map[string]any `json:"properties"`
 	}
 	sarifResult struct {
@@ -96,9 +100,13 @@ type (
 // SARIF renders findings as a SARIF 2.1.0 log (one run, one rule per
 // reason+asset pair). Output is deterministic for the same input.
 func SARIF(findings []Finding, toolVersion string) ([]byte, error) {
+	if v := strings.TrimSpace(toolVersion); v == "" || v == "dev" {
+		toolVersion = defaultToolVersion
+	}
 	drv := sarifDriver{Name: "mirasec", Version: toolVersion, InformationURI: informationURI, Rules: []sarifRule{}}
 	results := []sarifResult{}
 	ruleIdx := map[string]int{}
+	ruleSev := map[int]float64{}
 	seen := map[string]int{}
 	for _, f := range findings {
 		id := ruleID(f)
@@ -108,8 +116,13 @@ func SARIF(findings []Finding, toolVersion string) ([]byte, error) {
 			ruleIdx[id] = idx
 			drv.Rules = append(drv.Rules, buildRule(id, f))
 		}
+		if sv := severityScore(f.Priority); sv > ruleSev[idx] {
+			ruleSev[idx] = sv
+		}
 		uri := artifactURI(f.File)
-		base := strings.Join([]string{id, uri, fmt.Sprint(f.Line)}, "|")
+		// The line number is deliberately not part of the fingerprint: it
+		// moves whenever lines are inserted above the finding.
+		base := strings.Join([]string{id, uri, strings.Join(strings.Fields(f.Snippet), " ")}, "|")
 		n := seen[base]
 		seen[base] = n + 1
 		sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d", base, n)))
@@ -131,6 +144,9 @@ func SARIF(findings []Finding, toolVersion string) ([]byte, error) {
 			PartialFingerprints: map[string]string{fingerprintKey: hex.EncodeToString(sum[:16])},
 			Properties:          map[string]any{"priority": f.Priority},
 		})
+	}
+	for i := range drv.Rules {
+		drv.Rules[i].Properties["security-severity"] = fmt.Sprintf("%.1f", ruleSev[i])
 	}
 	log := sarifLog{
 		Schema: sarifSchemaURL, Version: "2.1.0",
@@ -158,10 +174,14 @@ func slug(s string) string {
 	return strings.TrimRight(b.String(), "-")
 }
 
+// ruleID builds a stable id from the quantum reason code and the asset. A key
+// longer than maxRuleKeyLen is cut and a short hash of the full key appended,
+// so truncated keys cannot collide.
 func ruleID(f Finding) string {
 	reason, asset := slug(f.Reason), slug(f.Asset)
-	if len(reason) > 60 {
-		reason = strings.TrimRight(reason[:60], "-")
+	if len(reason) > maxRuleKeyLen {
+		sum := sha256.Sum256([]byte(reason))
+		reason = strings.TrimRight(reason[:maxRuleKeyLen], "-") + "-" + hex.EncodeToString(sum[:4])
 	}
 	switch {
 	case reason == "" && asset == "":
@@ -185,16 +205,16 @@ func level(priority string) string {
 	}
 }
 
-func securitySeverity(priority string) string {
+func severityScore(priority string) float64 {
 	switch strings.ToLower(strings.TrimSpace(priority)) {
 	case "p0", "critical":
-		return "9.5"
+		return 9.5
 	case "p1", "high":
-		return "8.0"
+		return 8.0
 	case "p2", "medium":
-		return "5.5"
+		return 5.5
 	default:
-		return "3.0"
+		return 3.0
 	}
 }
 
@@ -220,7 +240,7 @@ func buildRule(id string, f Finding) sarifRule {
 	}
 	props := map[string]any{
 		"tags":              []string{"security", "quantum", "cryptography"},
-		"security-severity": securitySeverity(f.Priority),
+		"security-severity": fmt.Sprintf("%.1f", severityScore(f.Priority)),
 	}
 	if f.RecommendedTarget != "" {
 		props["recommendedTarget"] = f.RecommendedTarget
@@ -230,6 +250,7 @@ func buildRule(id string, f Finding) sarifRule {
 		ShortDescription: sarifText{Text: short},
 		FullDescription:  sarifText{Text: full},
 		Help:             sarifText{Text: help},
+		HelpURI:          informationURI,
 		Properties:       props,
 	}
 }
@@ -262,5 +283,10 @@ func artifactURI(file string) string {
 	if file == "" || file == "." || strings.HasPrefix(file, "../") {
 		return rootArtifactURI
 	}
-	return (&url.URL{Path: file}).EscapedPath()
+	esc := (&url.URL{Path: file}).EscapedPath()
+	// A first segment containing ':' would parse as a URI scheme.
+	if first, _, _ := strings.Cut(esc, "/"); strings.Contains(first, ":") {
+		esc = "./" + esc
+	}
+	return esc
 }

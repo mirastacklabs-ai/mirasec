@@ -14,9 +14,19 @@ import (
 
 const schemaSHA256 = "c3b4bb2d6093897483348925aaa73af03b3e3f4bd4ca38cef26dcb4212a2682e"
 
+// schemaEnv names the env var holding the path of the OASIS SARIF 2.1.0 schema.
+// The schema is fetched (see `make sarif-schema` and ci.yml), not vendored.
+const schemaEnv = "MIRASEC_SARIF_SCHEMA"
+
+// validate checks doc against the fetched schema; without it, it is a no-op
+// (TestSARIFValidatesAgainstSchema reports the skip).
 func validate(t *testing.T, doc []byte) {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/sarif-schema-2.1.0.json")
+	p := os.Getenv(schemaEnv)
+	if p == "" {
+		return
+	}
+	raw, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,6 +65,9 @@ func sample() []Finding {
 }
 
 func TestSARIFValidatesAgainstSchema(t *testing.T) {
+	if os.Getenv(schemaEnv) == "" {
+		t.Skipf("%s not set: run `make sarif-schema` and `make test`, or see ci.yml", schemaEnv)
+	}
 	doc, err := SARIF(sample(), "1.2.3")
 	if err != nil {
 		t.Fatal(err)
