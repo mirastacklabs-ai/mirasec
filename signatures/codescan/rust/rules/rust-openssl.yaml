@@ -1,0 +1,180 @@
+signatureId: rust-openssl
+version: "0.1.2"
+language: rust
+description: Public-key and TLS APIs of the openssl crate.
+tags: [crypto,rust,public-key]
+prefilter: ["Rsa::", "EcKey::", "EcGroup::", "Dh::", "PKey::", "Ssl", "set_groups_list", "set_tmp_", "set_private_key_file", "set_certificate"]
+patterns:
+  - signatureId: openssl-rsa
+    type: regex
+    value: '\bRsa::(?:generate\w*|private_key_from_\w+|public_key_from_\w+)\s*[(:]'
+    name: RSA
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.95
+
+  - signatureId: openssl-eckey
+    type: regex
+    value: '\bEcKey::(?:generate|from_curve_name|private_key_from_\w+|public_key_from_\w+)\s*[(:]'
+    name: EC
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.95
+
+  # One rule per EcGroup::from_curve_name( call, so every call yields exactly
+  # one finding. The curve capture is optional: a known curve constant
+  # (Nid::SECP384R1, openssl::nid::Nid::X9_62_PRIME256V1) names the finding;
+  # any other argument (a variable, Self::NID, *nid, a call, an index, a match
+  # or if expression, Nid::from_raw, an unknown Nid) leaves the group unmatched
+  # and the finding falls back to the generic EC name. No second pattern, so no
+  # complement regex to keep in step and no way to report a call twice.
+  - signatureId: openssl-ecgroup
+    type: regex
+    value: '\bEcGroup::from_curve_name\s*\(\s*(?:(?:[a-z_]\w*::)*Nid::((?:X9_62_PRIME|X25519|X448|SECP|SECT|BRAINPOOL)\w*))?'
+    name: EC
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-dh
+    type: regex
+    value: '\bDh::(?:get_\w+|from_pqg|params_from_\w+|generate_params)\s*[(:]'
+    name: DH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.95
+
+  - signatureId: openssl-pkey-rsa
+    type: regex
+    value: '\bPKey::from_rsa\s*\('
+    name: RSA
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.95
+
+  - signatureId: openssl-pkey-ec
+    type: regex
+    value: '\bPKey::from_ec_key\s*\('
+    name: EC
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.95
+
+  - signatureId: openssl-pkey-dh
+    type: regex
+    value: '\bPKey::from_dh\s*\('
+    name: DH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.95
+
+  - signatureId: openssl-pkey-ed25519
+    type: regex
+    value: '\bPKey::generate_ed25519\s*\('
+    name: Ed25519
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.95
+
+  - signatureId: openssl-pkey-x25519
+    type: regex
+    value: '\bPKey::generate_x25519\s*\('
+    name: X25519
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.95
+
+  - signatureId: openssl-pkey-private-load
+    type: regex
+    value: '\bPKey::private_key_from_\w+\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pkey-public-load
+    type: regex
+    value: '\bPKey::public_key_from_\w+\s*\('
+    name: PUBLIC-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-set-tmp-dh
+    type: regex
+    value: '\.set_tmp_dh\b'
+    name: DH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-set-tmp-ecdh
+    type: regex
+    value: '\.set_tmp_ecdh\b'
+    name: ECDH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-private-key-file
+    type: regex
+    value: '\.set_private_key_(?:file|from_\w+)\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: openssl-certificate-file
+    type: regex
+    value: '\.set_certificate_(?:chain_)?file\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: openssl-tls-context
+    type: regex
+    value: '\b(?:SslContextBuilder::new|SslAcceptor::mozilla_\w+|SslConnector::builder)\s*\('
+    role: tls-context
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-tls-groups
+    type: regex
+    value: '\.set_groups_list\s*\(\s*(\"[^\"]*\"|[\w.]+)'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9

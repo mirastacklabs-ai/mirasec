@@ -1,7 +1,7 @@
 signatureId: cpp-crypto-symbols
 version: 1.0.0
 language: cpp
-description: Detect common C++ crypto libraries and symbols (Crypto++, Botan, OpenSSL)
+description: Hints for C++ crypto libraries (Crypto++, Botan, OpenSSL); public-key sites come from the c-* packs, which apply to C++ files
 tags: [crypto,cpp,include,symbol]
 patterns:
   - signatureId: cryptopp-include
@@ -36,18 +36,9 @@ patterns:
       snippetLines: 2
     confidence: 0.9
 
-  - signatureId: openssl-rsa-public-encrypt
-    type: regex
-    value: '\bRSA_public_encrypt\s*\('
-    name: RSA
-    scope: file
-    evidence:
-      snippetLines: 2
-    confidence: 0.9
-
   - signatureId: cryptopp-classes
     type: regex
-    value: '\bCryptoPP::(AES|RSA|AutoSeededRandomPool|GCM)\b'
+    value: '\bCryptoPP::(AES|AutoSeededRandomPool|GCM)\b'
     scope: file
     evidence:
       snippetLines: 2

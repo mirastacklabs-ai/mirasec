@@ -1,0 +1,16 @@
+signatureId: rust-rustcrypto-imported-ecdh
+version: "0.1.2"
+language: rust
+description: "RustCrypto ECDH ephemeral secrets used through an import; only in files that name a RustCrypto curve crate."
+tags: [crypto,rust,public-key]
+prefilter: ["p256::ecdh", "p384::ecdh", "p521::ecdh", "k256::ecdh", "p256::{", "p384::{", "p521::{", "k256::{", "ecdh::{"]
+patterns:
+  - signatureId: rust-rustcrypto-imported-ecdh-0
+    type: regex
+    value: '(?m)(?:^|[^:\w\n])EphemeralSecret::(?:random|from_\w+)\b'
+    name: ECDH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8

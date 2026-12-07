@@ -1,0 +1,531 @@
+signatureId: c-openssl-pk
+version: "0.1.2"
+language: c
+description: "OpenSSL, LibreSSL and BoringSSL public-key APIs (RSA, EC, DH, DSA, EdDSA, X25519, PEM/DER key and certificate IO)"
+tags: [crypto,c,cpp,public-key,openssl]
+prefilter: ["RSA_", "EVP_", "EC_", "DH_", "DSA_", "X509_", "PEM_", "d2i_", "i2d_", "ECDSA_", "ECDH_", "X25519", "ED25519", "NID_"]
+patterns:
+  # RSA_new, DH_new and DH_check count as sites: plan section E lists them (B.3 rule (a)); this is why the generic *_new exclusion does not apply to them.
+  - signatureId: openssl-pk-rsa-ops
+    type: regex
+    value: '\bRSA_(?:new|generate_key(?:_ex)?|set0_key|set0_factors|set0_crt_params)\s*\('
+    name: RSA
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-rsa-encrypt
+    type: regex
+    value: '\bRSA_(?:public_encrypt|private_decrypt)\s*\('
+    name: RSA
+    usage: encryption
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-rsa-sign
+    type: regex
+    value: '\bRSA_(?:private_encrypt|public_decrypt|sign|verify|sign_pss_mgf1)\s*\('
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-pkey-rsa
+    type: regex
+    value: '\bEVP_PKEY_(?:RSA|RSA_PSS)\b'
+    name: RSA
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-pkey-ec
+    type: regex
+    value: '\bEVP_PKEY_EC\b'
+    name: EC
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-pkey-dh
+    type: regex
+    value: '\bEVP_PKEY_DHX?\b'
+    name: DH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-pkey-dsa
+    type: regex
+    value: '\bEVP_PKEY_DSA\b'
+    name: DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-pkey-ed25519
+    type: regex
+    value: '\bEVP_PKEY_ED25519\b'
+    name: Ed25519
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-pkey-ed448
+    type: regex
+    value: '\bEVP_PKEY_ED448\b'
+    name: Ed448
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-pkey-x25519
+    type: regex
+    value: '\bEVP_PKEY_X25519\b'
+    name: X25519
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-pkey-x448
+    type: regex
+    value: '\bEVP_PKEY_X448\b'
+    name: X448
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-new-from-name-rsa
+    type: regex
+    value: '\bEVP_PKEY_(?:CTX_new_from_name|Q_keygen)\s*\([^,)]*,[^)]*"RSA(?:-PSS)?"'
+    name: RSA
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-new-from-name-ec
+    type: regex
+    value: '\bEVP_PKEY_(?:CTX_new_from_name|Q_keygen)\s*\([^,)]*,[^)]*"EC"'
+    name: EC
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-new-from-name-ed25519
+    type: regex
+    value: '\bEVP_PKEY_(?:CTX_new_from_name|Q_keygen)\s*\([^,)]*,[^)]*"ED25519"'
+    name: Ed25519
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-new-from-name-x25519
+    type: regex
+    value: '\bEVP_PKEY_(?:CTX_new_from_name|Q_keygen)\s*\([^,)]*,[^)]*"X25519"'
+    name: X25519
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-new-from-name-dh
+    type: regex
+    value: '\bEVP_PKEY_(?:CTX_new_from_name|Q_keygen)\s*\([^,)]*,[^)]*"DH(?:X)?"'
+    name: DH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-new-from-name-dsa
+    type: regex
+    value: '\bEVP_PKEY_(?:CTX_new_from_name|Q_keygen)\s*\([^,)]*,[^)]*"DSA"'
+    name: DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-new-from-name-ed448
+    type: regex
+    value: '\bEVP_PKEY_(?:CTX_new_from_name|Q_keygen)\s*\([^,)]*,[^)]*"ED448"'
+    name: Ed448
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-new-from-name-x448
+    type: regex
+    value: '\bEVP_PKEY_(?:CTX_new_from_name|Q_keygen)\s*\([^,)]*,[^)]*"X448"'
+    name: X448
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-pkey-set-rsa
+    type: regex
+    value: '\bEVP_PKEY_(?:set1|assign|get0|get1)_RSA\s*\('
+    name: RSA
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-pkey-set-ec
+    type: regex
+    value: '\bEVP_PKEY_(?:set1|assign|get0|get1)_EC_KEY\s*\('
+    name: EC
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-keygen
+    type: regex
+    value: '\bEVP_PKEY_(?:keygen_init|keygen|paramgen_init|paramgen|generate)\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: openssl-pk-evp-derive-init
+    type: regex
+    value: '\bEVP_PKEY_derive_init(?:_ex)?\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: openssl-pk-evp-sign-init
+    type: regex
+    value: '\bEVP_(?:Digest)?SignInit(?:_ex)?\s*\(|\bEVP_DigestSign\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-verify-init
+    type: regex
+    value: '\bEVP_(?:Digest)?VerifyInit(?:_ex)?\s*\(|\bEVP_DigestVerify\s*\('
+    name: PUBLIC-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-pkey-private-op-init
+    type: regex
+    value: '\bEVP_PKEY_(?:sign|decrypt)_init(?:_ex)?\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: openssl-pk-evp-pkey-public-op-init
+    type: regex
+    value: '\bEVP_PKEY_(?:verify|encrypt)_init(?:_ex)?\s*\('
+    name: PUBLIC-KEY
+    assetType: key
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: openssl-pk-evp-rsa-gen
+    type: regex
+    value: '\bEVP_RSA_gen\s*\('
+    name: RSA
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-evp-ec-gen
+    type: regex
+    value: '\bEVP_EC_gen\s*\('
+    name: EC
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-ec-key-ops
+    type: regex
+    value: '\bEC_KEY_(?:new_by_curve_name|generate_key|set_private_key|set_public_key(?:_affine_coordinates)?)\s*\('
+    name: EC
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-ec-group-new
+    type: regex
+    value: '\bEC_GROUP_new_by_curve_name\s*\('
+    name: EC
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-nid-prime256v1
+    type: regex
+    value: '\bNID_X9_62_prime256v1\b'
+    name: prime256v1
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: openssl-pk-nid-secp384r1
+    type: regex
+    value: '\bNID_secp384r1\b'
+    name: secp384r1
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: openssl-pk-nid-secp521r1
+    type: regex
+    value: '\bNID_secp521r1\b'
+    name: secp521r1
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: openssl-pk-nid-secp256k1
+    type: regex
+    value: '\bNID_secp256k1\b'
+    name: secp256k1
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: openssl-pk-nid-x25519
+    type: regex
+    value: '\bNID_X25519\b'
+    name: X25519
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: openssl-pk-nid-ed25519
+    type: regex
+    value: '\bNID_ED25519\b'
+    name: Ed25519
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: openssl-pk-nid-x448
+    type: regex
+    value: '\bNID_X448\b'
+    name: X448
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-nid-ed448
+    type: regex
+    value: '\bNID_ED448\b'
+    name: Ed448
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-ecdsa-ops
+    type: regex
+    value: '\bECDSA_(?:do_)?(?:sign|verify)\s*\(|\b(?:d2i|i2d)_ECDSA_SIG\s*\('
+    name: ECDSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-ecdh-compute
+    type: regex
+    value: '\bECDH_compute_key\s*\('
+    name: ECDH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  # RSA_new, DH_new and DH_check count as sites: plan section E lists them (B.3 rule (a)); this is why the generic *_new exclusion does not apply to them.
+  - signatureId: openssl-pk-dh-ops
+    type: regex
+    value: '\bDH_(?:new|generate_key|generate_parameters(?:_ex)?|compute_key|set0_pqg|check)\s*\('
+    name: DH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-dsa-ops
+    type: regex
+    value: '\bDSA_(?:generate_key|generate_parameters(?:_ex)?|sign|verify|do_sign|do_verify)\s*\('
+    name: DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-pem-rsa
+    type: regex
+    value: '\bPEM_(?:read|write)_(?:bio_)?(?:RSAPrivateKey|RSAPublicKey|RSA_PUBKEY)\s*\(|\b(?:d2i|i2d)_(?:RSAPrivateKey|RSAPublicKey|RSA_PUBKEY)(?:_bio|_fp)?\s*\('
+    name: RSA
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-pem-dh
+    type: regex
+    value: '\bPEM_(?:read|write)_(?:bio_)?DHparams\s*\('
+    name: DH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-pem-dsa
+    type: regex
+    value: '\bPEM_(?:read|write)_(?:bio_)?(?:DSAparams|DSAPrivateKey)\s*\(|\b(?:d2i|i2d)_DSAPrivateKey(?:_bio|_fp)?\s*\('
+    name: DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-pem-ec
+    type: regex
+    value: '\bPEM_(?:read|write)_(?:bio_)?(?:ECPKParameters|ECPrivateKey|EC_PUBKEY)\s*\(|\b(?:d2i|i2d)_(?:ECPrivateKey|EC_PUBKEY)(?:_bio|_fp)?\s*\('
+    name: EC
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-pem-private-key
+    type: regex
+    value: '\bPEM_(?:read|write)_(?:bio_)?PrivateKey(?:_ex|_traditional)?\s*\(|\b(?:d2i|i2d)_(?:Auto)?PrivateKey(?:_ex)?(?:_bio|_fp)?\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-pem-public-key
+    type: regex
+    value: '\bPEM_(?:read|write)_(?:bio_)?PUBKEY(?:_ex)?\s*\(|\b(?:d2i|i2d)_PUBKEY(?:_ex)?(?:_bio|_fp)?\s*\('
+    name: PUBLIC-KEY
+    assetType: key
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-pem-x509
+    type: regex
+    value: '\bPEM_(?:read|write)_(?:bio_)?X509(?:_AUX|_CRL|_REQ|_REQ_NEW)?\s*\(|\b(?:d2i|i2d)_X509(?:_CRL|_REQ)?(?:_bio|_fp)?\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-x509-sign-verify
+    type: regex
+    value: '\bX509_(?:sign|sign_ctx|verify|REQ_sign|REQ_verify|get_signature_nid|get_signature_info|check_private_key)\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-boringssl-x25519
+    type: regex
+    value: '\bX25519(?:_keypair|_public_from_private)?\s*\(|\bEVP_HPKE_DHKEM_X25519_HKDF_SHA256\b'
+    name: X25519
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-boringssl-ed25519
+    type: regex
+    value: '\bED25519_(?:sign|verify|keypair)\s*\('
+    name: Ed25519
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+componentMapping:
+  type: library
+  nameTemplate: "OpenSSL"
+  versionSource: none

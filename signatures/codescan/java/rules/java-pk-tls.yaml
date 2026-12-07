@@ -1,0 +1,166 @@
+signatureId: java-pk-tls
+version: "0.1.2"
+language: java
+description: JVM public-key gap fills found by the Kafka ground truth - TLS context creation and named groups, quoted key-algorithm lists, algorithm literals returned from a key-algorithm mapping and PKCS8 private-key loads. The same rules apply to Kotlin, Scala and Groovy files.
+tags: [crypto, java, public-key, tls]
+prefilter: ["SSLContext", "namedGroups", "NamedGroups", "List.of", "Arrays.asList", "Set.of", "return \"", "PKCS8EncodedKeySpec", "X509EncodedKeySpec", "getInstance", "generateCertificate", ".load("]
+patterns:
+  - signatureId: sslcontext-getinstance
+    type: regex
+    value: '\bSSLContext\.getInstance\s*\('
+    role: tls-context
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: tls-set-named-groups
+    type: regex
+    value: '\bsetNamedGroups\s*\(\s*(new\s+String\s*\[\s*\]\s*\{[^}]*\}|[\w.]+)'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: tls-named-groups-property
+    type: regex
+    value: '"jdk\.tls\.namedGroups"\s*,\s*("[^"]*"|[\w.]+)'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: key-algorithm-list-sig
+    type: regex
+    value: '\b(?:List\.of|Arrays\.asList|Set\.of)\s*\(\s*"(RSA|DSA|EC|ECDSA|EdDSA|Ed25519|RSASSA-PSS)"'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: key-algorithm-list-kx
+    type: regex
+    value: '\b(?:List\.of|Arrays\.asList|Set\.of)\s*\(\s*"(DH|ECDH|X25519)"'
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: key-algorithm-return-sig
+    type: regex
+    value: '\breturn\s+"(RSA|DSA|EC|ECDSA|EdDSA|Ed25519|RSASSA-PSS)"\s*;'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: key-algorithm-return-kx
+    type: regex
+    value: '\breturn\s+"(DH|ECDH|X25519)"\s*;'
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: pkcs8-keyspec-new
+    type: regex
+    value: '\bnew\s+(?:[\w.]+\.)?PKCS8EncodedKeySpec\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: x509-keyspec-new
+    type: regex
+    value: '\bnew\s+(?:[\w.]+\.)?X509EncodedKeySpec\s*\('
+    name: PUBLIC-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: getinstance-nonliteral-sig
+    type: regex
+    value: '\b(?:KeyFactory|Signature|KeyPairGenerator)\.getInstance\s*\(\s*[A-Za-z_]'
+    name: PUBLIC-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: getinstance-nonliteral-kx
+    type: regex
+    value: '\bKeyAgreement\.getInstance\s*\(\s*[A-Za-z_]'
+    name: PUBLIC-KEY
+    assetType: key
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: certificatefactory-getinstance
+    type: regex
+    value: '\bCertificateFactory\.getInstance\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: generate-certificate
+    type: regex
+    value: '\.generateCertificates?\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  # Store loads split on the variable name: a name containing "trust" (any case)
+  # is a truststore (X.509, R26) and only truststore-load reports it; any other
+  # ks / keyStore / *KeyStore / *Keystore is a key store (PRIVATE-KEY). RE2 has no
+  # lookahead, so the keystore prefix is the automaton for "word characters not
+  # containing trust" (states: "", t, tr, tru, trus; a t after trus is refused).
+  # internal/signatures/java_store_load_test.go checks both rules exhaustively
+  # over short names: never both on one site, never neither on a store name.
+  - signatureId: keystore-load
+    type: regex
+    value: '\b(?:ks|keyStore|keystore|(?:[^\WtT]|[tT](?:[tT]|[rR][tT]|[rR][uU][tT])*(?:[^\WrRtT]|[rR](?:[^\WuUtT]|[uU](?:[^\WsStT]|[sS][^\WtT]))))*(?:[tT](?:[tT]|[rR][tT]|[rR][uU][tT])*(?:[rR](?:[uU][sS]?)?)?)?(?:Key|key)[Ss]tore)\.load\s*\(\s*(?:[^n\s)]|n[^u])'
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: truststore-load
+    type: regex
+    value: '\b\w*(?i:trust)\w*(?i:store)\.load\s*\(\s*(?:[^n\s)]|n[^u])'
+    name: X.509
+    assetType: certificate
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6

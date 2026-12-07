@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -84,14 +85,38 @@ func TestPerformTLSHandshake_ALPNFallback(t *testing.T) {
 }
 
 // TestPerformTLSHandshake_Timeout tests handshake timeout handling.
+// The peer accepts TCP but never answers the ClientHello, so the handshake can only end by
+// timing out. (A 1ns timeout against a live server was flaky on Windows, whose coarse clock
+// let a loopback dial and handshake finish within the same tick as the deadline.)
 func TestPerformTLSHandshake_Timeout(t *testing.T) {
-	srv, pool := newLocalTLSServer(t)
-	cfg := ModernTLSConfig(localServerName, nil, pool, nil)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { _ = c.Close() })
+		}
+	}()
+	cfg := ModernTLSConfig(localServerName, nil, x509.NewCertPool(), nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err := PerformTLSHandshake(ctx, srv.Listener.Addr().String(), cfg, 1*time.Nanosecond)
+	start := time.Now()
+	_, err = PerformTLSHandshake(ctx, ln.Addr().String(), cfg, 100*time.Millisecond)
 	if err == nil {
-		t.Error("Expected timeout error, got nil")
+		t.Fatal("Expected timeout error, got nil")
+	}
+	var ne net.Error
+	if !errors.As(err, &ne) || !ne.Timeout() {
+		t.Errorf("Expected a timeout error, got %v", err)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("handshake took %v, the 100ms timeout was not applied", d)
 	}
 }
 

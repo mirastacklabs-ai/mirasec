@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -539,7 +540,9 @@ func TestLanguageCompatible(t *testing.T) {
 	}{
 		{"java", "java", true}, {"Java", "java", true}, {"java", "kotlin", true}, {"java", "scala", true},
 		{"java", "groovy", true}, {"java", "python", false}, {"java", "go", false}, {"kotlin", "java", false},
-		{"", "python", true}, {"java", "", true}, {"go", "go", true},
+		{"", "python", true}, {"java", "", false}, {"generic", "", true}, {"go", "go", true},
+		{"c", "cpp", true}, {"cpp", "c", true}, {"javascript", "typescript", true}, {"typescript", "javascript", true},
+		{"go", "", false}, {"python", "c", false},
 	}
 	for _, c := range cases {
 		if got := languageCompatible(c.sig, c.file); got != c.want {
@@ -690,5 +693,107 @@ func TestDetector_ManifestHitStillEvaluatesRegexPatterns(t *testing.T) {
 	}
 	if hints != 1 || named != 1 {
 		t.Fatalf("hints=%d named=%d, want 1 and 1: %+v", hints, named, dets)
+	}
+}
+
+func TestDetector_V012PatternFieldsInMetadata(t *testing.T) {
+	sig := store.Signature{ID: "f", Language: "java",
+		PatternsJSON: `[{"type":"regex","value":"\\bFOO\\.make\\(\"([A-Z]+)\"","usage":"signature","heuristic":true,"confidence":0.6}]`}
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{"A.java": "FOO.make(\"RSA\");\n"})
+	if len(dets) != 1 {
+		t.Fatalf("dets=%+v", dets)
+	}
+	m := dets[0].Metadata
+	if m["usage"] != "signature" || m["heuristic"] != true || dets[0].Confidence != 0.6 {
+		t.Fatalf("metadata/confidence: %+v %v", m, dets[0].Confidence)
+	}
+}
+
+func TestDetector_PrefilterSkipsFilesWithoutLiteral(t *testing.T) {
+	sig := store.Signature{ID: "f", Language: "java",
+		RuleJSON:     `{"prefilter":["FOO"]}`,
+		PatternsJSON: `[{"type":"regex","value":"\\bBAR\\(\"([A-Z]+)\""}]`}
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{
+		"A.java": "BAR(\"RSA\");\n",
+		"B.java": "// FOO\nBAR(\"EC\");\n",
+	})
+	if len(dets) != 1 || dets[0].ComponentName != "EC" {
+		t.Fatalf("want only B.java's EC, got %+v", dets)
+	}
+}
+
+func TestDetector_CaptureCollapsesWhitespace(t *testing.T) {
+	sig := store.Signature{ID: "f", Language: "java", PatternsJSON: `[{"type":"regex","value":"X\\(([A-Z][^)]*)\\)"}]`}
+	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{"A.java": "X(A\n   B\t C)\n"})
+	if len(dets) != 1 || dets[0].ComponentName != "A B C" {
+		t.Fatalf("got %+v", dets)
+	}
+}
+
+func scopeSig() store.Signature {
+	return store.Signature{ID: "s", Language: "go", PatternsJSON: `[{"type":"regex","value":"\\bgen\\(\"([A-Z]+)\"\\)"}]`}
+}
+
+func TestDetector_ScopeInMetadataAndVendorScanned(t *testing.T) {
+	call := "gen(\"RSA\")\n"
+	dets := detectDir(t, []store.Signature{scopeSig()}, 2, map[string]string{
+		"vendor/x.go": call, "main.go": call, "internal/a_test.go": call, "node_modules/n/z.go": call,
+	})
+	got := map[string]string{}
+	for _, d := range dets {
+		got["/"+filepath.Base(d.Evidence[0].File)] = fmt.Sprint(d.Metadata["scope"])
+	}
+	want := map[string]string{"/x.go": "vendored", "/main.go": "main", "/a_test.go": "test"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestDetector_ScopeAtRustInlineTests(t *testing.T) {
+	src := "fn a() { gen(\"RSA\") }\n#[cfg(test)]\nmod tests {\n  fn b() { gen(\"EC\") }\n}\n"
+	sig := store.Signature{ID: "r", Language: "rust", PatternsJSON: `[{"type":"regex","value":"\\bgen\\(\"([A-Z]+)\"\\)"}]`}
+	got := map[string]any{}
+	for _, d := range detectDir(t, []store.Signature{sig}, 1, map[string]string{"src/lib.rs": src}) {
+		got[d.ComponentName] = d.Metadata["scope"]
+	}
+	if got["RSA"] != "main" || got["EC"] != "test" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestDetector_CapKeepsMainFirst(t *testing.T) {
+	old := maxDetectionsPerScan
+	maxDetectionsPerScan = 2
+	defer func() { maxDetectionsPerScan = old }()
+	call := "gen(\"RSA\")\n"
+	files := map[string]string{"vendor/a.go": call, "vendor/b.go": call, "main.go": call, "zz/c_test.go": call}
+	d := NewCodescanDetector(&fakeStoreForDetector{sigs: []store.Signature{scopeSig()}})
+	d.NumWorkers = 1
+	dets, err := d.Detect(context.Background(), writeFiles(t, files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scopes []string
+	for _, x := range dets {
+		scopes = append(scopes, fmt.Sprint(x.Metadata["scope"]))
+	}
+	sort.Strings(scopes)
+	if len(dets) != 2 || strings.Join(scopes, ",") != "main,test" || d.WalkStats.DroppedMatches != 2 {
+		t.Fatalf("scopes %v dropped %d", scopes, d.WalkStats.DroppedMatches)
+	}
+}
+
+func TestDetector_PrefilterIsCaseInsensitiveForCISignatures(t *testing.T) {
+	mk := func(tags string) store.Signature {
+		return store.Signature{ID: "f", Language: "java", Tags: []string{tags},
+			RuleJSON:     `{"prefilter":["FOO"]}`,
+			PatternsJSON: `[{"type":"regex","value":"bar\\(\"([a-z]+)\"\\)"}]`}
+	}
+	files := map[string]string{"A.java": "foo\nBAR(\"rsa\")\n"}
+	if dets := detectDir(t, []store.Signature{mk("case-insensitive")}, 1, files); len(dets) != 1 {
+		t.Fatalf("ci signature: prefilter must match case-insensitively, got %+v", dets)
+	}
+	if dets := detectDir(t, []store.Signature{mk("other")}, 1, files); len(dets) != 0 {
+		t.Fatalf("case-sensitive signature must not match: %+v", dets)
 	}
 }

@@ -88,7 +88,8 @@ func sarifFindings(findings []models.QuantumFinding, assets map[uuid.UUID]models
 			}
 			in = append(in, report.Finding{Reason: f.Reason, Priority: f.Priority, RecommendedTarget: f.RecommendedTarget,
 				TransitionMode: f.TransitionMode, Notes: f.Notes, Asset: as.Name, Usage: as.Usage,
-				File: file, Line: ev.LineStart, EndLine: ev.LineEnd, Snippet: ev.Snippet})
+				File: file, Line: ev.LineStart, EndLine: ev.LineEnd, Snippet: ev.Snippet,
+				Scope: scopeOf(as), Heuristic: heuristicOf(as), Confidence: as.Confidence})
 		}
 	}
 	if omitted > 0 {
@@ -104,7 +105,7 @@ func sarifFindings(findings []models.QuantumFinding, assets map[uuid.UUID]models
 // highest priority first (stable within a priority). root is the local scan
 // root ("" when not a local directory); URIs are made relative to the
 // working directory when it contains the root.
-func sarifDocument(ctx context.Context, a *app.App, scanID uuid.UUID, root string, stderr io.Writer, prof *profile.Profile) ([]byte, error) {
+func sarifDocument(ctx context.Context, a *app.App, scanID uuid.UUID, root string, stderr io.Writer, prof *profile.Profile, sum *app.ScanSummary) ([]byte, error) {
 	findings, err := a.QuantumFindings(ctx, scanID)
 	if err != nil {
 		return nil, err
@@ -138,6 +139,12 @@ func sarifDocument(ctx context.Context, a *app.App, scanID uuid.UUID, root strin
 		return in[i].Line < in[j].Line
 	})
 	opts := report.Options{}
+	if sum != nil {
+		opts.Result = sum.Result
+		if sum.Coverage != nil {
+			opts.Coverage = sum.Coverage
+		}
+	}
 	if prof != nil {
 		opts.Profile, opts.ProfileScope = prof.ID, prof.Scope
 	}
@@ -156,4 +163,14 @@ func applyProfile(in []report.Finding, prof *profile.Profile) {
 			f.Deadline, f.DeadlineInstrument, f.DeadlineScope, f.DeadlineSource = m.Date, prof.Instrument, prof.Scope, m.Source
 		}
 	}
+}
+
+func scopeOf(as models.CryptoAsset) string {
+	s, _ := as.Metadata["scope"].(string)
+	return s
+}
+
+func heuristicOf(as models.CryptoAsset) bool {
+	h, _ := as.Metadata["heuristic"].(bool)
+	return h
 }

@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	uuid "github.com/gofrs/uuid/v5"
+	"github.com/mirastacklabs-ai/mirasec/internal/scan"
+	"github.com/mirastacklabs-ai/mirasec/internal/scanner"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 )
 
@@ -22,6 +24,9 @@ type FindingRef struct {
 	Priority          string
 	RecommendedTarget string
 	Location          string // "file:line" or "host:port"
+	Scope             string // main | test | vendored (source scans)
+	Heuristic         bool   // custom public-key code matched by name
+	Confidence        float64
 }
 
 // ScanSummary is the compact result of a scan.
@@ -36,6 +41,12 @@ type ScanSummary struct {
 	Error      string
 	// DroppedMatches is the number of source matches left out at the scan caps.
 	DroppedMatches int
+	// Result is vulnerable | incomplete | no-vulnerable-findings.
+	Result string
+	// ByScope counts vulnerable findings per scope (source scans).
+	ByScope map[string]int
+	// Coverage is nil for endpoint scans (treated as complete).
+	Coverage *scanner.Coverage
 }
 
 // priorityRank orders priorities: P0/critical first, unknown last.
@@ -64,6 +75,13 @@ func (a *App) Summary(ctx context.Context, scanID uuid.UUID) (*ScanSummary, erro
 	s.ScanType, _ = job.Metadata["scanType"].(string)
 	s.Error, _ = job.Metadata["error"].(string)
 	s.DroppedMatches = droppedMatches(job.Metadata)
+	s.Coverage = coverageOf(job.Metadata)
+	// only endpoint and network-discovery scans legitimately carry no coverage;
+	// anything else (an empty scan type runs as a source scan) is never complete
+	if s.Coverage == nil && s.ScanType != scan.ScanTypeEndpoint && s.ScanType != models.ScanTypeNetworkDiscovery {
+		nr := scanner.NotRecorded()
+		s.Coverage = &nr
+	}
 	if env, err := a.Store.GetCBOM(ctx, scanID); err == nil && env != nil {
 		s.CBOMID = env.ID
 	} else if v, _ := job.Metadata["cbomId"].(string); v != "" {
@@ -84,10 +102,11 @@ func (a *App) Summary(ctx context.Context, scanID uuid.UUID) (*ScanSummary, erro
 		}
 	}
 	s.Vulnerable = len(vuln)
-	sort.SliceStable(vuln, func(i, j int) bool { return priorityRank(vuln[i].Priority) < priorityRank(vuln[j].Priority) })
-	if len(vuln) > maxTop {
-		vuln = vuln[:maxTop]
+	// only a finished scan has a result
+	if job.Status == models.ScanStatusCompleted {
+		s.Result = scanner.Result(s.Vulnerable, s.Coverage)
 	}
+	sort.SliceStable(vuln, func(i, j int) bool { return priorityRank(vuln[i].Priority) < priorityRank(vuln[j].Priority) })
 	if len(vuln) == 0 {
 		return s, nil
 	}
@@ -95,11 +114,25 @@ func (a *App) Summary(ctx context.Context, scanID uuid.UUID) (*ScanSummary, erro
 	if err != nil {
 		return nil, err
 	}
+	for _, f := range vuln {
+		if sc, _ := assets[f.AssetID].Metadata["scope"].(string); sc != "" {
+			if s.ByScope == nil {
+				s.ByScope = map[string]int{}
+			}
+			s.ByScope[sc]++
+		}
+	}
+	if len(vuln) > maxTop {
+		vuln = vuln[:maxTop]
+	}
 	fallback, _ := job.Metadata["endpoint"].(string)
 	for _, f := range vuln {
 		ref := FindingRef{Reason: f.Reason, Priority: f.Priority, RecommendedTarget: f.RecommendedTarget}
 		if as, ok := assets[f.AssetID]; ok {
 			ref.Asset, ref.Usage = as.Name, as.Usage
+			ref.Scope, _ = as.Metadata["scope"].(string)
+			ref.Heuristic, _ = as.Metadata["heuristic"].(bool)
+			ref.Confidence = as.Confidence
 			ref.Location = location(as, fallback)
 		} else {
 			ref.Location = fallback
@@ -154,4 +187,27 @@ func droppedMatches(md map[string]any) int {
 	}
 	_ = json.Unmarshal(b, &ws)
 	return ws.Dropped
+}
+
+// coverageOf reads the scan's coverage from the job metadata, whether it is
+// still a struct (in memory) or a decoded JSON object (from the store). It is
+// nil when the scan recorded none (endpoint scans).
+func coverageOf(md map[string]any) *scanner.Coverage {
+	raw, ok := md["coverage"]
+	if !ok || raw == nil {
+		return nil
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return nil
+	}
+	var c scanner.Coverage
+	if json.Unmarshal(b, &c) != nil {
+		return nil
+	}
+	if c.Overall == "" { // present but empty: unknown, not complete
+		nr := scanner.NotRecorded()
+		return &nr
+	}
+	return &c
 }

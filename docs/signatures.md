@@ -35,6 +35,22 @@ patterns:
 - `patterns[].evidence`: how much context to attach to a finding.
 - `patterns[].name`: the algorithm or library name for a `regex` pattern without a capture group, for example `name: RSA`.
 - `patterns[].assetType`: `algorithm` (default), `library`, `protocol`, `key` or `certificate`.
+- `patterns[].usage`: `signature`, `key_exchange`, `encryption`, `hash`, `mac`, `rng` or `kdf`. It sets the asset's usage, which selects the migration deadline category.
+- `patterns[].heuristic`: `true` marks name-matched custom code (a function called `rsa_sign`, say). The pattern's `confidence` must be 0.6 or lower, and findings carry the `heuristic` tag (CLI Top lines end in ` (heuristic)`).
+- `patterns[].role`: `tls-context` or `tls-groups`. The engine post-pass classifies TLS group lists (`tls-groups` needs capture group 1 to be the group-list expression). The pattern's `name` is ignored.
+- File level: `tags` must include `public-key` for a pack that detects public-key crypto (coverage keys on it), and an optional `prefilter: [string, ...]` lists literal substrings; a file containing none of them skips the signature's regex patterns (a speed-up, for example `["SSL_", "EVP_", "RSA_"]`). Packs written for v0.1.2 use `version: "0.1.2"`. `language` is one of `c`, `cpp`, `go`, `python`, `javascript`, `typescript`, `rust`, `java`, `generic`.
+
+Not rule fields, by design: the scope of a finding (`main`, `test`, `vendored`) comes from the file path; whether an algorithm is post-quantum comes from the policy's reading of the name; the class is the pattern's `usage`.
+
+Authoring rules: anchor each regex at the API identifier (the reported line is where the match starts); cross lines with `\s*`, `[^)]*` or `[^}]*`, never `(?s).*`; exclude lifecycle and type-only forms in the regex itself; one pattern per canonical name.
+
+### Language detection
+
+Files are classified by extension. A file with an unknown extension gets only `generic` rules; content-based guessing applies only to files with no extension. `vendor/` directories are scanned and their findings tagged `vendored` (`node_modules`, virtualenvs and build outputs are still skipped). Test, example, benchmark and fuzz code is tagged `test`; everything else is `main`.
+
+### Coverage
+
+After a source scan mirasec reports, per language, the number of files, the crypto-relevant files, whether public-key rules exist (a loaded signature tagged `public-key` for that language), and the rule packs (`signatureId@version`). `overall` is `incomplete` when a language without public-key rules has crypto-relevant files in main or vendored code, or when matches were dropped at the scan caps; shell scripts are not a coverage language yet. The result is then `incomplete` instead of `no-vulnerable-findings` (CLI exit 3). Endpoint scans carry no coverage section.
 
 ### What a match reports
 
@@ -43,6 +59,41 @@ patterns:
 - A pattern with neither a capture group nor a `name` is a **hint**: the match is recorded but it never becomes an asset, a finding or a CBOM component. Manifest and filename matches are hints too. Custom rule sets written before v0.1.1 that relied on the pattern's `signatureId` as the name now produce hints until they add `name`.
 - Matches on comment lines are skipped: a line whose first non-blank characters are `//`, `/*` or a block-comment continuation (`* `, `*/`) in C-like languages (Java, Kotlin, Scala, Groovy, Go, C, C++, Rust, JavaScript, TypeScript, C#, Swift, PHP), or `#` in Python, Ruby, shell and YAML. This is a line-prefix check, not comment parsing: a trailing comment after code, and the interior lines of a block comment that do not start with `*`, are still scanned. `#` is not a comment marker in C-like languages, so `#include` rules keep working.
 - The evidence snippet is the trimmed source line of the match (at most 200 characters).
+
+### What counts as a site
+
+The rule packs and the benchmark ground truth use one definition. A site is one non-comment source line that holds:
+
+- a call to a public-key API (function, method, constructor), including a call with a non-literal algorithm such as Java `KeyFactory.getInstance(var)` (a `PUBLIC-KEY` finding, confidence 0.6);
+- a reference to an algorithm constant or a string literal that names a public-key algorithm, curve or TLS group (`x509.SHA256WithRSA`, `"RS256"`, `NID_X9_62_prime256v1`);
+- a TLS context creation, group or curve configuration, DH/ECDH parameter setup, or a certificate or private-key load;
+- the definition or header prototype of a custom public-key routine, or a provider object, named after an algorithm (`pgp_rsa_encrypt`, rustls `pub static X25519`);
+- a standalone string literal or static list that names TLS groups outside a groups call (grpc `"X25519MLKEM768:X25519:P-256"`, rustls `DEFAULT_KX_GROUPS`), anchored at its first line.
+
+Not sites: import, include and `use` lines; comments; type-only references (`*rsa.PublicKey`, `EVP_PKEY *`, `isinstance` checks); lifecycle calls (`*_free`, `*_up_ref`, a context `*_init`, `*_new()` without an algorithm); size getters (`RSA_size`); protocol code-point constants; log and error strings; and CLI or config option vocabulary (a `"rsa"` choice string, `key_type == "ecdsa"`): the keygen or load call the value feeds is the site. One line is one site, a multi-line call is one site at its API identifier, and a multi-step operation counts once at its init call. Certificate loads, CSR loaders and truststore loads are `X.509`; private-key and keystore loads are `PRIVATE-KEY`; public-key decodes are `PUBLIC-KEY`; a keystore type selection alone is not a site.
+
+### Name vocabulary
+
+Rules may emit only names the policy classifies:
+
+| Names | Classification |
+|---|---|
+| `RSA`, `RSA-OAEP`, `RSA-PSS`, `SHA256withRSA` style, `DSA`, `ECDSA`, `EdDSA`, `Ed25519`, `Ed448`, `ECDH`, `X25519`, `X448`, `DH`, `FFDHE*`, `ElGamal`, `EC` and curve names (`P-256`, `secp256r1`, `prime256v1`, `brainpoolP256r1`), `X.509`, `PRIVATE-KEY`, `PUBLIC-KEY` | vulnerable, P0 |
+| JOSE `RS256`..`RS512`, `PS256`..`PS512`, `ES256`..`ES512`, `ES256K` | vulnerable, P1, in every language (`EdDSA` stays P0) |
+| `X25519MLKEM768`, `SecP256r1MLKEM768`, `MLKEM*`, `ML-KEM-*`, `ML-DSA-*`, `SLH-DSA-*` | post-quantum, P3 |
+
+### TLS group outcomes
+
+Rules with `role: tls-groups` and `role: tls-context` feed a per-file post-pass that reports one of four protocol assets (usage `key_exchange`, key-establishment deadline):
+
+| Name | When | Result |
+|---|---|---|
+| `TLS-KEX-CLASSICAL` | A literal group list with only classical groups (`X25519`, `P-256`, `secp384r1`, `FFDHE*`) | vulnerable, P0 |
+| `TLS-KEX-HYBRID-MLKEM` | A literal list with a hybrid group (`X25519MLKEM768`) | PQC-ready, P3 |
+| `TLS-KEX-CONFIGURABLE` | The groups call or field takes a variable or config value | vulnerable, P1: make sure the deployed value starts with `X25519MLKEM768` |
+| `TLS-KEX-LIBRARY-DEFAULT` | A context creation (`SSL_CTX_new`, `tls.Config{`, `ssl.create_default_context(`) in a file with no groups site | vulnerable, P1: depends on library defaults |
+
+A quoted literal that holds no known group is dropped, and in a file with a groups site context creations are not reported. The classification is per file: groups set in another file leave a library-default finding. DH/ECDH setup calls (`SSL_CTX_set_tmp_dh`, `PEM_read_DHparams`, `SSL_CTX_set_ecdh_auto`) are separate P0 `DH`/`ECDH` sites. TLS cipher-suite strings are not detected in source; see Limitations in the README.
 
 ### JVM language family
 

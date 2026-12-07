@@ -1,0 +1,33 @@
+signatureId: js-tls
+version: "0.1.2"
+language: javascript
+description: Node.js TLS context creation and ECDH curve configuration. Applies to JS and TS files.
+tags: [crypto, javascript, typescript, public-key]
+prefilter: ["tls.", "https.createServer", "ecdhCurve", "DEFAULT_ECDH_CURVE"]
+patterns:
+  - signatureId: node-tls-context
+    type: regex
+    value: '\b(?:tls\.(?:createServer|connect|createSecureContext)|https\.createServer)\s*\('
+    role: tls-context
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: node-tls-ecdhcurve
+    type: regex
+    value: '\becdhCurve\s*:\s*([''"][^''"]+[''"]|[\w.]+)'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: node-tls-default-ecdhcurve
+    type: regex
+    value: '\btls\.DEFAULT_ECDH_CURVE\s*=\s*([''"][^''"]+[''"]|[\w.]+)'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8

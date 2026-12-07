@@ -39,6 +39,9 @@ type CodescanDetector struct {
 	IgnoreExts []string
 	// WalkStats describes the last Detect walk.
 	WalkStats WalkStats
+	// Coverage says which languages the last Detect could and could not
+	// check for public-key cryptography.
+	Coverage Coverage
 }
 
 // NewCodescanDetector creates a new detector backed by the provided store.
@@ -115,89 +118,6 @@ func getSourceCodeLanguages() []string {
 		"swift",
 		"kotlin",
 	}
-}
-
-// languageCompatible reports whether a signature written for sigLang applies to a
-// file of fileLang. An empty side applies everywhere. The JVM languages share the
-// Java crypto APIs, so Java signatures also apply to Kotlin, Scala and Groovy files.
-func languageCompatible(sigLang, fileLang string) bool {
-	if sigLang == "" || fileLang == "" || strings.EqualFold(sigLang, fileLang) {
-		return true
-	}
-	if strings.EqualFold(sigLang, "java") {
-		switch strings.ToLower(fileLang) {
-		case "kotlin", "scala", "groovy":
-			return true
-		}
-	}
-	return false
-}
-
-// detectLanguageByExtension returns a best-effort language name using the file
-// extension or common manifest filenames. This is intentionally simple and
-// uses extension heuristics as requested.
-func detectLanguageByExtension(path string) string {
-	name := strings.ToLower(filepath.Base(path))
-	ext := strings.ToLower(filepath.Ext(path))
-	switch ext {
-	case ".go":
-		return "go"
-	case ".py":
-		return "python"
-	case ".java":
-		return "java"
-	case ".js", ".jsx":
-		return "javascript"
-	case ".ts", ".tsx":
-		return "typescript"
-	case ".c":
-		return "c"
-	case ".h":
-		return "c"
-	case ".cpp", ".cc", ".cxx", ".hpp":
-		return "cpp"
-	case ".rs":
-		return "rust"
-	case ".rb":
-		return "ruby"
-	case ".swift":
-		return "swift"
-	case ".kt", ".kts":
-		return "kotlin"
-	case ".scala", ".sc":
-		return "scala"
-	case ".groovy":
-		return "groovy"
-	case ".cs":
-		return "csharp"
-	case ".php":
-		return "php"
-	case ".xml":
-		// xml is ambiguous; check common manifest basenames below
-		break
-	case ".json":
-		// json ambiguous
-		break
-	case ".toml":
-		// toml ambiguous
-		break
-	}
-	// check common manifest filenames
-	switch name {
-	case "package.json":
-		return "javascript"
-	case "pyproject.toml", "requirements.txt", "setup.py":
-		return "python"
-	case "go.mod":
-		return "go"
-	case "cargo.toml":
-		return "rust"
-	case "pom.xml", "build.gradle", "build.gradle.kts":
-		return "java"
-	case "composer.json":
-		return "php"
-	}
-	return ""
 }
 
 // detectLanguageAdvanced attempts to identify a language using file content heuristics.
@@ -280,9 +200,16 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	}()
 	// Fetch signatures for source code scanning languages only (exclude endpointscan)
 	// First, get all signatures and filter out non-source-code languages
-	allSigs, err := d.store.ListSignatures(ctx, "", 1000, 0)
-	if err != nil {
-		return nil, err
+	var allSigs []store.Signature
+	for off := 0; ; off += signaturePage {
+		page, err := d.store.ListSignatures(ctx, "", signaturePage, off)
+		if err != nil {
+			return nil, err
+		}
+		allSigs = append(allSigs, page...)
+		if len(page) < signaturePage {
+			break
+		}
 	}
 
 	// Filter to only include signatures for source code languages
@@ -311,14 +238,16 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 
 	// prepare compiled regex patterns per signature
 	type sigPattern struct {
-		sig       store.Signature
-		regexps   []compiledPattern
-		manifests []string
+		sig           store.Signature
+		regexps       []compiledPattern
+		manifests     []string
+		prefilter     []string // literal substrings; none present in a file => regex patterns skipped
+		prefilterFold bool     // the signature compiles case-insensitively: match literals likewise
 	}
 
 	var patterns []sigPattern
 	for _, s := range sigs {
-		sp := sigPattern{sig: s}
+		sp := sigPattern{sig: s, prefilter: signaturePrefilter(s), prefilterFold: signatureCaseInsensitive(s)}
 		if s.PatternsJSON != "" {
 			// Try to parse PatternsJSON as a JSON array of pattern objects (recommended)
 			var parsed []struct {
@@ -329,6 +258,9 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 				Confidence  *float64    `json:"confidence"`
 				Name        string      `json:"name"`
 				AssetType   string      `json:"assetType"`
+				Usage       string      `json:"usage"`
+				Heuristic   bool        `json:"heuristic"`
+				Role        string      `json:"role"`
 			}
 			if err := json.Unmarshal([]byte(s.PatternsJSON), &parsed); err == nil {
 				for _, p := range parsed {
@@ -360,7 +292,12 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							prometheusCompileErrors.WithLabelValues("codescan", "regex").Inc()
 							continue
 						}
-						sp.regexps = append(sp.regexps, compiledPattern{re: re, id: strings.TrimSpace(p.SignatureId), name: strings.TrimSpace(p.Name), assetType: strings.TrimSpace(p.AssetType), confidence: patternConfidence(p.Confidence)})
+						if strings.TrimSpace(p.Role) == "tls-groups" && re.NumSubexp() < 1 {
+							logging.Logger.Errorw("tls-groups pattern needs capture group 1 (the group list); pattern rejected", "signature", s.ID, "pattern", valStr)
+							prometheusCompileErrors.WithLabelValues("codescan", "regex").Inc()
+							continue
+						}
+						sp.regexps = append(sp.regexps, compiledPattern{re: re, id: strings.TrimSpace(p.SignatureId), name: strings.TrimSpace(p.Name), assetType: strings.TrimSpace(p.AssetType), usage: strings.ToLower(strings.TrimSpace(p.Usage)), heuristic: p.Heuristic, role: strings.TrimSpace(p.Role), confidence: patternConfidence(p.Confidence)})
 						prometheusPatternsCompiled.WithLabelValues("codescan", "regex").Inc()
 						continue
 					}
@@ -368,7 +305,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 					if valStr != "" {
 						re, err := regexp.Compile(valStr)
 						if err == nil {
-							sp.regexps = append(sp.regexps, compiledPattern{re: re, id: strings.TrimSpace(p.SignatureId), name: strings.TrimSpace(p.Name), assetType: strings.TrimSpace(p.AssetType), confidence: patternConfidence(p.Confidence)})
+							sp.regexps = append(sp.regexps, compiledPattern{re: re, id: strings.TrimSpace(p.SignatureId), name: strings.TrimSpace(p.Name), assetType: strings.TrimSpace(p.AssetType), usage: strings.ToLower(strings.TrimSpace(p.Usage)), heuristic: p.Heuristic, role: strings.TrimSpace(p.Role), confidence: patternConfidence(p.Confidence)})
 							prometheusPatternsCompiled.WithLabelValues("codescan", "regex").Inc()
 						} else {
 							logging.Logger.Warnw("unsupported pattern type or invalid regex", "signature", s.ID, "type", p.Type, "value", valStr, "error", err)
@@ -404,11 +341,12 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 
 	// Build a map of file -> detected language (basic extension-based detection)
 	fileLang := make(map[string]string)
+	relOf := make(map[string]string) // absolute path -> slash-separated path relative to root
 	var filePaths []string
 	// Ignore lists come only from mirasec itself (IgnoreDirs/IgnoreExts) and
 	// built-in defaults. The scanned tree and the process cwd are untrusted: a
 	// config.yaml there must never change what is scanned.
-	defaultDirs := []string{".git", ".github", ".gitlab", "node_modules", "vendor", "__pycache__", "dist", "target", "build"}
+	defaultDirs := []string{".git", ".github", ".gitlab", "node_modules", "__pycache__", "dist", "target", "build"}
 	defaultExts := []string{".md", ".markdown", ".rst"}
 
 	// construct lookup maps merging defaults with config values
@@ -444,7 +382,8 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 		}
 		path := filepath.Join(root, rel)
 		filePaths = append(filePaths, path)
-		fileLang[path] = detectLanguageByExtension(path)
+		relOf[path] = filepath.ToSlash(rel)
+		fileLang[path] = LanguageOf(rel)
 		return nil
 	})
 	d.WalkStats = ws
@@ -466,11 +405,13 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	var fileLangMu sync.RWMutex
 	var dets []orderedDetection
 	var dropped atomic.Int64
-	// add appends a detection unless the per-scan cap is reached (then it is counted as dropped).
+	covCounter := newCoverageCounter()
+	// add appends a detection unless 4x the per-scan cap is reached (then it is
+	// counted as dropped); the cap itself is applied after the walk, main first.
 	add := func(od orderedDetection) {
 		mu.Lock()
 		defer mu.Unlock()
-		if len(dets) >= maxDetectionsPerScan {
+		if len(dets) >= 4*maxDetectionsPerScan {
 			dropped.Add(1)
 			return
 		}
@@ -514,14 +455,19 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 			}
 			b, err := os.ReadFile(path)
 			if err != nil {
+				fileLangMu.RLock()
+				ul := fileLang[path]
+				fileLangMu.RUnlock()
+				covCounter.add(ul, Scope(relOf[path]), "")
 				continue
 			}
 			content := string(b)
-			// if no language detected by extension, try content heuristics
+			// content heuristics only for files without an extension (R9): an
+			// unmapped extension stays "" and gets only generic signatures
 			fileLangMu.RLock()
 			fl := fileLang[path]
 			fileLangMu.RUnlock()
-			if fl == "" {
+			if fl == "" && filepath.Ext(path) == "" {
 				if detected := detectLanguageAdvanced(path, content); detected != "" {
 					fileLangMu.Lock()
 					fileLang[path] = detected
@@ -531,8 +477,14 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 					logging.Logger.Debugw("advanced language detection inconclusive", "file", path)
 				}
 			}
+			fileLangMu.RLock()
+			finalLang := fileLang[path]
+			fileLangMu.RUnlock()
+			covCounter.add(finalLang, Scope(relOf[path]), content)
 			lineIdx := newLineIndex(content)
 			hintSeen := map[string]bool{}
+			// regex matches are buffered per file for the TLS post-pass
+			var fileBuf []orderedDetection
 			for _, p := range patterns {
 				logging.Logger.Debugw("evaluating file against signature", "signature", p.sig.ID, "file", path)
 				// language filtering: skip signatures that target a different language
@@ -571,7 +523,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							}},
 							Confidence: defaultPatternConfidence,
 							// a manifest or filename match says a file exists; it is never an asset
-							Metadata: map[string]any{"signatureId": p.sig.ID, "hint": true},
+							Metadata: map[string]any{"signatureId": p.sig.ID, "hint": true, "scope": Scope(relOf[path])},
 						}
 						add(orderedDetection{det: det, sigID: p.sig.ID, pattern: -1})
 						prometheusDetectionsFound.WithLabelValues("codescan", "manifest").Inc()
@@ -579,6 +531,9 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						logging.Logger.Debugw("codescan manifest match", "signature", p.sig.ID, "file", path, "manifest", m)
 						break
 					}
+				}
+				if len(p.regexps) > 0 && !hasAnyLiteral(content, p.prefilter, p.prefilterFold) {
+					continue
 				}
 				// every pattern is evaluated and every match is reported
 				for ri, cp := range p.regexps {
@@ -592,13 +547,26 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						compName := ""
 						// prefer the first capture group as the detected component name when present
 						if len(idxs) >= 4 && idxs[2] >= 0 {
-							compName = strings.TrimSpace(content[idxs[2]:idxs[3]])
+							compName = strings.Join(strings.Fields(content[idxs[2]:idxs[3]]), " ")
 						}
 						if compName == "" {
 							compName = cp.name
 						}
+						quoted := false
+						switch cp.role {
+						case "tls-context":
+							compName = tlsKexDefault // the pattern's name and capture are ignored
+						case "tls-groups":
+							compName = ""
+							if len(idxs) >= 4 && idxs[2] >= 0 {
+								// raw: classifyTLSGroups drops comments (a // comment ends at
+								// its newline) and collapses whitespace itself
+								compName = content[idxs[2]:idxs[3]]
+								quoted = isQuotedAt(content, idxs[2], idxs[3])
+							}
+						}
 						// no capture and no name: the match is only a hint
-						hint := compName == ""
+						hint := compName == "" && cp.role == ""
 						if hint {
 							// hints are never reported: keep one per signature and file
 							if hintSeen[p.sig.ID] {
@@ -626,22 +594,37 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							}},
 							Confidence: cp.confidence,
 						}
-						det.Metadata = map[string]any{"signatureId": p.sig.ID}
+						det.Metadata = map[string]any{"signatureId": p.sig.ID, "scope": ScopeAt(relOf[path], detLang, content, idxs[0])}
 						if cp.id != "" {
 							det.Metadata["patternId"] = cp.id
 						}
 						if cp.assetType != "" {
 							det.Metadata["assetType"] = cp.assetType
 						}
+						if cp.usage != "" {
+							det.Metadata["usage"] = cp.usage
+						}
+						if cp.heuristic {
+							det.Metadata["heuristic"] = true
+						}
+						if cp.role != "" {
+							det.Metadata["role"] = cp.role
+						}
 						if hint {
 							det.Metadata["hint"] = true
 						}
-						add(orderedDetection{det: det, sigID: p.sig.ID, pattern: ri})
+						if quoted {
+							det.Metadata["tlsQuoted"] = true
+						}
+						fileBuf = append(fileBuf, orderedDetection{det: det, sigID: p.sig.ID, pattern: ri})
 						prometheusDetectionsFound.WithLabelValues("codescan", "regex").Inc()
 						prometheusDetectionsBySignature.WithLabelValues("codescan", p.sig.ID).Inc()
 						logging.Logger.Debugw("codescan regex match", "signature", p.sig.ID, "file", path, "regex", cp.re.String(), "detected", compName, "line", line, "offset", offset)
 					}
 				}
+			}
+			for _, od := range applyTLSRoles(fileBuf, finalLang, content) {
+				add(od)
 			}
 		}
 	}
@@ -681,7 +664,24 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	// persist the mapping once, after content heuristics have settled (best-effort)
 	writeFileLang()
 
+	// the per-scan cap keeps main first, then test, then vendored matches
+	if len(dets) > maxDetectionsPerScan {
+		rank := func(od orderedDetection) int {
+			switch od.det.Metadata["scope"] {
+			case ScopeMain:
+				return 0
+			case ScopeTest:
+				return 1
+			}
+			return 2
+		}
+		sort.SliceStable(dets, func(i, j int) bool { return rank(dets[i]) < rank(dets[j]) })
+		dropped.Add(int64(len(dets) - maxDetectionsPerScan))
+		dets = dets[:maxDetectionsPerScan]
+	}
 	d.WalkStats.DroppedMatches = int(dropped.Load())
+	// coverage keys on the public-key tag of every loaded source-code signature
+	d.Coverage = buildCoverage(covCounter.by, sigs, d.WalkStats.DroppedMatches)
 	// workers finish in any order: sort so that equal scans give equal output
 	sort.SliceStable(dets, func(i, j int) bool {
 		a, b := dets[i], dets[j]
@@ -707,6 +707,9 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	return out, nil
 }
 
+// signaturePage is the page size when loading signatures (all are loaded).
+const signaturePage = 500
+
 // maxMatchesPerPattern caps matches per pattern per file; the excess is counted
 // in WalkStats.DroppedMatches.
 const maxMatchesPerPattern = 200
@@ -727,6 +730,9 @@ type compiledPattern struct {
 	id         string  // the pattern's own signatureId, when set
 	name       string  // component name for patterns without a capture group
 	assetType  string  // optional asset type (algorithm, library, ...)
+	usage      string  // signature | key_exchange | encryption | hash | mac | rng | kdf
+	heuristic  bool    // name-matched custom code
+	role       string  // tls-context | tls-groups
 	confidence float64 // 0..1
 }
 
@@ -914,4 +920,57 @@ func compileSignatureRegex(pattern string, s store.Signature) (*regexp.Regexp, e
 		pattern = "(?" + flags + ")" + pattern
 	}
 	return regexp.Compile(pattern)
+}
+
+// signaturePrefilter returns the signature's "prefilter" literals from its rule
+// document (empty when absent).
+func signaturePrefilter(s store.Signature) []string {
+	if s.RuleJSON == "" {
+		return nil
+	}
+	var doc struct {
+		Prefilter []string `json:"prefilter"`
+	}
+	if json.Unmarshal([]byte(s.RuleJSON), &doc) != nil {
+		return nil
+	}
+	return doc.Prefilter
+}
+
+// hasAnyLiteral reports whether content contains one of lits (ignoring case
+// when fold is set); an empty list means "no filter" and is always true.
+func hasAnyLiteral(content string, lits []string, fold bool) bool {
+	if len(lits) == 0 {
+		return true
+	}
+	if fold {
+		content = strings.ToLower(content)
+	}
+	for _, l := range lits {
+		if fold {
+			l = strings.ToLower(l)
+		}
+		if l != "" && strings.Contains(content, l) {
+			return true
+		}
+	}
+	return false
+}
+
+// signatureCaseInsensitive reports whether the signature's patterns compile
+// with the i flag (tags or metadata), asked of compileSignatureRegex itself so
+// the two can never disagree.
+func signatureCaseInsensitive(s store.Signature) bool {
+	re, err := compileSignatureRegex("a", s)
+	return err == nil && re.MatchString("A")
+}
+
+// isQuotedAt reports whether content[start:end] is a string literal: it starts
+// with a quote or sits directly after one.
+func isQuotedAt(content string, start, end int) bool {
+	const quotes = "\"'`"
+	if start < end && strings.IndexByte(quotes, content[start]) >= 0 {
+		return true
+	}
+	return start > 0 && strings.IndexByte(quotes, content[start-1]) >= 0
 }

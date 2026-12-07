@@ -1,12 +1,13 @@
 signatureId: python-crypto-imports
-version: 1.0.0
+version: 1.0.1
 language: python
 description: Detect common Python cryptography libraries and manifest entries
 tags: [crypto,python,imports]
+# import lines are hints (never sites, ruling R15)
 patterns:
   - signatureId: cryptography-import-line
     type: regex
-    value: '^\\s*(from\\s+cryptography|import\\s+cryptography|import\\s+pyOpenSSL|from\\s+Crypto|import\\s+Crypto)'
+    value: '(?m)^\s*(?:from\s+cryptography|import\s+cryptography|import\s+pyOpenSSL|from\s+OpenSSL|import\s+josepy|from\s+josepy|from\s+Crypto|import\s+Crypto)'
     scope: file
     evidence:
       snippetLines: 3

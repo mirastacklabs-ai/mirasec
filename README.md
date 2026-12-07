@@ -62,6 +62,8 @@ Or only the MCP server:
 claude mcp add --transport stdio --scope user mirasec -- npx -y mirasec mcp
 ```
 
+Pinning the version (`npx -y mirasec@<ver> mcp`) is preferred, so upgrades are deliberate; see [docs/setup.md](docs/setup.md).
+
 Project scope: put this in `.mcp.json` (`mirasec setup claude-code --scope project` writes it):
 
 ```json
@@ -253,9 +255,12 @@ Add `--profile <id>` to show each finding's migration deadline under a jurisdict
 
 | Code | Meaning |
 |---|---|
-| 0 | No quantum-vulnerable findings |
-| 1 | Quantum-vulnerable findings |
+| 0 | Complete scan, no quantum-vulnerable findings |
+| 1 | Quantum-vulnerable findings (any scope: main, test or vendored) |
 | 2 | Usage error, failed scan or timeout |
+| 3 | `incomplete`: no vulnerable findings, but a language with crypto-relevant files has no public-key rules, or matches were dropped at the scan caps |
+
+The second line of the summary on stderr is `result: vulnerable | incomplete | no-vulnerable-findings` and lists coverage per language, so a clean exit code is never reported when mirasec had no rules for your code. Treat exit 3 as "not checked", not as "clean". See [Limitations](#limitations).
 
 That makes it usable as a CI gate:
 
@@ -278,21 +283,27 @@ Press Ctrl+C (SIGINT) to cancel running scans in `mirasec scan` and to shut `ser
 Real output from `mirasec scan source testdata/fixtures/cryptoapp` (the small fixture in this repository; its Go, Java and Python files use RSA, EC and AES). The summary goes to stderr, the CBOM JSON to stdout, and the exit status is 1 because quantum-vulnerable findings were found:
 
 ```
-scan 01a24a2c-cc67-7854-8708-352a47dea41e completed: 10 vulnerable finding(s) (P0=10)
+scan 01a24c18-66f2-7cd7-a1c9-84fa47069145 completed: 10 vulnerable finding(s) (P0=10)
+result: vulnerable
+by scope: main=10 test=0 vendored=0
+coverage: complete
+  go  2 files  public-key rules: yes  packs: go-pk-ext@0.1.2,go-pk-nacl@0.1.2,go-pk-stdlib@0.1.2,go-quantum-algos@0.1.2,go-tls@0.1.2
+  java  3 files  public-key rules: yes  packs: java-pk-tls@0.1.2
+  python  1 files  public-key rules: yes  packs: python-public-key@0.1.2,python-quantum-algos@0.1.2,python-tls@0.1.2
   [P0] RSA at Crypto.java:7: public_key_shor
   [P0] EC at Crypto.java:11: public_key_shor
   [P0] RSA at KeyGen.java:5: public_key_shor
   [P0] RSA/ECB/PKCS1PADDING at Wrap.java:5: public_key_shor
-  [P0] RSA at crypto_util.py:4: public_key_shor
-  [P0] EC at crypto_util.py:4: public_key_shor
-  [P0] RSA at crypto_util.py:8: public_key_shor
-  [P0] EC at crypto_util.py:9: public_key_shor
+  [P0] RSA at crypto_util.py:8: public_key_shor -> ML-DSA-65
+  [P0] EC at crypto_util.py:9: public_key_shor -> ML-DSA-65
+  [P0] SECP256R1 at crypto_util.py:9: public_key_shor -> ML-DSA-65
   [P0] RSA at main.go:15: public_key_shor
-  [P0] ECDSA at main.go:25: public_key_shor
+  [P0] ECDSA at main.go:25: public_key_shor -> ML-DSA-65
+  [P0] EC at main.go:25: public_key_shor -> ML-DSA-65
 exit status 1
 ```
 
-An excerpt of the CBOM JSON on stdout (25 KB in total; the scan ID and the bom-refs differ on every run). Each algorithm is one component and lists every site in `evidence.occurrences`:
+An excerpt of the CBOM JSON on stdout (28 KB in total; the scan ID and the bom-refs differ on every run). Each algorithm is one component and lists every site in `evidence.occurrences`:
 
 ```json
 {
@@ -325,7 +336,11 @@ An excerpt of the CBOM JSON on stdout (25 KB in total; the scan ID and the bom-r
         ]
       },
       "name": "RSA",
-      "properties": [{ "name": "mirasec:language", "value": "go,java,python" }],
+      "properties": [
+        { "name": "mirasec:language", "value": "go,java,python" },
+        { "name": "mirasec:scope", "value": "main" },
+        { "name": "mirasec:usage", "value": "signature" }
+      ],
       "type": "cryptographic-asset"
     },
     ...
@@ -337,6 +352,12 @@ The full CBOM for this fixture is in [docs/examples/cbom-cryptoapp.json](docs/ex
 
 ## Limitations
 
+- **Coverage is per language, and mirasec says so.** Public-key rules exist for the languages listed in the coverage section of every result (CLI summary, CBOM property `mirasec:coverage`, SARIF `run.properties.coverage`, MCP `coverage`). A language with crypto-relevant files and no public-key rules makes the result `incomplete` (exit 3), never `no-vulnerable-findings`.
+- **Languages without public-key rules** (reported as `not-covered`): Ruby, PHP, C#, Swift, and any other language not in the covered list (C, C++, Go, Java and the JVM family, Python, JavaScript/TypeScript, Rust). Shell scripts are not a coverage language yet.
+- **TLS cipher-suite strings are not detected in source.** Cipher-suite lists such as `ECDHE-RSA-AES256-GCM-SHA384`, Go `tls.TLS_*` constants and OpenSSL `SSL_CTX_set_cipher_list` arguments are not sites. Only key-exchange group lists, context creation, certificate and key loads are. Cipher suites are reported for live endpoints by `scan endpoint`, from the handshake.
+- **A bare TLS group-name literal outside TLS** (for example `"P-256"` or `"X25519"` passed to `EVP_PKEY_Q_keygen` or `EVP_PKEY_CTX_new_from_name`, or a curve-name table) also yields a `TLS-KEX-CLASSICAL` protocol asset on that line.
+- **SM2** (`EVP_PKEY_SM2`) is not detected in v0.1.2.
+- **Not detected in v0.1.2:** algorithms chosen at runtime from config files or flags (reported as configurable where the API is visible), data flow through variables and constants defined in other files, and compiled code or closed binaries. Manifest-level library detection is a hint only. Shell scripts that call the `openssl` CLI are a roadmap item.
 - **Detection is rule-based.** Source detection uses regex and manifest rules, not data-flow analysis. Expect false positives and misses. An absence of findings is not proof that code is safe.
 - Source scans find crypto that is visible in code and manifests. They do not produce a full software bill of materials.
 - Live progress events are per process. With several `serve` instances sharing one MariaDB database, an instance that did not run the scan reads its events from the database.
