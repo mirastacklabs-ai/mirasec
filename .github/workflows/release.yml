@@ -111,35 +111,42 @@ jobs:
           path: npm-dist/*.tgz
           retention-days: 7
 
-  # Publishes all 7 npm packages on every release tag (repo variable NPM_PUBLISH=true, set since
-  # v0.1.1) via npm trusted publishing (OIDC, with provenance): each package trusts this repo's
-  # release.yml, so no token is stored. NPM_TOKEN is an emergency fallback only; leave it unset.
+  # Stages all 7 npm packages on every release tag (repo variable NPM_PUBLISH=true), the same flow as
+  # mirafleet: `npm stage publish` through npm trusted publishing (GitHub OIDC, with provenance), so no
+  # token is stored. The job runs in the protected `release` environment (the maintainer approves the
+  # job), and the staged versions go live only when the maintainer approves them on npmjs.com with
+  # 2FA. Each package's trusted publisher: repository mirastacklabs-ai/mirasec, workflow release.yml,
+  # environment release, allowed action `npm stage publish`. NPM_TOKEN is an emergency fallback only
+  # (a stage-only granular token); leave it unset.
   npm:
     if: ${{ vars.NPM_PUBLISH == 'true' }}
     needs: npm-pack
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
-      - name: Use npm >= 11.5.1 (trusted publishing)
-        run: npm install -g npm@11.21.3
+          node-version: '24'
+      - name: npm with staged publishing (needs >= 11.15.0, pinned)
+        run: |
+          npm install -g npm@12.2.2
+          npm --version
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: npm-dist
           path: npm-dist
-      - name: Configure token auth (only when NPM_TOKEN is set)
+      - name: Stage platform packages, then the launcher, for maintainer approval
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          if [ -n "$NPM_TOKEN" ]; then
-            echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > "$HOME/.npmrc"
+          if [ -n "${NPM_TOKEN:-}" ]; then
+            ( umask 077; printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" >"$RUNNER_TEMP/npmrc" )
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc"
           fi
-      - name: Publish platform packages, then the launcher
-        run: |
           # prereleases (tag contains "-") go to the "next" dist-tag, never "latest"
           tag=latest
           case "$GITHUB_REF_NAME" in *-*) tag=next ;; esac
@@ -149,11 +156,13 @@ jobs:
             if npm view "$name@$ver" version >/dev/null 2>&1; then
               echo "skip $name@$ver: already published"
             else
-              npm publish "$1" --access public --provenance --tag "$tag"
+              npm stage publish "$1" --access public --provenance --tag "$tag"
             fi
           }
+          # tarballs are passed as ./paths so npm never reads them as GitHub shorthand (#15)
           for f in ./npm-dist/mirastacklabs-mirasec-*.tgz; do publish "$f"; done
           for f in ./npm-dist/mirasec-*.tgz; do publish "$f"; done
+          echo "Staged, not live. Approve the 7 staged versions (one 2FA) at https://www.npmjs.com/settings/mirastacklabs/staged-packages"
 
   docker:
     needs: [ci, goreleaser]
