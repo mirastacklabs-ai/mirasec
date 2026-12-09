@@ -145,3 +145,14 @@ pub fn round2(base: CryptoProvider, g: Vec<G>, tls12_cipher_suites: Vec<S>, kx_g
 
 // Known residuals (not matched by design, not markers): fn new(kx_groups: &[&dyn SupportedKxGroup]),
 // kx_groups: crate::groups::GroupList, kx_groups: usize and kx_groups: K read like values.
+
+// Round 3: a trailing comment ending in a period before the closing brace.
+pub fn round3(base: CryptoProvider, kx_groups: Vec<G>) {
+    let a = CryptoProvider {
+        kx_groups, // mirasec:expect TLS-KEX-CONFIGURABLE hybrid first.
+    };
+    let b = CryptoProvider { kx_groups, ..base // mirasec:expect TLS-KEX-CONFIGURABLE inherit the rest.
+    };
+    let c = CryptoProvider { kx_groups, ..base /* mirasec:expect TLS-KEX-CONFIGURABLE inherit. */
+    };
+}

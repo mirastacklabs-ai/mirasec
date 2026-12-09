@@ -100,10 +100,13 @@ patterns:
   # is not a site. A name alone on its line stays a site (RE2 cannot see the
   # opener), so a multi-line use list is a known residual. A bare `..` right
   # before the closing brace is a pattern (a struct update needs `..expr`).
+  # A trailing // or /* */ comment may end the literal (its dot is not a `..`).
   # Nesting of () and {} in the rest of the literal is read two levels deep.
+  # A guard on a pattern WITHOUT `..` (P { kx_groups, other } if c =>) still
+  # matches: safe side.
   - signatureId: rustls-kx-groups-shorthand
     type: regex
-    value: '(?:[\w>][ \t]*\{(?:[^\n{}]*,)?|(?m:^)(?:[ \t]*\w+[ \t]*,)*)[ \t]*\b(kx_groups)[ \t]*(?://[^\n]*)?\s*(?:,(?:[^{}()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|\{(?:[^{}]|\{[^{}]*\})*\})*(?:[^.{}()\s]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|\{(?:[^{}]|\{[^{}]*\})*\})|,)?\s*\}\s*(?:[^=:|\s)i]|i(?:[^n]|n\w)|\)+\s*(?:[^=:|\s)i]|i(?:[^n]|n\w)))'
+    value: '(?:[\w>][ \t]*\{(?:[^\n{}]*,)?|(?m:^)(?:[ \t]*\w+[ \t]*,)*)[ \t]*\b(kx_groups)[ \t]*(?://[^\n]*)?\s*(?:,(?:[^{}()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|\{(?:[^{}]|\{[^{}]*\})*\})*(?:[^.{}()\s]|//[^\n]*|/\*(?:[^*]|\*[^/])*\*/|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|\{(?:[^{}]|\{[^{}]*\})*\})|,)?\s*\}\s*(?:[^=:|\s)i]|i(?:[^n]|n\w)|\)+\s*(?:[^=:|\s)i]|i(?:[^n]|n\w)))'
     role: tls-groups
     scope: file
     evidence:
