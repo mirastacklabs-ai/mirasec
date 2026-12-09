@@ -171,6 +171,10 @@ func TestCleanGroupExpr(t *testing.T) {
 		{`cfg("a#b") # MLKEM768`, false, "python", `cfg("a#b")`},
 		{"#define G X25519 // c", false, "c", "#define G X25519"},
 		{"a # b", false, "go", "a # b"},
+		{"a#b # c", false, "shell", "a#b"},
+		{"x=a#MLKEM768", false, "shell", "x=a#MLKEM768"},
+		{"#MLKEM768\nx", false, "yaml", "x"},
+		{"a #b", false, "YAML", "a"},
 	}
 	for _, c := range cases {
 		if got := cleanGroupExpr(c.in, c.quoted, c.lang); got != c.want {

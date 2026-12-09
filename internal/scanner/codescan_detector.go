@@ -537,20 +537,36 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 					continue
 				}
 				// every pattern is evaluated and every match is reported
+				var guard *literalGuard // lexes each line once for this signature and file
 				for ri, cp := range p.regexps {
-					all := cp.re.FindAllStringSubmatchIndex(content, maxMatchesPerPattern+1)
+					limit := maxMatchesPerPattern + 1
+					if p.skipInStrings {
+						limit = -1 // literal matches are dropped before the cap counts them
+					}
+					all := cp.re.FindAllStringSubmatchIndex(content, limit)
+					if p.skipInStrings {
+						kept := all[:0]
+						for _, idxs := range all {
+							if guard == nil {
+								guard = newLiteralGuard(detLang, content)
+							}
+							ls, le := lineIdx.lineBounds(content, idxs[0])
+							if !guard.inside(ls, le, idxs[0], idxs[1]) {
+								kept = append(kept, idxs)
+							}
+						}
+						all = kept
+					}
 					if len(all) > maxMatchesPerPattern {
-						dropped.Add(int64(len(cp.re.FindAllStringIndex(content, -1)) - maxMatchesPerPattern))
+						over := len(all) - maxMatchesPerPattern
+						if limit != -1 {
+							over = len(cp.re.FindAllStringIndex(content, -1)) - maxMatchesPerPattern
+						}
+						dropped.Add(int64(over))
 						all = all[:maxMatchesPerPattern]
 						logging.Logger.Warnw("codescan match limit reached", "signature", p.sig.ID, "file", path, "limit", maxMatchesPerPattern)
 					}
 					for _, idxs := range all {
-						if p.skipInStrings {
-							ls, _ := lineIdx.lineBounds(content, idxs[0])
-							if insideStringLiteral(detLang, content, ls, idxs[0]) {
-								continue
-							}
-						}
 						compName := ""
 						// prefer the first capture group as the detected component name when present
 						if len(idxs) >= 4 && idxs[2] >= 0 {

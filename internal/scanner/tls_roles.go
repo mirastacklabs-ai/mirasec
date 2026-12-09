@@ -97,6 +97,7 @@ func classifyTLSGroups(expr string, quoted bool, lang string) (name string, toke
 // from another crate (rustExternalKxImports). A bare reference to such a name
 // is not in-repo, so it stays a site.
 func classifyTLSGroupsIn(expr string, quoted bool, lang string, imported map[string]bool) (name string, tokens []string) {
+	lang = strings.ToLower(lang)
 	expr = cleanGroupExpr(expr, quoted, lang)
 	// the placeholder and in-repo list handling is Rust's: a Go or C expression
 	// that merely uses the words bool, str or DEFAULT_KX_GROUPS is an expression
@@ -155,10 +156,15 @@ func classifyTLSGroupsIn(expr string, quoted bool, lang string, imported map[str
 // comment too. In Rust an unquoted lifetime ('a, 'static) opens no literal.
 // Whitespace is collapsed to single spaces.
 func cleanGroupExpr(s string, quoted bool, lang string) string {
-	hashComments := false
+	lang = strings.ToLower(lang)
+	// hashComments: "#" starts a comment; hashNeedsSpace: only at the start of a
+	// line or after whitespace (shell and YAML: "a#b" is a word, not a comment)
+	hashComments, hashNeedsSpace := false, false
 	switch lang {
-	case "python", "ruby", "shell", "yaml":
+	case "python", "ruby":
 		hashComments = true
+	case "shell", "yaml":
+		hashComments, hashNeedsSpace = true, true
 	}
 	if t := strings.TrimSpace(s); quoted && (t == "" || strings.IndexByte("\"'`", t[0]) < 0) {
 		return strings.Join(strings.Fields(s), " ")
@@ -169,9 +175,7 @@ func cleanGroupExpr(s string, quoted bool, lang string) string {
 		switch {
 		case c == '\'' && !quoted && lang == "rust" && rustLifetimeAt(s, i):
 			// a lifetime is not a literal: it opens nothing and decides nothing
-			if !quoted {
-				b.WriteByte(c)
-			}
+			b.WriteByte(c)
 			i++
 		case c == '"' || c == '\'' || c == '`':
 			if !quoted {
@@ -207,7 +211,7 @@ func cleanGroupExpr(s string, quoted bool, lang string) string {
 				i = len(s)
 			}
 			sep(&b, quoted)
-		case hashComments && c == '#':
+		case hashComments && c == '#' && (!hashNeedsSpace || i == 0 || strings.IndexByte(" \t\r\n", s[i-1]) >= 0):
 			if k := strings.IndexByte(s[i:], '\n'); k >= 0 {
 				i += k
 			} else {
