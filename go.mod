@@ -1,6 +1,6 @@
 module github.com/mirastacklabs-ai/mirasec
 
-go 1.26.11
+go 1.27.4
 
 require (
 	github.com/go-git/go-git/v5 v5.19.4

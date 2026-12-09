@@ -1,6 +1,6 @@
 #!/bin/sh
 # Benchmark gate: clone pinned corpus repos, scan with the built binary, score against
-# ground truth (testdata/benchmark/*.yaml). Runs inside golang:1.26.11 (see `make benchmark`).
+# ground truth (testdata/benchmark/*.yaml). Runs inside golang:1.27.4 (see `make benchmark`).
 # Env: REPO=<name> (one repo), GT_DIR (default /src/testdata/benchmark), OUT (default /out),
 #      SCAN_TIMEOUT (default 20m). A repo may be pre-cloned: /work/<name> is reused when its
 #      HEAD already equals the pinned commit (the Makefile mounts volume mirasec-bench-<REPO> there).
