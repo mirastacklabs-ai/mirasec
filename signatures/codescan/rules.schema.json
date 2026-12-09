@@ -10,7 +10,7 @@
     "description": {"type":"string"},
     "tags": {"type":"array","items":{"type":"string"}},
     "prefilter": {"type":"array","items":{"type":"string","minLength":1},"description":"Literal substrings; a file containing none of them skips this signature's regex patterns"},
-    "skipInStrings": {"type":"boolean","description":"When true, a match whose start lies strictly inside a string literal on its line (opened before the match start, not closed before it) is dropped; a match that starts with the quote is kept. Use it on API-call packs so text such as \"RSA_new() failed\" is not a site"},
+    "skipInStrings": {"type":"boolean","description":"C and C++ only (ignored in other languages): when true, a match whose start lies strictly inside a string literal is dropped. The file is lexed as a whole (comments, escapes, line continuations, encoding prefixes, raw strings, char literals, digit separators); a match that starts with the quote is kept. Use it on API-call packs so text such as \"RSA_new() failed\" is not a site"},
     "priority": {"type":"integer","minimum":0},
     "metadata": {"type":"object","additionalProperties":true},
     "patterns": {

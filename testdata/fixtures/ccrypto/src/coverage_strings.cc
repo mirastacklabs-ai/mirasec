@@ -9,4 +9,9 @@ void string_literal_guard_cpp(RSA **rsa)
     const char *t = R"(
 multi-line raw string
 )"; *rsa = RSA_new(); // mirasec:expect RSA
+    const char *u = R"x(
+*rsa = RSA_new(); inside a raw string
+)" still raw
+)x"; *rsa = RSA_new(); std::cerr << "y"; // mirasec:expect RSA
+    const char *v = u8R"d(RSA_new())d"; std::cerr << u8"RSA_new()" << v << u;
 }

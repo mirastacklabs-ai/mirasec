@@ -484,6 +484,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 			covCounter.add(finalLang, Scope(relOf[path]), content)
 			lineIdx := newLineIndex(content)
 			hintSeen := map[string]bool{}
+			var strGuard *stringGuard // the file's C/C++ string literals, shared by every skipInStrings signature
 			// regex matches are buffered per file for the TLS post-pass
 			var fileBuf []orderedDetection
 			for _, p := range patterns {
@@ -536,30 +537,28 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 				if len(p.regexps) > 0 && !hasAnyLiteral(content, p.prefilter, p.prefilterFold) {
 					continue
 				}
-				// every pattern is evaluated and every match is reported
-				var guard *literalGuard // lexes each line once for this signature and file
-				for ri, cp := range p.regexps {
-					limit := maxMatchesPerPattern + 1
-					if p.skipInStrings {
-						limit = -1 // literal matches are dropped before the cap counts them
+				// skipInStrings (C/C++ only): the file is lexed once, on first need
+				var guard *stringGuard
+				if p.skipInStrings && guardsStrings(detLang) {
+					if strGuard == nil {
+						strGuard = newStringGuard(content)
 					}
-					all := cp.re.FindAllStringSubmatchIndex(content, limit)
-					if p.skipInStrings {
-						kept := all[:0]
-						for _, idxs := range all {
-							if guard == nil {
-								guard = newLiteralGuard(detLang, content)
-							}
-							ls, le := lineIdx.lineBounds(content, idxs[0])
-							if !guard.inside(ls, le, idxs[0], idxs[1]) {
-								kept = append(kept, idxs)
-							}
+					guard = strGuard
+				}
+				// every pattern is evaluated and every match is reported
+				for ri, cp := range p.regexps {
+					all := cp.re.FindAllStringSubmatchIndex(content, maxMatchesPerPattern+1)
+					uncapped := false
+					if guard != nil {
+						if len(all) > maxMatchesPerPattern {
+							// literal matches are dropped before the cap counts them
+							all, uncapped = cp.re.FindAllStringSubmatchIndex(content, -1), true
 						}
-						all = kept
+						all = guard.keep(all)
 					}
 					if len(all) > maxMatchesPerPattern {
 						over := len(all) - maxMatchesPerPattern
-						if limit != -1 {
+						if !uncapped {
 							over = len(cp.re.FindAllStringIndex(content, -1)) - maxMatchesPerPattern
 						}
 						dropped.Add(int64(over))
@@ -960,8 +959,8 @@ func signaturePrefilter(s store.Signature) []string {
 	return doc.Prefilter
 }
 
-// signatureSkipInStrings reports the signature-level "skipInStrings" flag: a
-// match whose start lies inside a string literal on its line is dropped.
+// signatureSkipInStrings reports the signature-level "skipInStrings" flag: in a
+// C or C++ file, a match whose start lies inside a string literal is dropped.
 func signatureSkipInStrings(s store.Signature) bool {
 	if s.RuleJSON == "" {
 		return false

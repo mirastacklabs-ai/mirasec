@@ -1,175 +1,109 @@
 package scanner
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
 
-// literalSpan is one string literal on a line: open is the index of its opening
-// quote, close the index of its closing quote, or -1 when the line ends first.
+// literalSpan is one string literal in a file: open is the index of its opening
+// quote, close the index of its closing quote, or of the newline (or end of
+// file) that ends an unterminated literal.
 type literalSpan struct{ open, close int }
 
-// literalGuard answers "is this match inside a string literal" for one file,
-// lexing each line once and reusing the spans for every match on it.
-type literalGuard struct {
-	lang, content string
-	lines         map[int][]literalSpan
+// stringGuard answers "is this match inside a string literal" for one C or C++
+// file. The file is lexed once into sorted, disjoint literal spans; each match
+// is a binary search.
+type stringGuard struct {
+	content string
+	spans   []literalSpan
 }
 
-func newLiteralGuard(lang, content string) *literalGuard {
-	return &literalGuard{lang: strings.ToLower(lang), content: content, lines: map[int][]literalSpan{}}
-}
-
-// inside reports whether the match [start, end) lies in a string literal that
-// opens before start and closes on the same line at or after end. A literal that
-// is still open at the end of the line may be the tail of a multi-line literal
-// whose quote is the closing one, so the match is kept (reported): the guard never
-// implies clean. A match whose first byte is a quote is never inside. lineStart
-// and lineEnd bound the line holding start.
-func (g *literalGuard) inside(lineStart, lineEnd, start, end int) bool {
-	if start < lineStart || start >= len(g.content) {
-		return false
-	}
-	switch g.content[start] {
-	case '"', '\'', '`':
-		return false
-	}
-	spans, ok := g.lines[lineStart]
-	if !ok {
-		spans = lexLiterals(g.lang, g.content[lineStart:lineEnd], lineStart)
-		g.lines[lineStart] = spans
-	}
-	for _, sp := range spans {
-		if sp.open < start && sp.close >= end {
-			return true
-		}
-	}
-	return false
-}
-
-// insideStringLiteral is the one-shot form of literalGuard.inside for a line
-// [lineStart, lineEnd) of content.
-func insideStringLiteral(lang, content string, lineStart, lineEnd, start, end int) bool {
-	return newLiteralGuard(lang, content).inside(lineStart, lineEnd, start, end)
-}
-
-// cppRawString reports whether a line holds a C++ raw string opener (R", u8R",
-// uR", UR", LR"): its delimiters make the line impossible to lex simply.
-func cppRawString(line string) bool {
-	for i := 0; i+1 < len(line); i++ {
-		if line[i] != 'R' || line[i+1] != '"' {
-			continue
-		}
-		j := i
-		for _, pre := range []string{"u8", "u", "U", "L"} {
-			if strings.HasSuffix(line[:j], pre) {
-				j -= len(pre)
-				break
-			}
-		}
-		if j == 0 || !isIdentByte(line[j-1]) {
-			return true
-		}
-	}
-	return false
-}
-
-func isIdentByte(b byte) bool {
-	return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
-}
-
-// lexLiterals lexes one line for lang and returns its string literals (indexes
-// offset by base). A "//" or "#" comment, or an unterminated "/*", ends lexing:
-// nothing after it is code and no quote there opens a literal. An unknown
-// language, and a C or C++ line with a raw string, yield no spans.
-func lexLiterals(lang, p string, base int) []literalSpan {
-	var slash, hash, singleStr, backtick, rawBacktick, rustRaw, triple bool
-	switch lang {
+// guardsStrings reports whether the skipInStrings guard applies to lang: the
+// lexer knows C and C++ only, and in any other language the flag is ignored.
+func guardsStrings(lang string) bool {
+	switch strings.ToLower(lang) {
 	case "c", "cpp":
-		if cppRawString(p) {
-			return nil
-		}
-		slash = true
-	case "java", "kotlin", "scala", "groovy", "csharp", "swift", "php":
-		slash = true
-	case "go":
-		slash, backtick, rawBacktick = true, true, true
-	case "rust":
-		slash, rustRaw = true, true
-	case "javascript", "typescript":
-		slash, singleStr, backtick = true, true, true
-	case "python":
-		hash, singleStr, triple = true, true, true
-	default:
-		return nil
+		return true
 	}
+	return false
+}
+
+func newStringGuard(content string) *stringGuard {
+	return &stringGuard{content: content, spans: cStringSpans(content)}
+}
+
+// inside reports whether the match [start, end) lies in a string literal: the
+// literal opens before start and closes at or after end. A match whose first
+// byte is a quote is never inside (patterns that consume the opening quote).
+func (g *stringGuard) inside(start, end int) bool {
+	if start < 0 || start >= len(g.content) {
+		return false
+	}
+	if c := g.content[start]; c == '"' || c == '\'' {
+		return false
+	}
+	i := sort.Search(len(g.spans), func(i int) bool { return g.spans[i].open >= start }) - 1
+	return i >= 0 && g.spans[i].close >= end
+}
+
+// keep filters FindAllStringSubmatchIndex results in place, dropping matches
+// inside a string literal.
+func (g *stringGuard) keep(all [][]int) [][]int {
+	kept := all[:0]
+	for _, idxs := range all {
+		if !g.inside(idxs[0], idxs[1]) {
+			kept = append(kept, idxs)
+		}
+	}
+	return kept
+}
+
+// cStringSpans lexes a C or C++ file and returns its string literals in order.
+// It skips // comments (a backslash-newline continues one) and /* */ comments,
+// char literals ('x', an escaped quote, 'ab') and preprocessing numbers (so the digit
+// separator in 1'000'000 opens no char literal). A "..." literal honours
+// backslash escapes and backslash-newline continuation and may carry an
+// encoding prefix (u8, u, U, L); a raw string R"delim(...)delim" (also u8R, uR,
+// UR, LR) runs to its closing delimiter across lines. A plain literal still
+// open at a newline closes there, so a lexing error never spreads past its
+// line. Comments are not spans.
+func cStringSpans(s string) []literalSpan {
 	var out []literalSpan
-	add := func(open, closeAt int) {
-		if closeAt >= 0 {
-			closeAt += base
-		}
-		out = append(out, literalSpan{open: open + base, close: closeAt})
-	}
-	for i := 0; i < len(p); {
-		c := p[i]
+	n := len(s)
+	for i := 0; i < n; {
+		c := s[i]
 		switch {
-		case slash && c == '/' && i+1 < len(p) && p[i+1] == '/':
-			return out
-		case slash && c == '/' && i+1 < len(p) && p[i+1] == '*':
-			k := strings.Index(p[i+2:], "*/")
+		case c == '/' && i+1 < n && s[i+1] == '/':
+			i = lineCommentEnd(s, i+2)
+		case c == '/' && i+1 < n && s[i+1] == '*':
+			k := strings.Index(s[i+2:], "*/")
 			if k < 0 {
-				return out
+				return out // the comment runs to the end of the file
 			}
 			i += k + 4
-		case hash && c == '#':
-			return out
-		case triple && (c == '"' || c == '\'') && strings.HasPrefix(p[i:], strings.Repeat(string(c), 3)):
-			q := strings.Repeat(string(c), 3)
-			k := strings.Index(p[i+3:], q)
-			if k < 0 {
-				add(i, -1)
-				return out
-			}
-			add(i, i+3+k)
-			i += k + 6
 		case c == '"':
-			if rustRaw {
-				if n, ok := rustRawOpen(p, i); ok {
-					end := "\"" + strings.Repeat("#", n)
-					k := strings.Index(p[i+1:], end)
-					if k < 0 {
-						add(i, -1)
-						return out
+			next, closeAt := quotedEnd(s, i, '"')
+			out = append(out, literalSpan{open: i, close: closeAt})
+			i = next
+		case c == '\'':
+			i, _ = quotedEnd(s, i, '\'')
+		case c >= '0' && c <= '9':
+			i = ppNumberEnd(s, i)
+		case isIdentByte(c):
+			j := i
+			for j < n && isIdentByte(s[j]) {
+				j++
+			}
+			if j < n && s[j] == '"' {
+				switch s[i:j] {
+				case "R", "u8R", "uR", "UR", "LR":
+					if next, closeAt, ok := rawStringEnd(s, j); ok {
+						out = append(out, literalSpan{open: j, close: closeAt})
+						j = next
 					}
-					add(i, i+1+k)
-					i += 1 + k + len(end)
-					continue
 				}
 			}
-			j, closed := skipQuoted(p, i, '"', true)
-			if !closed {
-				add(i, -1)
-				return out
-			}
-			add(i, j-1)
-			i = j
-		case c == '\'' && singleStr:
-			j, closed := skipQuoted(p, i, '\'', true)
-			if !closed {
-				add(i, -1)
-				return out
-			}
-			add(i, j-1)
-			i = j
-		case c == '\'':
-			// char literal ('x', '\n', '\x41'); a Rust lifetime, a C++ digit
-			// separator (1'000) or an apostrophe has no closing quote within a few
-			// bytes and is not a literal
-			i = skipCharLiteral(p, i)
-		case c == '`' && backtick:
-			j, closed := skipQuoted(p, i, '`', !rawBacktick)
-			if !closed {
-				add(i, -1)
-				return out
-			}
-			add(i, j-1)
+			// any other prefix (u8, L, a macro name) is followed by a plain literal
 			i = j
 		default:
 			i++
@@ -178,63 +112,90 @@ func lexLiterals(lang, p string, base int) []literalSpan {
 	return out
 }
 
-// skipQuoted scans a literal opened by the quote at p[i]; it returns the index
-// after the closing quote and whether one was found. escapes: a backslash
-// skips the next byte.
-func skipQuoted(p string, i int, q byte, escapes bool) (int, bool) {
-	for j := i + 1; j < len(p); j++ {
+// isIdentByte reports an identifier byte; bytes of a multi-byte UTF-8 rune count.
+func isIdentByte(b byte) bool {
+	return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= 0x80
+}
+
+// lineCommentEnd returns the index of the newline ending a // comment whose
+// body starts at i; a backslash before the newline continues the comment.
+func lineCommentEnd(s string, i int) int {
+	for j := i; j < len(s); j++ {
+		if s[j] != '\n' {
+			continue
+		}
+		k := j - 1
+		if k >= i && s[k] == '\r' {
+			k--
+		}
+		if k < i || s[k] != '\\' {
+			return j
+		}
+	}
+	return len(s)
+}
+
+// quotedEnd scans a literal opened by the quote q at s[i]. It returns the index
+// to resume lexing at and the index where the literal closes: its closing
+// quote, or the newline or end of file that ends it unterminated. A backslash
+// escapes the next byte; a backslash-newline (also before CRLF) continues it.
+func quotedEnd(s string, i int, q byte) (next, closeAt int) {
+	for j := i + 1; j < len(s); j++ {
+		switch s[j] {
+		case '\\':
+			if j+2 < len(s) && s[j+1] == '\r' && s[j+2] == '\n' {
+				j += 2
+			} else {
+				j++
+			}
+		case q:
+			return j + 1, j
+		case '\n':
+			return j, j
+		}
+	}
+	return len(s), len(s)
+}
+
+// ppNumberEnd returns the index after the preprocessing number starting with
+// the digit at s[i]: digits, letters, '.', an exponent sign after e/E/p/P, and
+// a digit separator ' followed by a digit or letter.
+func ppNumberEnd(s string, i int) int {
+	j := i + 1
+	for j < len(s) {
+		c := s[j]
 		switch {
-		case escapes && p[j] == '\\':
+		case isIdentByte(c) || c == '.':
 			j++
-		case p[j] == q:
-			return j + 1, true
+		case (c == '+' || c == '-') && strings.IndexByte("eEpP", s[j-1]) >= 0:
+			j++
+		case c == '\'' && j+1 < len(s) && isIdentByte(s[j+1]):
+			j += 2
+		default:
+			return j
 		}
 	}
-	return len(p), false
+	return j
 }
 
-// skipCharLiteral returns the index after a char literal opened at p[i], or
-// i+1 when the quote opens none ('a lifetime, an apostrophe, an unclosed quote).
-func skipCharLiteral(p string, i int) int {
-	if i+1 >= len(p) {
-		return i + 1
-	}
-	if p[i+1] == '\\' {
-		// '\n', '\'', '\\', '\x41', '\u{1F600}': up to 10 bytes to the closing quote
-		for j := i + 3; j < len(p) && j <= i+11; j++ {
-			if p[j] == '\'' {
-				return j + 1
+// rawStringEnd scans a raw string whose quote is at s[q] (R"delim(...)delim").
+// It returns the index after it, the index of its closing quote, and false when
+// the delimiter is malformed or the string never closes; the quote is then
+// lexed as a plain literal, which closes at the end of its line.
+func rawStringEnd(s string, q int) (next, closeAt int, ok bool) {
+	for p := q + 1; p < len(s) && p-q-1 <= 16; p++ {
+		switch s[p] {
+		case '(':
+			end := ")" + s[q+1:p] + "\""
+			k := strings.Index(s[p+1:], end)
+			if k < 0 {
+				return 0, 0, false
 			}
-		}
-		return i + 1
-	}
-	// one (possibly multi-byte) rune then the closing quote
-	for j := i + 2; j < len(p) && j <= i+5; j++ {
-		if p[j] == '\'' {
-			if j == i+2 || (p[i+1]&0xC0) == 0xC0 {
-				return j + 1
-			}
-			return i + 1
+			closeAt = p + 1 + k + len(end) - 1
+			return closeAt + 1, closeAt, true
+		case ' ', ')', '\\', '\t', '\v', '\f', '\r', '\n', '"':
+			return 0, 0, false
 		}
 	}
-	return i + 1
-}
-
-// rustRawOpen reports whether the quote at p[i] opens a Rust raw string
-// (r"..", r#".."#, br"..") and returns its hash count.
-func rustRawOpen(p string, i int) (int, bool) {
-	j := i
-	for j > 0 && p[j-1] == '#' {
-		j--
-	}
-	if j == 0 || p[j-1] != 'r' {
-		return 0, false
-	}
-	if j-1 > 0 {
-		b := p[j-2]
-		if b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z' && b != 'b') || (b >= 'A' && b <= 'Z') {
-			return 0, false // an identifier ending in r, not a raw-string prefix
-		}
-	}
-	return i - j, true
+	return 0, 0, false
 }
