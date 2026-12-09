@@ -3,7 +3,7 @@
     "command": "npx",
     "args": [
       "-y",
-      "mirasec@0.1.3",
+      "mirasec@0.1.4",
       "mcp"
     ]
   }

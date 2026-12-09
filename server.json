@@ -3,19 +3,19 @@
   "name": "io.github.mirastacklabs-ai/mirasec",
   "title": "mirasec",
   "description": "Post-quantum readiness scanner: CycloneDX 1.6 CBOM and findings for code and TLS endpoints.",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "mirasec",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "transport": {
         "type": "stdio"
       }
     },
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/mirastacklabs-ai/mirasec:0.1.3",
+      "identifier": "ghcr.io/mirastacklabs-ai/mirasec:0.1.4",
       "transport": {
         "type": "stdio"
       }
