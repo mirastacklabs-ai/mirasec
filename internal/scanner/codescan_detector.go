@@ -243,11 +243,12 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 		manifests     []string
 		prefilter     []string // literal substrings; none present in a file => regex patterns skipped
 		prefilterFold bool     // the signature compiles case-insensitively: match literals likewise
+		skipInStrings bool     // drop a match that starts inside a string literal (signature-level skipInStrings)
 	}
 
 	var patterns []sigPattern
 	for _, s := range sigs {
-		sp := sigPattern{sig: s, prefilter: signaturePrefilter(s), prefilterFold: signatureCaseInsensitive(s)}
+		sp := sigPattern{sig: s, prefilter: signaturePrefilter(s), prefilterFold: signatureCaseInsensitive(s), skipInStrings: signatureSkipInStrings(s)}
 		if s.PatternsJSON != "" {
 			// Try to parse PatternsJSON as a JSON array of pattern objects (recommended)
 			var parsed []struct {
@@ -544,6 +545,12 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						logging.Logger.Warnw("codescan match limit reached", "signature", p.sig.ID, "file", path, "limit", maxMatchesPerPattern)
 					}
 					for _, idxs := range all {
+						if p.skipInStrings {
+							ls, _ := lineIdx.lineBounds(content, idxs[0])
+							if insideStringLiteral(detLang, content, ls, idxs[0]) {
+								continue
+							}
+						}
 						compName := ""
 						// prefer the first capture group as the detected component name when present
 						if len(idxs) >= 4 && idxs[2] >= 0 {
@@ -935,6 +942,21 @@ func signaturePrefilter(s store.Signature) []string {
 		return nil
 	}
 	return doc.Prefilter
+}
+
+// signatureSkipInStrings reports the signature-level "skipInStrings" flag: a
+// match whose start lies inside a string literal on its line is dropped.
+func signatureSkipInStrings(s store.Signature) bool {
+	if s.RuleJSON == "" {
+		return false
+	}
+	var doc struct {
+		SkipInStrings bool `json:"skipInStrings"`
+	}
+	if json.Unmarshal([]byte(s.RuleJSON), &doc) != nil {
+		return false
+	}
+	return doc.SkipInStrings
 }
 
 // hasAnyLiteral reports whether content contains one of lits (ignoring case

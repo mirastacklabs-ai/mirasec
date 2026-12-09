@@ -1,5 +1,6 @@
 signatureId: c-openssl-tls
 version: "0.1.2"
+skipInStrings: true
 language: c
 description: "OpenSSL TLS context, group list, DH/ECDH parameter, certificate and key loading"
 tags: [crypto,c,cpp,public-key,tls,openssl]
