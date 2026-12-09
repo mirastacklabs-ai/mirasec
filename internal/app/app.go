@@ -22,6 +22,7 @@ import (
 	"github.com/mirastacklabs-ai/mirasec/internal/engine/cbom"
 	"github.com/mirastacklabs-ai/mirasec/internal/logging"
 	"github.com/mirastacklabs-ai/mirasec/internal/scan"
+	gitscan "github.com/mirastacklabs-ai/mirasec/internal/scan/git"
 	"github.com/mirastacklabs-ai/mirasec/internal/scanner/endpoint"
 	"github.com/mirastacklabs-ai/mirasec/internal/signatures"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
@@ -47,6 +48,10 @@ type Options struct {
 	SignaturesDir string
 	// Dispatch selects inline execution (mcp, scan) or the SQL queue (serve).
 	Dispatch scan.Dispatch
+	// GitPolicy, if set, decides the process's git host policy from the
+	// resolved config. New applies it (clone-time checks, restricted go-git
+	// transports) before any scan worker starts. Nil means unrestricted.
+	GitPolicy func(config.Config) gitscan.Policy
 }
 
 // App wires the store, bus, process manager and engines of one process.
@@ -57,11 +62,12 @@ type App struct {
 	PM     *scan.ProcessManager
 	Cache  cache.CacheClient // in-memory cache shared with the engines (used by the HTTP CBOM upload handler)
 
-	eng     engine.Engine
-	pool    *endpoint.TLSConnPool
-	cancel  context.CancelFunc
-	workers sync.WaitGroup
-	once    sync.Once
+	gitPolicy gitscan.Policy
+	eng       engine.Engine
+	pool      *endpoint.TLSConnPool
+	cancel    context.CancelFunc
+	workers   sync.WaitGroup
+	once      sync.Once
 }
 
 // New opens the store, seeds signatures and starts the process manager (and,
@@ -90,6 +96,9 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		return nil, fmt.Errorf("open store: %w", err)
 	}
 	a := &App{Config: cfg, Store: st}
+	if opts.GitPolicy != nil {
+		a.gitPolicy = opts.GitPolicy(cfg)
+	}
 	ok := false
 	defer func() {
 		if !ok {
@@ -146,7 +155,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.Bus = bus.New(st.AppendEvent, 0)
 	memCache := cache.NewMemory(5*time.Minute, 10000)
 	a.Cache = memCache
-	a.eng = cbom.New(st, memCache, cfg.Quantum.PolicyPath)
+	a.eng = cbom.New(st, memCache, cfg.Quantum.PolicyPath, cbom.WithGitPolicy(a.gitPolicy))
 	a.PM = scan.NewProcessManager(a.eng, st, a.Bus, opts.Dispatch)
 	a.PM.SetLease(cfg.Storage.JobQueue.ClaimLease()) // every mode, so heartbeats match the lease
 	det := endpoint.NewEndpointDetector(st)
@@ -154,6 +163,10 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.pool = endpoint.NewTLSConnPool(10, 30*time.Second)
 	det.SetConnPool(a.pool)
 	a.PM.SetEndpointDetector(det)
+
+	// go-git's transports are process-global: restrict them before anything
+	// can clone, and never undo it (the process exits with the server).
+	gitscan.InstallRestrictedTransports(a.gitPolicy)
 
 	runCtx, cancel := context.WithCancel(ctx)
 	a.cancel = cancel
@@ -186,6 +199,9 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	ok = true
 	return a, nil
 }
+
+// GitPolicy returns the git host policy this App enforces on every clone.
+func (a *App) GitPolicy() gitscan.Policy { return a.gitPolicy }
 
 func fileExists(p string) bool {
 	fi, err := os.Stat(p)

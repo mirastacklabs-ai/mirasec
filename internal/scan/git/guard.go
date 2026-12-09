@@ -8,9 +8,6 @@ import (
 	"net/http"
 	"net/netip"
 	"time"
-
-	"github.com/go-git/go-git/v5/plumbing/transport/client"
-	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 )
 
 // specialPrefixes are non-routable ranges netip's helpers do not cover.
@@ -132,15 +129,4 @@ func (g Guard) HTTPClient() *http.Client {
 			return nil
 		},
 	}
-}
-
-// InstallGuardedHTTPS makes every https clone in this process (go-git's
-// protocol table is process-global; go-git has no per-clone client) go through
-// g. serve calls it only on a restrictive non-loopback bind. It returns a func
-// that restores the previous transport. http:// and git:// are already refused
-// by the API's URL validation.
-func InstallGuardedHTTPS(g Guard) (restore func()) {
-	prev := client.Protocols["https"]
-	client.InstallProtocol("https", githttp.NewClient(g.HTTPClient()))
-	return func() { client.InstallProtocol("https", prev) }
 }

@@ -17,6 +17,7 @@ import (
 	apidocs "github.com/mirastacklabs-ai/mirasec/api"
 	api "github.com/mirastacklabs-ai/mirasec/internal/api"
 	"github.com/mirastacklabs-ai/mirasec/internal/app"
+	"github.com/mirastacklabs-ai/mirasec/internal/config"
 	"github.com/mirastacklabs-ai/mirasec/internal/logging"
 	"github.com/mirastacklabs-ai/mirasec/internal/scan"
 	gitscan "github.com/mirastacklabs-ai/mirasec/internal/scan/git"
@@ -109,7 +110,14 @@ func runServe(ctx context.Context, args []string, _, stderr io.Writer) int {
 	if l := logging.InitLogger(); l != nil {
 		defer func() { _ = l.Sync() }()
 	}
-	a, err := cf.newApp(ctx, scan.DispatchQueue)
+	opts := cf.options(scan.DispatchQueue)
+	// The git host policy is decided from the flags and the resolved config
+	// inside app.New, which applies it (clone-time checks, restricted go-git
+	// transports) before any scan worker starts and never undoes it.
+	opts.GitPolicy = func(cfg config.Config) gitscan.Policy {
+		return serveGitPolicy(*addr, *allowPrivateGit, cfg)
+	}
+	a, err := app.New(ctx, opts)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "mirasec serve: %v\n", err)
 		return 2
@@ -121,12 +129,6 @@ func runServe(ctx context.Context, args []string, _, stderr io.Writer) int {
 		a.Config.Server.AllowPrivateGitHosts = true
 	}
 	listen := resolveServeAddr(*addr, a.Config.Server.Port)
-	if gitPolicyFor(listen, a.Config.Server.AllowPrivateGitHosts).Restrict {
-		// The clone itself must refuse private destinations too (redirects, DNS
-		// rebinding). go-git's protocol table is process-global, so this is
-		// installed only when the restriction is active.
-		defer gitscan.InstallGuardedHTTPS(gitscan.Guard{})()
-	}
 	if err := serveHTTP(ctx, a, listen, []string(allowedHosts), stderr, nil); err != nil {
 		_, _ = fmt.Fprintf(stderr, "mirasec serve: %v\n", err)
 		return 1

@@ -7,13 +7,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mirastacklabs-ai/mirasec/internal/app"
+	"github.com/mirastacklabs-ai/mirasec/internal/config"
 	"github.com/mirastacklabs-ai/mirasec/internal/scan"
+	gitscan "github.com/mirastacklabs-ai/mirasec/internal/scan/git"
 )
 
 func guardedHandler(t *testing.T, addr string, extra ...string) http.Handler {
 	t.Helper()
+	keepGitTransports(t)
 	c := commonFlags{DataDir: t.TempDir()}
-	a, err := c.newApp(context.Background(), scan.DispatchQueue)
+	o := c.options(scan.DispatchQueue)
+	o.GitPolicy = func(cfg config.Config) gitscan.Policy { return serveGitPolicy(addr, false, cfg) }
+	a, err := app.New(context.Background(), o)
 	if err != nil {
 		t.Fatal(err)
 	}

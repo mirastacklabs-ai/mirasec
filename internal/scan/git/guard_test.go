@@ -11,8 +11,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	gg "github.com/go-git/go-git/v5"
 )
 
 func trustServer(c *http.Client, ts *httptest.Server) {
@@ -131,21 +129,5 @@ func TestGuard_DialsTheVettedIPNotTheName(t *testing.T) {
 	_, _ = g.DialContext(context.Background(), "tcp", "git.example:443")
 	if got != "93.184.216.34:443" {
 		t.Fatalf("dialed %q", got)
-	}
-}
-
-func TestInstallGuardedHTTPS_CloneRefusesLoopbackAndRestores(t *testing.T) {
-	ts := httptest.NewTLSServer(http.NotFoundHandler())
-	defer ts.Close()
-	restore := InstallGuardedHTTPS(Guard{})
-	_, err := gg.PlainCloneContext(context.Background(), t.TempDir(), false, &gg.CloneOptions{URL: ts.URL + "/r.git"})
-	restore()
-	if err == nil || !strings.Contains(err.Error(), "refused") {
-		t.Fatalf("clone err = %v, want refusal", err)
-	}
-	// Restored: the default client is back, so the failure is a TLS/404 one, not our refusal.
-	_, err = gg.PlainCloneContext(context.Background(), t.TempDir(), false, &gg.CloneOptions{URL: ts.URL + "/r.git"})
-	if err != nil && strings.Contains(err.Error(), "private or special-use") {
-		t.Fatalf("guard still installed: %v", err)
 	}
 }

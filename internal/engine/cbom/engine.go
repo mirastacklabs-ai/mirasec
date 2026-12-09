@@ -3,6 +3,7 @@ package cbom
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -32,14 +33,29 @@ type CBOMEngine struct {
 	store      store.Store
 	cache      cache.CacheClient
 	policyPath string
+	gitPolicy  gitpkg.Policy
+}
+
+// Option configures a CBOMEngine.
+type Option func(*CBOMEngine)
+
+// WithGitPolicy sets the git host policy every clone of this engine enforces
+// (restrictive on a non-loopback serve). A restrictive policy also refuses
+// local-path scans: such a server never accepts a path from a client.
+func WithGitPolicy(p gitpkg.Policy) Option {
+	return func(c *CBOMEngine) { c.gitPolicy = p }
 }
 
 // analyzeCryptoAndQuantum removed; related logic is implemented inline in ProcessScan.
 
 // New constructs a CBOM engine. Pass a non-nil store to have the engine
 // persist canonical CBOM envelopes via the store API when they are produced.
-func New(s store.Store, c cache.CacheClient, policyPath string) engine.Engine {
-	return &CBOMEngine{scanner: scanner.NewManager(scanner.NewGoDetector(), scanner.NewPythonDetector()), store: s, cache: c, policyPath: policyPath}
+func New(s store.Store, c cache.CacheClient, policyPath string, opts ...Option) engine.Engine {
+	e := &CBOMEngine{scanner: scanner.NewManager(scanner.NewGoDetector(), scanner.NewPythonDetector()), store: s, cache: c, policyPath: policyPath}
+	for _, o := range opts {
+		o(e)
+	}
+	return e
 }
 
 func (c *CBOMEngine) Name() string { return "CBOMEngine" }
@@ -167,6 +183,11 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 	var tmp string
 	// clonedBranch is the branch actually scanned (the remote default when none was requested).
 	clonedBranch := ""
+	if localPath != "" && c.gitPolicy.Restrict {
+		// A restrictive server never accepts a path from a client; a queued
+		// job carrying one did not come from this server's API.
+		return "", errors.New("local path scans are not accepted on a non-loopback serve (see --allow-private-git-hosts)")
+	}
 	if localPath != "" {
 		fi, err := os.Stat(localPath)
 		if err != nil {
@@ -186,7 +207,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		defer func() { _ = os.RemoveAll(tmp) }()
 		gs := gitpkg.New()
 		wantBranch, _ := input["branch"].(string)
-		res, err := gs.Clone(ctx, repoURL, nil, tmp, gitpkg.CloneOptions{Branch: wantBranch})
+		res, err := gs.Clone(ctx, repoURL, nil, tmp, gitpkg.CloneOptions{Branch: wantBranch, Policy: c.gitPolicy})
 		if err != nil {
 			return "", err
 		}

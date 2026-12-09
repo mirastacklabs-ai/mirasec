@@ -1351,3 +1351,28 @@ func TestClaimToken_IsRandomV4(t *testing.T) {
 		t.Fatalf("token %q version=%v err=%v", a.ClaimToken, u.Version(), err)
 	}
 }
+
+func TestFinishScanJob_ErrorKeptWhenMetadataIsNull(t *testing.T) {
+	st := newJobStore(t)
+	ctx := context.Background()
+	// "null": a typed-nil map is marshalled as JSON null; "": SQL NULL.
+	for i, stored := range []string{"null", ""} {
+		id := mkJob(t, st, fmt.Sprintf("nullmeta-%d", i), time.Now().UTC().Add(-time.Hour), models.ScanStatusPending, map[string]any(nil))
+		if stored == "" {
+			if _, err := st.db.ExecContext(ctx, "UPDATE scan_jobs SET metadata_json = NULL WHERE scan_id = ?", id.String()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		j, ok, err := st.ClaimPendingScanJob(ctx, time.Now().UTC(), 1)
+		if err != nil || !ok || j.ID != id {
+			t.Fatalf("%q: claim ok=%v err=%v", stored, ok, err)
+		}
+		if ok, err := st.FinishScanJob(ctx, id, j.ClaimToken, models.ScanStatusFailed, "boom", time.Now().UTC()); err != nil || !ok {
+			t.Fatalf("%q: finish ok=%v err=%v", stored, ok, err)
+		}
+		got, err := st.GetScanJob(ctx, id)
+		if err != nil || got.Status != models.ScanStatusFailed || got.Metadata["error"] != "boom" {
+			t.Fatalf("%q: error dropped: %+v err=%v", stored, got, err)
+		}
+	}
+}

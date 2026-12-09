@@ -1048,10 +1048,11 @@ func (s *sqliteStore) HeartbeatScanJob(ctx context.Context, scanID uuid.UUID, to
 }
 
 // FinishScanJob writes a terminal status only while the job is still running
-// and owned by token.
+// and owned by token. errReason goes to metadata.error; metadata that is NULL,
+// JSON null or not an object is replaced so the reason is never dropped.
 func (s *sqliteStore) FinishScanJob(ctx context.Context, scanID uuid.UUID, token, status, errReason string, finishedAt time.Time) (bool, error) {
 	res, err := s.db.ExecContext(ctx,
-		"UPDATE scan_jobs SET status = ?, finished_at = ?, claim_token = NULL, metadata_json = CASE WHEN ? = '' THEN metadata_json ELSE json_set(COALESCE(metadata_json, '{}'), '$.error', ?) END WHERE scan_id = ? AND status = ? AND COALESCE(claim_token, '') = ?",
+		"UPDATE scan_jobs SET status = ?, finished_at = ?, claim_token = NULL, metadata_json = CASE WHEN ? = '' THEN metadata_json ELSE json_set(CASE WHEN json_valid(metadata_json) THEN CASE WHEN json_type(metadata_json) = 'object' THEN metadata_json ELSE '{}' END ELSE '{}' END, '$.error', ?) END WHERE scan_id = ? AND status = ? AND COALESCE(claim_token, '') = ?",
 		status, finishedAt.UTC().Format(time.RFC3339), errReason, errReason, scanID.String(), models.ScanStatusRunning, token,
 	)
 	if err != nil {

@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	gitscan "github.com/mirastacklabs-ai/mirasec/internal/scan/git"
 )
 
 func TestValidateGitURL(t *testing.T) {
@@ -198,14 +200,14 @@ func TestGitPolicy_ConcurrentResolutionsBounded(t *testing.T) {
 		return nil, errors.New("x")
 	}}
 	var wg sync.WaitGroup
-	for i := 0; i < 4*maxConcurrentResolves; i++ {
+	for i := 0; i < 4*gitscan.MaxConcurrentResolves; i++ {
 		wg.Add(1)
 		go func() { defer wg.Done(); _ = p.Check(context.Background(), "https://h.example/a.git") }()
 	}
 	time.Sleep(100 * time.Millisecond)
 	close(block)
 	wg.Wait()
-	if peak.Load() > maxConcurrentResolves {
-		t.Fatalf("peak %d > %d", peak.Load(), maxConcurrentResolves)
+	if peak.Load() > gitscan.MaxConcurrentResolves {
+		t.Fatalf("peak %d > %d", peak.Load(), gitscan.MaxConcurrentResolves)
 	}
 }

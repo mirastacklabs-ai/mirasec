@@ -1016,7 +1016,7 @@ func (s *mariadbStore) HeartbeatScanJob(ctx context.Context, scanID uuid.UUID, t
 func (s *mariadbStore) FinishScanJob(ctx context.Context, scanID uuid.UUID, token, status, errReason string, finishedAt time.Time) (bool, error) {
 	finishedAt = finishedAt.UTC()
 	res, err := s.db.ExecContext(ctx,
-		"UPDATE scan_jobs SET status = ?, finished_at = ?, claim_token = NULL, metadata_json = CASE WHEN ? = '' THEN metadata_json ELSE JSON_SET(COALESCE(metadata_json, '{}'), '$.error', ?) END WHERE scan_id = ? AND status = ? AND COALESCE(claim_token, '') = ?",
+		"UPDATE scan_jobs SET status = ?, finished_at = ?, claim_token = NULL, metadata_json = CASE WHEN ? = '' THEN metadata_json ELSE JSON_SET(CASE WHEN JSON_VALID(metadata_json) THEN CASE WHEN JSON_TYPE(metadata_json) = 'OBJECT' THEN metadata_json ELSE '{}' END ELSE '{}' END, '$.error', ?) END WHERE scan_id = ? AND status = ? AND COALESCE(claim_token, '') = ?",
 		status, finishedAt, errReason, errReason, scanID.String(), models.ScanStatusRunning, token,
 	)
 	if err != nil {
