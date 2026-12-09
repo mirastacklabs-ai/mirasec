@@ -3,13 +3,15 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/mirastacklabs-ai/mirasec/internal/logging"
+	gitscan "github.com/mirastacklabs-ai/mirasec/internal/scan/git"
 )
 
 // scpForm matches the scp-like git syntax user@host:path (not a local path).
@@ -47,37 +49,19 @@ type GitPolicy struct {
 	Restrict bool
 	// Resolve looks a host name up; nil uses the system resolver. Tests inject it.
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
+	// ResolveTimeout bounds one lookup (default 5 s).
+	ResolveTimeout time.Duration
 }
 
-// specialGitPrefixes are non-routable ranges netip's helpers do not cover.
-var specialGitPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"), // CGNAT
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("192.0.2.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("198.51.100.0/24"),
-	netip.MustParsePrefix("203.0.113.0/24"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("2001::/32"),
-	netip.MustParsePrefix("2001:db8::/32"),
-	netip.MustParsePrefix("2002::/16"),
-}
+// maxConcurrentResolves bounds in-flight lookups so slow DNS cannot pin
+// unbounded request goroutines.
+const maxConcurrentResolves = 8
 
-func blockedGitIP(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if !ip.IsValid() || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsUnspecified() || ip.IsMulticast() {
-		return true
-	}
-	for _, p := range specialGitPrefixes {
-		if p.Contains(ip) {
-			return true
-		}
-	}
-	return false
-}
+var resolveSem = make(chan struct{}, maxConcurrentResolves)
+
+// errGitHostRefused is the one client-facing reason for every host refusal
+// (unresolvable, private, special-use); the detail goes to the log only.
+var errGitHostRefused = errors.New("git host is not allowed on this server (see --allow-private-git-hosts)")
 
 // Check applies the policy to a git URL that already passed validGitURL.
 func (p GitPolicy) Check(ctx context.Context, raw string) error {
@@ -97,8 +81,9 @@ func (p GitPolicy) Check(ctx context.Context, raw string) error {
 	}
 	host := u.Hostname()
 	if ip, err := netip.ParseAddr(host); err == nil {
-		if blockedGitIP(ip) {
-			return errors.New("git host is a private or special-use address (see --allow-private-git-hosts)")
+		if gitscan.BlockedIP(ip) {
+			logging.Logger.Infow("git url refused: special-use address", "host", host)
+			return errGitHostRefused
 		}
 		return nil
 	}
@@ -108,15 +93,27 @@ func (p GitPolicy) Check(ctx context.Context, raw string) error {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", h)
 		}
 	}
-	rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	timeout := p.ResolveTimeout
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
+	rctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	select {
+	case resolveSem <- struct{}{}:
+		defer func() { <-resolveSem }()
+	case <-rctx.Done():
+		return errGitHostRefused
+	}
 	ips, err := resolve(rctx, host)
 	if err != nil || len(ips) == 0 {
-		return errors.New("git host does not resolve")
+		logging.Logger.Infow("git url refused: host does not resolve", "host", host, "error", err)
+		return errGitHostRefused
 	}
 	for _, ip := range ips {
-		if blockedGitIP(ip) {
-			return fmt.Errorf("git host resolves to a private or special-use address (see --allow-private-git-hosts)")
+		if gitscan.BlockedIP(ip) {
+			logging.Logger.Infow("git url refused: host resolves to a special-use address", "host", host)
+			return errGitHostRefused
 		}
 	}
 	return nil

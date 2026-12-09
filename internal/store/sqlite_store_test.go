@@ -1129,14 +1129,14 @@ func TestFinishScanJob_OnlyWhenRunning(t *testing.T) {
 	ctx := context.Background()
 	id := mkJob(t, st, "f", time.Now().UTC(), models.ScanStatusPending, nil)
 	now := time.Now().UTC()
-	ok, err := st.FinishScanJob(ctx, id, "", models.ScanStatusCompleted, now)
+	ok, err := st.FinishScanJob(ctx, id, "", models.ScanStatusCompleted, "", now)
 	if err != nil || ok {
 		t.Fatalf("pending job finished: ok=%v err=%v", ok, err)
 	}
 	if err := st.UpdateScanStatus(ctx, id, models.ScanStatusRunning, &now, nil); err != nil {
 		t.Fatal(err)
 	}
-	ok, err = st.FinishScanJob(ctx, id, "", models.ScanStatusCompleted, now)
+	ok, err = st.FinishScanJob(ctx, id, "", models.ScanStatusCompleted, "", now)
 	if err != nil || !ok {
 		t.Fatalf("running job not finished: ok=%v err=%v", ok, err)
 	}
@@ -1280,7 +1280,7 @@ func TestClaimToken_StaleOwnerIsRejected(t *testing.T) {
 	if applied, err := st.HeartbeatScanJob(ctx, id, a.ClaimToken, time.Now().UTC()); err != nil || applied {
 		t.Fatalf("stale heartbeat applied=%v err=%v", applied, err)
 	}
-	if applied, err := st.FinishScanJob(ctx, id, a.ClaimToken, models.ScanStatusCompleted, time.Now().UTC()); err != nil || applied {
+	if applied, err := st.FinishScanJob(ctx, id, a.ClaimToken, models.ScanStatusFailed, "stale boom", time.Now().UTC()); err != nil || applied {
 		t.Fatalf("stale finish applied=%v err=%v", applied, err)
 	}
 	if j, _ := st.GetScanJob(ctx, id); j.Status != models.ScanStatusRunning {
@@ -1289,7 +1289,7 @@ func TestClaimToken_StaleOwnerIsRejected(t *testing.T) {
 	if applied, err := st.HeartbeatScanJob(ctx, id, b.ClaimToken, time.Now().UTC()); err != nil || !applied {
 		t.Fatalf("owner heartbeat applied=%v err=%v", applied, err)
 	}
-	if applied, err := st.FinishScanJob(ctx, id, b.ClaimToken, models.ScanStatusCompleted, time.Now().UTC()); err != nil || !applied {
+	if applied, err := st.FinishScanJob(ctx, id, b.ClaimToken, models.ScanStatusCompleted, "", time.Now().UTC()); err != nil || !applied {
 		t.Fatalf("owner finish applied=%v err=%v", applied, err)
 	}
 }
@@ -1311,5 +1311,43 @@ func TestClaimToken_RequeueClearsAndJSONHidesToken(t *testing.T) {
 	var tok sql.NullString
 	if err := st.db.QueryRowContext(ctx, "SELECT claim_token FROM scan_jobs WHERE scan_id = ?", a.ID.String()).Scan(&tok); err != nil || tok.Valid {
 		t.Fatalf("token after requeue: %+v err=%v", tok, err)
+	}
+}
+
+func TestFinishScanJob_ErrorFencedByTokenAndClearsToken(t *testing.T) {
+	st := newJobStore(t)
+	ctx := context.Background()
+	id := mkJob(t, st, "fe", time.Now().UTC().Add(-time.Hour), models.ScanStatusPending, map[string]any{"scanType": "sourcecode", "keep": "me"})
+	a, _, _ := st.ClaimPendingScanJob(ctx, time.Now().UTC().Add(-time.Hour), 1)
+	if _, err := st.RequeueStaleRunningScanJobs(ctx, time.Now().UTC().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	b, _, _ := st.ClaimPendingScanJob(ctx, time.Now().UTC(), 1)
+	if ok, err := st.FinishScanJob(ctx, id, a.ClaimToken, models.ScanStatusFailed, "stale boom", time.Now().UTC()); err != nil || ok {
+		t.Fatalf("stale finish ok=%v err=%v", ok, err)
+	}
+	if j, _ := st.GetScanJob(ctx, id); j.Metadata["error"] != nil {
+		t.Fatalf("stale worker wrote error: %+v", j.Metadata)
+	}
+	if ok, err := st.FinishScanJob(ctx, id, b.ClaimToken, models.ScanStatusFailed, "real boom", time.Now().UTC()); err != nil || !ok {
+		t.Fatalf("owner finish ok=%v err=%v", ok, err)
+	}
+	j, _ := st.GetScanJob(ctx, id)
+	if j.Metadata["error"] != "real boom" || j.Metadata["keep"] != "me" || j.Status != models.ScanStatusFailed {
+		t.Fatalf("job %+v", j)
+	}
+	var tok sql.NullString
+	if err := st.db.QueryRowContext(ctx, "SELECT claim_token FROM scan_jobs WHERE scan_id = ?", id.String()).Scan(&tok); err != nil || tok.Valid {
+		t.Fatalf("token after finish: %+v err=%v", tok, err)
+	}
+}
+
+func TestClaimToken_IsRandomV4(t *testing.T) {
+	st := newJobStore(t)
+	ctx := context.Background()
+	mkJob(t, st, "v4", time.Now().UTC(), models.ScanStatusPending, map[string]any{"scanType": "sourcecode"})
+	a, _, _ := st.ClaimPendingScanJob(ctx, time.Now().UTC(), 1)
+	if u, err := uuid.FromString(a.ClaimToken); err != nil || u.Version() != 4 {
+		t.Fatalf("token %q version=%v err=%v", a.ClaimToken, u.Version(), err)
 	}
 }

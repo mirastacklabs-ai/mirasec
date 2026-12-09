@@ -19,6 +19,7 @@ import (
 	"github.com/mirastacklabs-ai/mirasec/internal/app"
 	"github.com/mirastacklabs-ai/mirasec/internal/logging"
 	"github.com/mirastacklabs-ai/mirasec/internal/scan"
+	gitscan "github.com/mirastacklabs-ai/mirasec/internal/scan/git"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	httpSwagger "github.com/swaggo/http-swagger"
 )
@@ -119,7 +120,14 @@ func runServe(ctx context.Context, args []string, _, stderr io.Writer) int {
 	if *allowPrivateGit {
 		a.Config.Server.AllowPrivateGitHosts = true
 	}
-	if err := serveHTTP(ctx, a, resolveServeAddr(*addr, a.Config.Server.Port), []string(allowedHosts), stderr, nil); err != nil {
+	listen := resolveServeAddr(*addr, a.Config.Server.Port)
+	if gitPolicyFor(listen, a.Config.Server.AllowPrivateGitHosts).Restrict {
+		// The clone itself must refuse private destinations too (redirects, DNS
+		// rebinding). go-git's protocol table is process-global, so this is
+		// installed only when the restriction is active.
+		defer gitscan.InstallGuardedHTTPS(gitscan.Guard{})()
+	}
+	if err := serveHTTP(ctx, a, listen, []string(allowedHosts), stderr, nil); err != nil {
 		_, _ = fmt.Fprintf(stderr, "mirasec serve: %v\n", err)
 		return 1
 	}

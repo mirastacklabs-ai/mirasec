@@ -1008,7 +1008,7 @@ const notInlineSQL = `(metadata_json IS NULL OR (metadata_json NOT LIKE '%"execu
 // statement. limit is accepted for interface compatibility; one job is claimed.
 func (s *sqliteStore) ClaimPendingScanJob(ctx context.Context, startedAt time.Time, _ int) (*models.ScanJob, bool, error) {
 	ts := startedAt.UTC().Format(time.RFC3339)
-	token := models.NewEventID().String()
+	token := newClaimToken()
 	var scanID string
 	err := s.db.QueryRowContext(ctx,
 		"UPDATE scan_jobs SET status = ?, started_at = ?, heartbeat_at = ?, claim_token = ? WHERE scan_id = (SELECT scan_id FROM scan_jobs WHERE status = ? AND "+notInlineSQL+" ORDER BY created_at ASC LIMIT 1) AND status = ? RETURNING scan_id",
@@ -1049,10 +1049,10 @@ func (s *sqliteStore) HeartbeatScanJob(ctx context.Context, scanID uuid.UUID, to
 
 // FinishScanJob writes a terminal status only while the job is still running
 // and owned by token.
-func (s *sqliteStore) FinishScanJob(ctx context.Context, scanID uuid.UUID, token, status string, finishedAt time.Time) (bool, error) {
+func (s *sqliteStore) FinishScanJob(ctx context.Context, scanID uuid.UUID, token, status, errReason string, finishedAt time.Time) (bool, error) {
 	res, err := s.db.ExecContext(ctx,
-		"UPDATE scan_jobs SET status = ?, finished_at = ? WHERE scan_id = ? AND status = ? AND COALESCE(claim_token, '') = ?",
-		status, finishedAt.UTC().Format(time.RFC3339), scanID.String(), models.ScanStatusRunning, token,
+		"UPDATE scan_jobs SET status = ?, finished_at = ?, claim_token = NULL, metadata_json = CASE WHEN ? = '' THEN metadata_json ELSE json_set(COALESCE(metadata_json, '{}'), '$.error', ?) END WHERE scan_id = ? AND status = ? AND COALESCE(claim_token, '') = ?",
+		status, finishedAt.UTC().Format(time.RFC3339), errReason, errReason, scanID.String(), models.ScanStatusRunning, token,
 	)
 	if err != nil {
 		return false, fmt.Errorf("finish scan job: %w", err)
@@ -1511,3 +1511,6 @@ func scanSignature(row Scannable) (*Signature, error) {
 // afterHeartbeatCheck is a test hook that runs between the heartbeat_at column
 // check and its ALTER, to simulate a second process upgrading the same file.
 var afterHeartbeatCheck func()
+
+// newClaimToken returns a random (v4) queue claim token.
+func newClaimToken() string { return uuid.Must(uuid.NewV4()).String() }

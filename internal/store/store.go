@@ -114,8 +114,10 @@ type ScanJobQueue interface {
 	// longer running under that token (requeued or reclaimed).
 	HeartbeatScanJob(ctx context.Context, scanID uuid.UUID, token string, at time.Time) (bool, error)
 	// FinishScanJob writes a terminal status and finished_at only while the job
-	// is still running under token; it reports whether the write applied.
-	FinishScanJob(ctx context.Context, scanID uuid.UUID, token, status string, finishedAt time.Time) (bool, error)
+	// is still running under token, clears the token and, when errReason is not
+	// empty, records it as metadata "error" in the same statement. It reports
+	// whether the write applied.
+	FinishScanJob(ctx context.Context, scanID uuid.UUID, token, status, errReason string, finishedAt time.Time) (bool, error)
 }
 
 var _ ScanJobQueue = (*sqliteStore)(nil)

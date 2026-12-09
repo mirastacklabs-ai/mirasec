@@ -475,7 +475,7 @@ func TestRunClaimedJob_LostClaimStopsWithoutTerminalWrite(t *testing.T) {
 	if _, has := j.Metadata["error"]; has {
 		t.Fatalf("stale worker recorded an error: %+v", j.Metadata)
 	}
-	if applied, err := st.FinishScanJob(ctx, id, b.ClaimToken, models.ScanStatusCompleted, time.Now().UTC()); err != nil || !applied {
+	if applied, err := st.FinishScanJob(ctx, id, b.ClaimToken, models.ScanStatusCompleted, "", time.Now().UTC()); err != nil || !applied {
 		t.Fatalf("owner finish applied=%v err=%v", applied, err)
 	}
 }

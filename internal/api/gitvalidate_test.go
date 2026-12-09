@@ -7,7 +7,10 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestValidateGitURL(t *testing.T) {
@@ -130,5 +133,79 @@ func TestScanHandler_RestrictedPolicyReturns400(t *testing.T) {
 		if rr.Code != 400 {
 			t.Errorf("%s -> %d", g, rr.Code)
 		}
+	}
+}
+
+func TestGitPolicy_AddressForms(t *testing.T) {
+	p := GitPolicy{Restrict: true, Resolve: fakeResolver(map[string][]string{
+		"localhost": {"127.0.0.1"}, "localhost.": {"::1"}, "ok.example": {"93.184.216.34"},
+	})}
+	ctx := context.Background()
+	for _, u := range []string{
+		"https://2130706433/a.git",       // decimal 127.0.0.1
+		"https://0x7f000001/a.git",       // hex
+		"https://0177.0.0.1/a.git",       // octal
+		"https://localhost/a.git",        // resolves to loopback
+		"https://localhost./a.git",       // trailing dot
+		"https://[fe80::1%25eth0]/a.git", // zone
+		"https://[::ffff:10.0.0.1]/a.git",
+		"https://[::2]/a.git", "https://[fec0::1]/a.git", "https://192.88.99.1/a.git",
+		"ssh://user@ok.example/a.git",
+	} {
+		if err := p.Check(ctx, u); err == nil {
+			t.Errorf("%q accepted", u)
+		}
+	}
+	if err := p.Check(ctx, "https://ok.example/a.git"); err != nil {
+		t.Errorf("public host rejected: %v", err)
+	}
+}
+
+func TestGitPolicy_ResolverFailureAndTimeoutAreGenericAnd400(t *testing.T) {
+	timeout := func(ctx context.Context, _ string) ([]netip.Addr, error) { <-ctx.Done(); return nil, ctx.Err() }
+	p := GitPolicy{Restrict: true, Resolve: timeout, ResolveTimeout: 20 * time.Millisecond}
+	errTimeout := p.Check(context.Background(), "https://slow.example/a.git")
+	if errTimeout == nil {
+		t.Fatal("timeout accepted")
+	}
+	p2 := GitPolicy{Restrict: true, Resolve: fakeResolver(map[string][]string{"priv.example": {"10.0.0.1"}})}
+	errPriv := p2.Check(context.Background(), "https://priv.example/a.git")
+	errNone := p2.Check(context.Background(), "https://none.example/a.git")
+	if errPriv == nil || errNone == nil || errPriv.Error() != errNone.Error() || errPriv.Error() != errTimeout.Error() {
+		t.Fatalf("errors must be identical: %v | %v | %v", errPriv, errNone, errTimeout)
+	}
+	if strings.Contains(errPriv.Error(), "10.0.0.1") {
+		t.Fatal("error leaks the resolved address")
+	}
+}
+
+func TestGitPolicy_ConcurrentResolutionsBounded(t *testing.T) {
+	var cur, peak atomic.Int32
+	block := make(chan struct{})
+	p := GitPolicy{Restrict: true, ResolveTimeout: time.Second, Resolve: func(ctx context.Context, _ string) ([]netip.Addr, error) {
+		n := cur.Add(1)
+		for {
+			o := peak.Load()
+			if n <= o || peak.CompareAndSwap(o, n) {
+				break
+			}
+		}
+		select {
+		case <-block:
+		case <-ctx.Done():
+		}
+		cur.Add(-1)
+		return nil, errors.New("x")
+	}}
+	var wg sync.WaitGroup
+	for i := 0; i < 4*maxConcurrentResolves; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); _ = p.Check(context.Background(), "https://h.example/a.git") }()
+	}
+	time.Sleep(100 * time.Millisecond)
+	close(block)
+	wg.Wait()
+	if peak.Load() > maxConcurrentResolves {
+		t.Fatalf("peak %d > %d", peak.Load(), maxConcurrentResolves)
 	}
 }

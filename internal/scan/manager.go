@@ -396,6 +396,7 @@ func (pm *ProcessManager) runJob(ctx context.Context, job models.ScanJob) error 
 
 	finish := time.Now().UTC()
 	status := models.ScanStatusCompleted
+	errReason := ""
 	// The terminal write must survive cancellation of the job context (Stop).
 	tctx, tcancel := context.WithTimeout(context.WithoutCancel(ctx), terminalWriteTimeout)
 	defer tcancel()
@@ -405,9 +406,12 @@ func (pm *ProcessManager) runJob(ctx context.Context, job models.ScanJob) error 
 		if errors.Is(context.Cause(ctx), errCancelled) {
 			reason = errCancelled.Error()
 		}
-		pm.recordError(tctx, job.ID, reason)
+		if _, isQueue := pm.store.(store.ScanJobQueue); !isQueue {
+			pm.recordError(tctx, job.ID, reason)
+		}
+		errReason = reason
 	}
-	pm.finishJob(tctx, job.ID, job.ClaimToken, status, finish)
+	pm.finishJob(tctx, job.ID, job.ClaimToken, status, errReason, finish)
 	logging.Logger.Infow("scan job finished", "scanId", job.ID.String(), "status", status, "duration", finish.Sub(start))
 	return err
 }
@@ -454,11 +458,16 @@ func (pm *ProcessManager) execute(ctx context.Context, job models.ScanJob, scanT
 	return r(ctx, job)
 }
 
+// claimLost reports whether the job's claim was taken over by another worker.
+func claimLost(ctx context.Context) bool {
+	return errors.Is(context.Cause(ctx), errClaimLost)
+}
+
 // runSourceJob runs a repository scan through the CBOM engine.
 func (pm *ProcessManager) runSourceJob(ctx context.Context, job models.ScanJob) error {
 	logging.Logger.Infow("routing to CBOM engine", "scanId", job.ID.String(), "repo", job.GitURL, "project", job.ProjectIdentifier)
 	_, err := pm.engine.ProcessScan(ctx, pm.engineInput(job))
-	return err
+	return err // the engine persists its own results; see the lease-window note in docs/setup.md
 }
 
 // runEndpointJob runs an endpoint scan and persists its aggregated report.
@@ -488,6 +497,9 @@ func (pm *ProcessManager) runEndpointJob(ctx context.Context, job models.ScanJob
 			pm.endpointDetector.SetOffensiveTests(offensive)
 			logging.Logger.Infow("routing to endpoint scanner", "scanId", job.ID.String(), "endpoint", endpoint, "project", job.ProjectIdentifier, "sni", sni, "offensive", offensive)
 			err = pm.endpointDetector.RunEndpointScan(ctx, job.ID, endpoint)
+			if claimLost(ctx) {
+				return err // another worker owns the job: persist nothing
+			}
 			// After the endpoint detector completes, attempt to aggregate
 			// results into a single JSON report and persist it to the store
 			if pm.store != nil {
@@ -606,10 +618,13 @@ func (pm *ProcessManager) runEndpointJob(ctx context.Context, job models.ScanJob
 						targetsB, _ := json.Marshal(targetsArr)
 						rep.TargetsJson = targetsB
 					}
+					if claimLost(ctx) {
+						return err
+					}
 					if cerr := pm.store.CreateEndpointScanReport(ctx, rep); cerr != nil {
 						logging.Logger.Errorw("failed to persist endpoint scan report", "scanId", job.ID.String(), "error", cerr)
 					}
-					if err == nil {
+					if err == nil && !claimLost(ctx) {
 						err = pm.buildEndpointCBOM(ctx, job, rep)
 					}
 				} else {
@@ -678,9 +693,9 @@ func (pm *ProcessManager) startHeartbeat(ctx context.Context, id uuid.UUID, toke
 
 // finishJob writes the terminal status (only if the job is still running) and
 // publishes the final scan.status event.
-func (pm *ProcessManager) finishJob(ctx context.Context, id uuid.UUID, token, status string, finishedAt time.Time) {
+func (pm *ProcessManager) finishJob(ctx context.Context, id uuid.UUID, token, status, errReason string, finishedAt time.Time) {
 	if q, ok := pm.store.(store.ScanJobQueue); ok {
-		applied, err := q.FinishScanJob(ctx, id, token, status, finishedAt)
+		applied, err := q.FinishScanJob(ctx, id, token, status, errReason, finishedAt)
 		if err != nil {
 			logging.Logger.Errorw("failed to finish scan job", "scanId", id.String(), "error", err)
 		}

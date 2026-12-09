@@ -32,7 +32,10 @@ func NewMariaDBStore(cfg config.MariaDBConfig) (*mariadbStore, error) {
 	if !dsnCfg.ParseTime {
 		return nil, fmt.Errorf("mariadb dsn must set parseTime=true")
 	}
-	db, err := sql.Open("mysql", cfg.DSN)
+	// Report matched rows, not changed rows, so ownership-fenced writes (heartbeat,
+	// finish) that rewrite an identical value are not mistaken for a lost claim.
+	dsnCfg.ClientFoundRows = true
+	db, err := sql.Open("mysql", dsnCfg.FormatDSN())
 	if err != nil {
 		return nil, fmt.Errorf("open mariadb: %w", err)
 	}
@@ -963,7 +966,7 @@ func (s *mariadbStore) ClaimPendingScanJob(ctx context.Context, startedAt time.T
 	}
 
 	for _, id := range candidates {
-		token := models.NewEventID().String()
+		token := newClaimToken()
 		res, err := tx.ExecContext(ctx,
 			"UPDATE scan_jobs SET status = ?, started_at = ?, heartbeat_at = ?, claim_token = ? WHERE scan_id = ? AND status = ?",
 			models.ScanStatusRunning, nullTimeValue(&startedAt), nullTimeValue(&startedAt), token, id, models.ScanStatusPending,
@@ -1010,11 +1013,11 @@ func (s *mariadbStore) HeartbeatScanJob(ctx context.Context, scanID uuid.UUID, t
 
 // FinishScanJob writes a terminal status only while the job is still running
 // and owned by token.
-func (s *mariadbStore) FinishScanJob(ctx context.Context, scanID uuid.UUID, token, status string, finishedAt time.Time) (bool, error) {
+func (s *mariadbStore) FinishScanJob(ctx context.Context, scanID uuid.UUID, token, status, errReason string, finishedAt time.Time) (bool, error) {
 	finishedAt = finishedAt.UTC()
 	res, err := s.db.ExecContext(ctx,
-		"UPDATE scan_jobs SET status = ?, finished_at = ? WHERE scan_id = ? AND status = ? AND COALESCE(claim_token, '') = ?",
-		status, finishedAt, scanID.String(), models.ScanStatusRunning, token,
+		"UPDATE scan_jobs SET status = ?, finished_at = ?, claim_token = NULL, metadata_json = CASE WHEN ? = '' THEN metadata_json ELSE JSON_SET(COALESCE(metadata_json, '{}'), '$.error', ?) END WHERE scan_id = ? AND status = ? AND COALESCE(claim_token, '') = ?",
+		status, finishedAt, errReason, errReason, scanID.String(), models.ScanStatusRunning, token,
 	)
 	if err != nil {
 		return false, fmt.Errorf("finish scan job: %w", err)
