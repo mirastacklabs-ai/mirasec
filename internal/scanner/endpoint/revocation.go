@@ -243,8 +243,45 @@ type readerCloser struct{ r io.ReadCloser }
 func (rc *readerCloser) Read(p []byte) (int, error) { return rc.r.Read(p) }
 func (rc *readerCloser) Close() error               { return rc.r.Close() }
 
-// CheckCRLDistributionPoints fetches CRLs from distribution points and checks revocation list for the leaf serial
-func (d *EndpointDetector) CheckCRLDistributionPoints(ctx context.Context, leaf *x509.Certificate) ([]CRLResult, error) {
+// crlClockSkew is the tolerance applied to a CRL's ThisUpdate and NextUpdate.
+const crlClockSkew = 5 * time.Minute
+
+// verifyCRL parses a CRL (DER, or PEM with an "X509 CRL" block) and accepts it
+// only when issuer signed it and it is current at now (within crlClockSkew).
+func verifyCRL(body []byte, issuer *x509.Certificate, now time.Time) (*x509.RevocationList, error) {
+	crl, err := x509.ParseRevocationList(body)
+	if err != nil {
+		block, _ := pem.Decode(body)
+		if block == nil {
+			return nil, fmt.Errorf("failed parse CRL: %w", err)
+		}
+		if block.Type != "X509 CRL" {
+			return nil, fmt.Errorf("failed parse CRL: unexpected PEM block type %q", block.Type)
+		}
+		if crl, err = x509.ParseRevocationList(block.Bytes); err != nil {
+			return nil, fmt.Errorf("failed parse CRL: %w", err)
+		}
+	}
+	if issuer == nil {
+		return nil, errors.New("CRL not verified: no issuer certificate")
+	}
+	if err := crl.CheckSignatureFrom(issuer); err != nil {
+		return nil, fmt.Errorf("CRL signature does not verify against the issuer: %w", err)
+	}
+	if crl.ThisUpdate.After(now.Add(crlClockSkew)) {
+		return nil, fmt.Errorf("CRL thisUpdate %s is in the future", crl.ThisUpdate.Format(time.RFC3339))
+	}
+	if !crl.NextUpdate.IsZero() && crl.NextUpdate.Before(now.Add(-crlClockSkew)) {
+		return nil, fmt.Errorf("CRL expired: nextUpdate %s is in the past", crl.NextUpdate.Format(time.RFC3339))
+	}
+	return crl, nil
+}
+
+// CheckCRLDistributionPoints fetches CRLs from the leaf's distribution points
+// and checks the leaf serial against each CRL that issuer signed and that is
+// current. A CRL that fails verification is reported in FetchErr and never
+// counts as evidence either way.
+func (d *EndpointDetector) CheckCRLDistributionPoints(ctx context.Context, leaf, issuer *x509.Certificate) ([]CRLResult, error) {
 	results := []CRLResult{}
 	if len(leaf.CRLDistributionPoints) == 0 {
 		return results, nil
@@ -273,16 +310,9 @@ func (d *EndpointDetector) CheckCRLDistributionPoints(ctx context.Context, leaf 
 			continue
 		}
 		r.Fetched = true
-		// Attempt parse as CRL
-		crl, err := x509.ParseRevocationList(body)
+		crl, err := verifyCRL(body, issuer, time.Now())
 		if err != nil {
-			// if PEM, try to decode
-			if pemBlock, _ := pem.Decode(body); pemBlock != nil {
-				crl, err = x509.ParseRevocationList(pemBlock.Bytes)
-			}
-		}
-		if err != nil {
-			r.FetchErr = fmt.Sprintf("failed parse CRL: %v", err)
+			r.FetchErr = err.Error()
 			results = append(results, r)
 			continue
 		}
