@@ -95,3 +95,24 @@ pub struct Declared {
 pub struct Borrowed {
     pub kx_groups: &'static [&'static dyn SupportedKxGroup],
 }
+
+// Destructuring in if-let / for, use lists and field type declarations are not sites.
+use rustls::crypto::{CryptoProvider, kx_groups};
+
+pub fn destructure_more(x: Option<CryptoProvider>, it: Vec<CryptoProvider>, p: CryptoProvider) {
+    if let Some(CryptoProvider { kx_groups, .. }) = x {}
+    for CryptoProvider { kx_groups, .. } in it {}
+    let CryptoProvider { kx_groups, .. } = p;
+}
+
+pub struct TypeDecls {
+    kx_groups: Vec<&'static dyn SupportedKxGroup>,
+    kx_groups: T,
+    kx_groups: alloc::vec::Vec<G>,
+}
+
+pub fn constructions(base: CryptoProvider, kx_groups: Vec<G>) {
+    let a = CryptoProvider { kx_groups, ..base }; // mirasec:expect TLS-KEX-CONFIGURABLE
+    let b = CryptoProvider { kx_groups: vec![X25519], ..base }; // mirasec:expect TLS-KEX-CLASSICAL
+    let c = CryptoProvider { kx_groups: my_groups(), ..base }; // mirasec:expect TLS-KEX-CONFIGURABLE
+}

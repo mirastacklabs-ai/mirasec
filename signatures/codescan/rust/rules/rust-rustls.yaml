@@ -79,7 +79,7 @@ patterns:
   # by the engine (its definition is the site); one through another crate stays.
   - signatureId: rustls-kx-groups-field
     type: regex
-    value: '\bkx_groups\s*:\s*(?:Cow::\w+\(\s*)?(vec!\[[^\]]*\]|&?\[[^\]]*\]|&?\s*(?:[a-z_]|[A-Z][A-Z0-9_]*\b|[A-Z]\w*::)[^,{}\n;<]*[,}\n;])'
+    value: '\bkx_groups\s*:\s*(?:Cow::\w+\(\s*)?(vec!\[[^\]]*\]|&?\[[^\]]*\]|&?\s*(?:[a-z_]|[A-Z][A-Z0-9_]+\b|[A-Z]\w*::)[^,{}\n;<]*[,}\n;])'
     role: tls-groups
     scope: file
     evidence:
@@ -89,11 +89,16 @@ patterns:
   # Shorthand field init (CryptoProvider { kx_groups, ..base }): the value is a
   # local variable, so the site is TLS-KEX-CONFIGURABLE. A destructuring pattern
   # (let/match/if let ... { kx_groups, .. } = / =>) is not a site: the closing
-  # brace must not be followed by =, : or |. A call argument (f(a, kx_groups))
-  # is not either: the rest up to the brace may not hold an unbalanced paren.
+  # brace must not be followed by =, : or |, nor by `in` (for pattern in it),
+  # nor by ) and then one of those (if let Some(P { kx_groups, .. }) = x). A call
+  # argument (f(a, kx_groups)) is not either: the rest up to the brace may not
+  # hold an unbalanced paren. On the line of the opening brace the literal must open
+  # as `Name {`: a one-line use list (use a::{b, kx_groups};) opens after `::` and
+  # is not a site. A name alone on its line stays a site (RE2 cannot see the
+  # opener), so a multi-line use list is a known residual.
   - signatureId: rustls-kx-groups-shorthand
     type: regex
-    value: '(?:(?m:^)[ \t]*|[{,][ \t]*)\b(kx_groups)[ \t]*(?://[^\n]*)?\s*(?:,(?:[^{}()]|\([^()]*\)|\{[^{}]*\})*)?\}\s*[^=:|\s]'
+    value: '(?:[\w>][ \t]*\{(?:[^\n{}]*,)?|(?m:^))[ \t]*\b(kx_groups)[ \t]*(?://[^\n]*)?\s*(?:,(?:[^{}()]|\([^()]*\)|\{[^{}]*\})*)?\}\s*(?:[^=:|\s)i]|i(?:[^n]|n\w)|\)+\s*(?:[^=:|\s)i]|i(?:[^n]|n\w)))'
     role: tls-groups
     scope: file
     evidence:
