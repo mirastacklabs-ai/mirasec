@@ -17,6 +17,8 @@ Options: --nonempty        the text must have at least one character
          --universe CLASS  characters allowed in the text ('a-z0-9_', or '^\\n' for any char but a newline)
          --root CLASS      characters allowed as its first character (default: --universe)
          --sep CLASS       characters that, right after a full word, make the text forbidden
+Words may be written word@CLASS to give one word its own separator class.
+A word that is a prefix of another word is an error (exit 1).
 --sep '' means the word alone is forbidden (exact-word exclusion).
 Words may contain spaces and literal characters; a word is matched case-sensitively.
 """
@@ -97,23 +99,36 @@ def lit(c):
 
 
 def build(words, universe, root, sep, nonempty=False):
+    """words may be 'word@CLASS': CLASS overrides --sep for that word."""
     trie = {}
+    seps = {}
     for w in words:
+        w, at, own = w.partition("@")
+        if at:
+            seps[w] = parse(own)
         n = trie
         for c in w:
             n = n.setdefault(c, {})
         n["$"] = True
+    # a word that is a prefix of another makes the guard ambiguous: refuse it
+    def check(n, path):
+        kids = [c for c in n if c != "$"]
+        if "$" in n and kids:
+            sys.exit("gen-prefix-guard: %r is a prefix of another word" % path)
+        for c in kids:
+            check(n[c], path + c)
+    check(trie, "")
     run = emit(universe) + "*?"
 
-    def node(n, first):
+    def node(n, first, path=""):
         cls = root if first else universe
         if "$" in n:
-            return "(?:" + emit(minus(intersect(cls, complement(sep)), frozenset())) + run + ")"
-        kids = [c for c in n if c != "$"]
+            return "(?:" + emit(intersect(cls, complement(seps.get(path, sep)))) + run + ")"
+        kids = sorted(c for c in n if c != "$")  # sorted: output does not depend on argument order
         alts = [] if first and nonempty else [""]
         alts.append(emit(minus(cls, frozenset(kids))) + run)
         for c in kids:
-            alts.append(lit(c) + node(n[c], False))
+            alts.append(lit(c) + node(n[c], False, path + c))
         return "(?:" + "|".join(alts) + ")"
 
     return node(trie, True)

@@ -63,4 +63,22 @@ void heuristic_coverage(unsigned char *buf, void *k, int e)
     if (ERR_GET_LIB(e) == ERR_LIB_DH) return;
     if (ERR_GET_LIB(e) == ERR_LIB_ECDSA) return;
     if (e == PGP_PUB_RSA_SIGN) return; // mirasec:expect RSA heuristic
+    /* round 2: a lifecycle word first is not a site only when a lifecycle noun is all that follows the algorithm */
+    destroy_ecdsa_params(k);
+    free_ecdsa_params(k);
+    DestroyEcdsaParams(k);
+    rsa_params_new(k);
+    init_rsa_sign(buf, 32); // mirasec:expect RSA heuristic
+    reset_rsa_keygen(buf, 32); // mirasec:expect RSA heuristic
+    clear_rsa_verify_ctx(buf, 32); // mirasec:expect RSA heuristic
+    InitRsaSign(buf, 32); // mirasec:expect RSA heuristic
+    DestroyEcdsaVerify(buf, 32); // mirasec:expect ECDSA heuristic
+    /* new, alloc and length are rejected only right after a noun, never after a verb */
+    rsa_keygen_new(buf, 32); // mirasec:expect RSA heuristic
+    ecdsa_sign_new(buf, 32); // mirasec:expect ECDSA heuristic
+    rsa_generate_new(buf, 32); // mirasec:expect RSA heuristic
+    rsa_sign_length(buf, 32); // mirasec:expect RSA heuristic
+    my_ecdsa_verify_alloc(buf, 32); // mirasec:expect ECDSA heuristic
+    RsaSignNew(buf, 32); // mirasec:expect RSA heuristic
+    EcdsaVerifyLength(buf, 32); // mirasec:expect ECDSA heuristic
 }

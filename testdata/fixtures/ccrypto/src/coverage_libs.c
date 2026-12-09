@@ -36,6 +36,21 @@ static const unsigned long nss_list[] = { CKM_AES_CBC,
     CKM_DH_PKCS_DERIVE, // mirasec:expect DH
     CKM_RSA_PKCS_OAEP }; // mirasec:expect RSA
 
+/* round 2: the last list element, a call argument and a column-0 row are sites too */
+static const unsigned long nss_last[] = {
+    CKM_SHA_1,
+    CKM_RSA_PKCS // mirasec:expect RSA
+};
+void nss_args(void)
+{
+    PK11_Sign(key,
+        CKM_ECDSA); // mirasec:expect ECDSA
+}
+static const unsigned long nss_col0[] = {
+CKM_DSA_SHA1, // mirasec:expect DSA
+CKM_SHA_256
+};
+
 /* enum declarations are code points, not sites */
 enum { CKM_RSA_A, CKM_RSA_B };
 enum { CKM_ECDSA_Y = 0x1042, CKM_DSA_Z = 0x1043 };
