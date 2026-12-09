@@ -89,7 +89,7 @@ func TestClassifyTLSGroups(t *testing.T) {
 		{`GroupList,`, false, "TLS-KEX-CONFIGURABLE", []string{"GROUPLIST"}},
 	}
 	for _, c := range cases {
-		name, tokens := classifyTLSGroups(c.expr, c.quoted)
+		name, tokens := classifyTLSGroups(c.expr, c.quoted, "rust")
 		if name != c.name || !reflect.DeepEqual(tokens, c.tokens) {
 			t.Errorf("%s: got %q %v, want %q %v", c.expr, name, tokens, c.name, c.tokens)
 		}
@@ -125,13 +125,13 @@ func TestRustExternalKxImports(t *testing.T) {
 
 func TestClassifyTLSGroupsImportedList(t *testing.T) {
 	ext := map[string]bool{"DEFAULT_KX_GROUPS": true}
-	if name, _ := classifyTLSGroupsIn(`DEFAULT_KX_GROUPS.to_vec(),`, false, ext); name != "TLS-KEX-CONFIGURABLE" {
+	if name, _ := classifyTLSGroupsIn(`DEFAULT_KX_GROUPS.to_vec(),`, false, "rust", ext); name != "TLS-KEX-CONFIGURABLE" {
 		t.Errorf("imported DEFAULT_KX_GROUPS: got %q", name)
 	}
-	if name, _ := classifyTLSGroupsIn(`ALL_KX_GROUPS)`, false, ext); name != "" {
+	if name, _ := classifyTLSGroupsIn(`ALL_KX_GROUPS)`, false, "rust", ext); name != "" {
 		t.Errorf("in-repo ALL_KX_GROUPS: got %q", name)
 	}
-	if name, _ := classifyTLSGroupsIn(`crate::DEFAULT_KX_GROUPS)`, false, ext); name != "" {
+	if name, _ := classifyTLSGroupsIn(`crate::DEFAULT_KX_GROUPS)`, false, "rust", ext); name != "" {
 		t.Errorf("crate:: path is in-repo whatever the imports: got %q", name)
 	}
 }
@@ -140,24 +140,44 @@ func TestCleanGroupExpr(t *testing.T) {
 	cases := []struct {
 		in     string
 		quoted bool
+		lang   string
 		want   string
 	}{
-		{"pick(x) // X25519MLKEM768 first\n", false, "pick(x)"},
-		{"vec![\n X25519, // MLKEM768 later\n P256]", false, "vec![ X25519, P256]"},
-		{"&[X25519 /* , MLKEM768 */, P256]", false, "&[X25519 , P256]"},
-		{"a /* unterminated", false, "a"},
-		{`cfg.get("a//b") // c`, false, `cfg.get("a//b")`},
-		{"\"X25519:\" /* TODO add MLKEM */ \\\n          \"P-256\"", true, "X25519:P-256"},
-		{"\"X25519:\" // \"kyber\" later\n \"P-256\"", true, "X25519:P-256"},
-		{"\"X25519:\" + \"P-256\"", true, "X25519:P-256"},
-		{`'prime256v1'`, true, "prime256v1"},
-		{`X25519:P-256`, true, "X25519:P-256"}, // captured inside the quotes
-		{`"P-256\n"`, true, "P-256"},
-		{"`X25519\\nP-256`", true, `X25519\nP-256`}, // Go raw string: no escapes
-		{"\"a\\\"b\"", true, "a b"},
+		{"pick(x) // X25519MLKEM768 first\n", false, "", "pick(x)"},
+		{"vec![\n X25519, // MLKEM768 later\n P256]", false, "", "vec![ X25519, P256]"},
+		{"&[X25519 /* , MLKEM768 */, P256]", false, "", "&[X25519 , P256]"},
+		{"a /* unterminated", false, "", "a"},
+		{`cfg.get("a//b") // c`, false, "", `cfg.get("a//b")`},
+		{"\"X25519:\" /* TODO add MLKEM */ \\\n          \"P-256\"", true, "", "X25519:P-256"},
+		{"\"X25519:\" // \"kyber\" later\n \"P-256\"", true, "", "X25519:P-256"},
+		{"\"X25519:\" + \"P-256\"", true, "", "X25519:P-256"},
+		{`'prime256v1'`, true, "", "prime256v1"},
+		{`X25519:P-256`, true, "", "X25519:P-256"}, // captured inside the quotes
+		{`"P-256\n"`, true, "", "P-256"},
+		{"`X25519\\nP-256`", true, "", `X25519\nP-256`}, // Go raw string: no escapes
+		{"\"a\\\"b\"", true, "", "a b"},
+		// Rust lifetimes open no literal (N4); a char literal still does
+		{"foo(&'a x) // MLKEM768 first", false, "rust", "foo(&'a x)"},
+		{"foo(&'a x, &'b y) // MLKEM768", false, "rust", "foo(&'a x, &'b y)"},
+		{"Vec<&'static str>(x) // MLKEM768", false, "rust", "Vec<&'static str>(x)"},
+		{"f::<'a>(x) // MLKEM768", false, "rust", "f::<'a>(x)"},
+		{"pick('x', y) // MLKEM768", false, "rust", "pick('x', y)"},
+		{"pick('/', y) // MLKEM768", false, "rust", "pick('/', y)"},
+		// '#' line comments in Python, Ruby, shell and YAML; not in C or Go
+		{"pick(x) # X25519MLKEM768 first\n", false, "python", "pick(x)"},
+		{"[x, y] # MLKEM768\n+ z", false, "ruby", "[x, y] + z"},
+		{"groups=a # MLKEM768", false, "shell", "groups=a"},
+		{"\"X25519:\" # kyber768\n \"P-256\"", true, "python", "X25519:P-256"},
+		{`cfg("a#b") # MLKEM768`, false, "python", `cfg("a#b")`},
+		{"#define G X25519 // c", false, "c", "#define G X25519"},
+		{"a # b", false, "go", "a # b"},
+		{"a#b # c", false, "shell", "a#b"},
+		{"x=a#MLKEM768", false, "shell", "x=a#MLKEM768"},
+		{"#MLKEM768\nx", false, "yaml", "x"},
+		{"a #b", false, "YAML", "a"},
 	}
 	for _, c := range cases {
-		if got := cleanGroupExpr(c.in, c.quoted); got != c.want {
+		if got := cleanGroupExpr(c.in, c.quoted, c.lang); got != c.want {
 			t.Errorf("%q: got %q, want %q", c.in, got, c.want)
 		}
 	}
@@ -203,5 +223,32 @@ func TestDetector_TLSGroupsWithoutCaptureIsRejected(t *testing.T) {
 	dets := detectDir(t, []store.Signature{sig}, 1, map[string]string{"a.c": "SSL_CTX_set1_groups_list(c, \"X25519\");\n"})
 	if len(dets) != 0 {
 		t.Fatalf("a tls-groups pattern without capture group 1 must be rejected, got %+v", dets)
+	}
+}
+
+func TestClassifyTLSGroupsLifetimeComment(t *testing.T) {
+	// a lifetime must not open a literal that swallows the trailing comment
+	with, _ := classifyTLSGroups("foo(&'a x) // MLKEM768 first", false, "rust")
+	without, _ := classifyTLSGroups("foo(&'a x)", false, "rust")
+	if with != "TLS-KEX-CONFIGURABLE" || with != without {
+		t.Errorf("lifetime + comment: got %q, without comment %q", with, without)
+	}
+	// a '#' comment in Python does not decide the outcome
+	if got, _ := classifyTLSGroups("pick(g) # X25519MLKEM768 first\n", false, "python"); got != "TLS-KEX-CONFIGURABLE" {
+		t.Errorf("python # comment: got %q", got)
+	}
+}
+
+func TestClassifyTLSGroupsPlaceholdersRustOnly(t *testing.T) {
+	// the placeholder and in-repo list handling is Rust's; other languages keep the words
+	for _, e := range []string{"bool", "str", "usize,", "_", "String", "DEFAULT_KX_GROUPS,", "crate::DEFAULT_KX_GROUPS)"} {
+		for _, lang := range []string{"go", "c", "cpp", "java", "python", ""} {
+			if name, _ := classifyTLSGroups(e, false, lang); name != "TLS-KEX-CONFIGURABLE" {
+				t.Errorf("%s %q: got %q, want TLS-KEX-CONFIGURABLE", lang, e, name)
+			}
+		}
+		if name, _ := classifyTLSGroups(e, false, "rust"); name != "" {
+			t.Errorf("rust %q: got %q, want dropped", e, name)
+		}
 	}
 }

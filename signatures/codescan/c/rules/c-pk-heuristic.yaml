@@ -1,5 +1,6 @@
 signatureId: c-pk-heuristic
 version: "0.1.2"
+skipInStrings: true
 language: c
 description: "Name heuristics for custom public-key routines and algorithm constants (heuristic tier)"
 tags: [crypto,c,cpp,public-key,heuristic]

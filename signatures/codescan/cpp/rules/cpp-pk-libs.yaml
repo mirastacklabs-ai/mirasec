@@ -1,5 +1,6 @@
 signatureId: cpp-pk-libs
 version: "0.1.2"
+skipInStrings: true
 language: cpp
 description: "Public-key construction and key-generation sites of Crypto++ and Botan (C++ only). Declarations, parameters, fields and template arguments are not sites. Known limits: `using namespace CryptoPP;` unqualified names are not matched; a function declaration whose parameters are a single bare identifier looks like a construction."
 tags: [crypto,cpp,public-key]

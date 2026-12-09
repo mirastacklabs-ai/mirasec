@@ -1,5 +1,6 @@
 signatureId: c-pk-libs
 version: "0.1.2"
+skipInStrings: true
 language: c
 description: "Public-key APIs of libgcrypt, mbedTLS, GnuTLS, NSS and libsodium"
 tags: [crypto,c,cpp,public-key]

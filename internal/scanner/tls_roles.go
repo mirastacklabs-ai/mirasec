@@ -88,17 +88,20 @@ func tlsGroupTokens(expr string) []string {
 // name, or a reference to an in-repo list (delegatedGroups). An unquoted
 // expression starting with "=" is a list definition's initializer (the
 // definition rule captures from "="): it is a site and never a reference.
-func classifyTLSGroups(expr string, quoted bool) (name string, tokens []string) {
-	return classifyTLSGroupsIn(expr, quoted, nil)
+func classifyTLSGroups(expr string, quoted bool, lang string) (name string, tokens []string) {
+	return classifyTLSGroupsIn(expr, quoted, lang, nil)
 }
 
 // classifyTLSGroupsIn is classifyTLSGroups with the file's context: imported
 // holds the list names (DEFAULT_KX_GROUPS, ALL_KX_GROUPS) the file use-imports
 // from another crate (rustExternalKxImports). A bare reference to such a name
 // is not in-repo, so it stays a site.
-func classifyTLSGroupsIn(expr string, quoted bool, imported map[string]bool) (name string, tokens []string) {
-	expr = cleanGroupExpr(expr, quoted)
-	if !quoted {
+func classifyTLSGroupsIn(expr string, quoted bool, lang string, imported map[string]bool) (name string, tokens []string) {
+	lang = strings.ToLower(lang)
+	expr = cleanGroupExpr(expr, quoted, lang)
+	// the placeholder and in-repo list handling is Rust's: a Go or C expression
+	// that merely uses the words bool, str or DEFAULT_KX_GROUPS is an expression
+	if !quoted && lang == "rust" {
 		body := strings.TrimSpace(expr)
 		if !strings.HasPrefix(body, "=") {
 			// a field rule captures its closing delimiter; whitespace was collapsed
@@ -149,8 +152,20 @@ func classifyTLSGroupsIn(expr string, quoted bool, imported map[string]bool) (na
 // literals are kept, adjacent literals concatenated ("X25519:" /* x */ "P-256"
 // is X25519:P-256); a capture taken from inside the quotes is all literal. For
 // an unquoted capture, literals are kept with their quotes (a "//" inside one
-// is not a comment). Whitespace is collapsed to single spaces.
-func cleanGroupExpr(s string, quoted bool) string {
+// is not a comment). In Python, Ruby, shell and YAML a "#" starts a line
+// comment too. In Rust an unquoted lifetime ('a, 'static) opens no literal.
+// Whitespace is collapsed to single spaces.
+func cleanGroupExpr(s string, quoted bool, lang string) string {
+	lang = strings.ToLower(lang)
+	// hashComments: "#" starts a comment; hashNeedsSpace: only at the start of a
+	// line or after whitespace (shell and YAML: "a#b" is a word, not a comment)
+	hashComments, hashNeedsSpace := false, false
+	switch lang {
+	case "python", "ruby":
+		hashComments = true
+	case "shell", "yaml":
+		hashComments, hashNeedsSpace = true, true
+	}
 	if t := strings.TrimSpace(s); quoted && (t == "" || strings.IndexByte("\"'`", t[0]) < 0) {
 		return strings.Join(strings.Fields(s), " ")
 	}
@@ -158,6 +173,10 @@ func cleanGroupExpr(s string, quoted bool) string {
 	for i := 0; i < len(s); {
 		c := s[i]
 		switch {
+		case c == '\'' && !quoted && lang == "rust" && rustLifetimeAt(s, i):
+			// a lifetime is not a literal: it opens nothing and decides nothing
+			b.WriteByte(c)
+			i++
 		case c == '"' || c == '\'' || c == '`':
 			if !quoted {
 				b.WriteByte(c)
@@ -192,6 +211,13 @@ func cleanGroupExpr(s string, quoted bool) string {
 				i = len(s)
 			}
 			sep(&b, quoted)
+		case hashComments && c == '#' && (!hashNeedsSpace || i == 0 || strings.IndexByte(" \t\r\n", s[i-1]) >= 0):
+			if k := strings.IndexByte(s[i:], '\n'); k >= 0 {
+				i += k
+			} else {
+				i = len(s)
+			}
+			sep(&b, quoted)
 		case strings.HasPrefix(s[i:], "/*"):
 			if k := strings.Index(s[i+2:], "*/"); k >= 0 {
 				i += k + 4
@@ -211,6 +237,23 @@ func cleanGroupExpr(s string, quoted bool) string {
 		}
 	}
 	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+// rustLifetimeAt reports whether the quote at s[i] is a Rust lifetime ('a,
+// 'static, '_) rather than a char literal: an identifier follows and the quote
+// is not closed two bytes on ('a' is a char). After "&" or "<" an identifier
+// always makes it a lifetime.
+func rustLifetimeAt(s string, i int) bool {
+	if i+1 >= len(s) {
+		return false
+	}
+	if n := s[i+1]; n != '_' && (n < 'a' || n > 'z') && (n < 'A' || n > 'Z') {
+		return false
+	}
+	if i > 0 && (s[i-1] == '&' || s[i-1] == '<') {
+		return true
+	}
+	return i+2 >= len(s) || s[i+2] != '\''
 }
 
 // sep separates code tokens around a dropped comment or continuation; literal
@@ -277,7 +320,7 @@ func applyTLSRoles(dets []orderedDetection, lang, content string) []orderedDetec
 		case "tls-groups":
 			quoted, _ := od.det.Metadata["tlsQuoted"].(bool)
 			delete(od.det.Metadata, "tlsQuoted")
-			name, tokens := classifyTLSGroupsIn(od.det.ComponentName, quoted, imported)
+			name, tokens := classifyTLSGroupsIn(od.det.ComponentName, quoted, lang, imported)
 			if name == "" {
 				continue
 			}
