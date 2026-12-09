@@ -44,6 +44,12 @@ type ScanSummary struct {
 	// TruncatedPatterns and TruncatedFiles count the (pattern, file) pairs and
 	// the files that hit the per-file match cap.
 	TruncatedPatterns, TruncatedFiles int
+	// ExcludedFiles is how many files the user's exclusions skipped;
+	// ExcludeDirs and ExcludeExts are the effective user lists, and
+	// UnmatchedExcludes the entries that matched nothing ("dir x", "ext .y").
+	ExcludedFiles            int
+	ExcludeDirs, ExcludeExts []string
+	UnmatchedExcludes        []string
 	// Result is vulnerable | incomplete | no-vulnerable-findings.
 	Result string
 	// ByScope counts vulnerable findings per scope (source scans).
@@ -79,6 +85,8 @@ func (a *App) Summary(ctx context.Context, scanID uuid.UUID) (*ScanSummary, erro
 	s.Error, _ = job.Metadata["error"].(string)
 	s.DroppedMatches = droppedMatches(job.Metadata)
 	s.TruncatedPatterns, s.TruncatedFiles = truncationOf(job.Metadata)
+	s.ExcludedFiles, s.UnmatchedExcludes = exclusionStatsOf(job.Metadata)
+	s.ExcludeDirs, s.ExcludeExts = a.Config.Scan.ExcludeDirs, a.Config.Scan.ExcludeExts
 	s.Coverage = coverageOf(job.Metadata)
 	// only endpoint and network-discovery scans legitimately carry no coverage;
 	// anything else (an empty scan type runs as a source scan) is never complete
@@ -210,6 +218,24 @@ func truncationOf(md map[string]any) (patterns, files int) {
 	}
 	_ = json.Unmarshal(b, &ws)
 	return ws.Patterns, ws.Files
+}
+
+// exclusionStatsOf reads walkStats.skippedExcluded and excludeUnmatched.
+func exclusionStatsOf(md map[string]any) (skipped int, unmatched []string) {
+	raw, ok := md["walkStats"]
+	if !ok {
+		return 0, nil
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return 0, nil
+	}
+	var ws struct {
+		Skipped   int      `json:"skippedExcluded"`
+		Unmatched []string `json:"excludeUnmatched"`
+	}
+	_ = json.Unmarshal(b, &ws)
+	return ws.Skipped, ws.Unmatched
 }
 
 // coverageOf reads the scan's coverage from the job metadata, whether it is

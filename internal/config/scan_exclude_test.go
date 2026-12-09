@@ -50,3 +50,11 @@ func TestNormalizeExcludes(t *testing.T) {
 		t.Fatalf("%v %v %v", d, e, err)
 	}
 }
+
+func TestNormalizeExcludes_RejectsGlobCharsInDirs(t *testing.T) {
+	for _, d := range []string{"gen*", "a?", "[ab]"} {
+		if _, _, err := NormalizeExcludes([]string{d}, nil); err == nil || !strings.Contains(err.Error(), "exact") {
+			t.Errorf("%q: err = %v", d, err)
+		}
+	}
+}

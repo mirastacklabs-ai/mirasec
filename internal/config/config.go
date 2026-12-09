@@ -51,6 +51,9 @@ func NormalizeExcludes(dirs, exts []string) ([]string, []string, error) {
 		if strings.ContainsAny(d, `/\`) || d == "." || d == ".." {
 			return nil, nil, fmt.Errorf("exclude dir %q: want a directory name, not a path", d)
 		}
+		if strings.ContainsAny(d, "*?[") {
+			return nil, nil, fmt.Errorf("exclude dir %q: directory names are exact and case-sensitive (no *, ? or [ patterns)", d)
+		}
 		seen["d"+d] = true
 		od = append(od, d)
 	}

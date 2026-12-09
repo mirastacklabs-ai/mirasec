@@ -16,6 +16,7 @@ import (
 	uuid "github.com/gofrs/uuid/v5"
 	"github.com/mirastacklabs-ai/mirasec/internal/app"
 	"github.com/mirastacklabs-ai/mirasec/internal/config"
+	"github.com/mirastacklabs-ai/mirasec/internal/logging"
 	"github.com/mirastacklabs-ai/mirasec/internal/profile"
 	"github.com/mirastacklabs-ai/mirasec/internal/scan"
 	"github.com/mirastacklabs-ai/mirasec/internal/scanner"
@@ -49,6 +50,24 @@ exit codes: 0 no vulnerable findings and coverage complete, 1 vulnerable finding
   (a language in the scan has no public-key rules, or matches were dropped: not a clean result)`
 
 var scanUsage = fmt.Sprintf(scanUsageFmt, strings.Join(profile.IDs(), ", "))
+
+// configInsideTree reports whether the config file lies inside the scan root.
+func configInsideTree(cfgFile, root string) bool {
+	if cfgFile == "" {
+		return false
+	}
+	abs := func(p string) string {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			p = r
+		}
+		if r, err := filepath.Abs(p); err == nil {
+			p = r
+		}
+		return p
+	}
+	rel, err := filepath.Rel(abs(root), abs(cfgFile))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
 
 // listFlag is a repeatable string flag.
 type listFlag []string
@@ -107,7 +126,7 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	branch := fs.String("branch", "", "git branch (source scans of a git URL)")
 	profID := fs.String("profile", "", "deadline profile id: "+strings.Join(profile.IDs(), ", "))
 	sni := fs.String("sni", "", "TLS server name (endpoint scans)")
-	fs.Var((*listFlag)(&cf.ExcludeDirs), "exclude-dir", "skip directories with this name (source scans, repeatable)")
+	fs.Var((*listFlag)(&cf.ExcludeDirs), "exclude-dir", "skip directories with this exact, case-sensitive name (source scans, repeatable)")
 	fs.Var((*listFlag)(&cf.ExcludeExts), "exclude-ext", "skip files with this extension (source scans, repeatable)")
 	pos, err := parseInterspersed(fs, rest)
 	if err != nil {
@@ -172,6 +191,10 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	defer func() { _ = a.Close() }()
+	if kind == "source" && !isGitURL(target) && configInsideTree(a.ConfigFile, target) {
+		_, _ = fmt.Fprintf(stderr, "mirasec: warning: config file %s is inside the scanned tree; it applies to this scan, so check it is yours\n", a.ConfigFile)
+		logging.Logger.Warnw("config file inside the scanned tree", "config", a.ConfigFile, "root", target)
+	}
 
 	var id uuid.UUID
 	if kind == "source" {
@@ -316,6 +339,12 @@ func writeSummaryProfile(w io.Writer, s *app.ScanSummary, prof *profile.Profile)
 	}
 	if len(s.ByScope) > 0 {
 		_, _ = fmt.Fprintf(w, "by scope: main=%d test=%d vendored=%d\n", s.ByScope["main"], s.ByScope["test"], s.ByScope["vendored"])
+	}
+	if s.ExcludedFiles > 0 {
+		_, _ = fmt.Fprintf(w, "exclusions: %d files skipped (dirs %v, exts %v)\n", s.ExcludedFiles, s.ExcludeDirs, s.ExcludeExts)
+	}
+	if len(s.UnmatchedExcludes) > 0 {
+		_, _ = fmt.Fprintf(w, "exclusions matched nothing: %s\n", strings.Join(s.UnmatchedExcludes, ", "))
 	}
 	writeCoverage(w, s.Coverage)
 	if prof != nil {

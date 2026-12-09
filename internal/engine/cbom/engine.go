@@ -421,7 +421,18 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		{"name": "mirasec:walk.skippedLarge", "value": strconv.Itoa(ws.SkippedLarge)},
 		{"name": "mirasec:walk.skippedUnreadable", "value": strconv.Itoa(ws.SkippedUnreadable)},
 		{"name": "mirasec:walk.skippedSymlinks", "value": strconv.Itoa(ws.SkippedSymlinks)},
+		{"name": "mirasec:walk.skippedBuiltin", "value": strconv.Itoa(ws.SkippedBuiltin)},
+		{"name": "mirasec:walk.skippedExcluded", "value": strconv.Itoa(ws.SkippedExcluded)},
 		{"name": "mirasec:walk.truncatedMatches", "value": strconv.Itoa(ws.DroppedMatches)},
+		{"name": "mirasec:walk.truncatedPatterns", "value": strconv.Itoa(ws.TruncatedPatterns)},
+		{"name": "mirasec:walk.truncatedFiles", "value": strconv.Itoa(ws.TruncatedFiles)},
+	}
+	// the user's own exclusions (never the built-in skips) are part of the scan's scope
+	if len(c.ignoreDirs) > 0 {
+		props = appendJSONProp(props, "mirasec:scan.excludeDirs", c.ignoreDirs)
+	}
+	if len(c.ignoreExts) > 0 {
+		props = appendJSONProp(props, "mirasec:scan.excludeExts", c.ignoreExts)
 	}
 	if localPath != "" {
 		props = append(props, map[string]any{"name": "mirasec:source.name", "value": filepath.Base(localPath)})

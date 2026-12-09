@@ -37,9 +37,15 @@ type WalkStats struct {
 	SkippedLarge      int `json:"skippedLarge"`
 	SkippedUnreadable int `json:"skippedUnreadable"`
 	SkippedSymlinks   int `json:"skippedSymlinks"`
-	// SkippedExcluded counts files left out by an excluded extension (built-in
-	// documentation suffixes or --exclude-ext); they are not in Files.
+	// SkippedExcluded counts files that user exclusions (--exclude-dir,
+	// --exclude-ext, scan.excludeDirs/excludeExts) left out, including the files
+	// under an excluded directory; they are not in Files. SkippedBuiltin counts
+	// files left out by the built-in documentation suffixes (.md, .rst ...).
 	SkippedExcluded int `json:"skippedExcluded"`
+	SkippedBuiltin  int `json:"skippedBuiltin"`
+	// UnmatchedExcludes names the user exclusions that matched nothing
+	// ("dir gen", "ext .pb.go"), usually a typo.
+	UnmatchedExcludes []string `json:"excludeUnmatched,omitempty"`
 	// DroppedMatches counts matches the detector dropped at the per-file
 	// per-pattern cap or the per-scan cap (set by the detector).
 	DroppedMatches int `json:"droppedMatches"`
@@ -70,7 +76,13 @@ func WalkSourceWith(root string, opts WalkOptions, fn func(rel string, d fs.DirE
 			skipDirs[d] = true
 		}
 	}
-	skipExts := append([]string(nil), builtinSkipExts...)
+	var userDirs, userExts []string
+	matched := map[string]bool{}
+	for _, d := range opts.ExcludeDirs {
+		if d = strings.TrimSpace(d); d != "" {
+			userDirs = append(userDirs, d)
+		}
+	}
 	for _, e := range opts.ExcludeExts {
 		e = strings.ToLower(strings.TrimSpace(e))
 		if e == "" || e == "." {
@@ -79,16 +91,35 @@ func WalkSourceWith(root string, opts WalkOptions, fn func(rel string, d fs.DirE
 		if !strings.HasPrefix(e, ".") {
 			e = "." + e
 		}
-		skipExts = append(skipExts, e)
+		userExts = append(userExts, e)
 	}
-	excludedExt := func(name string) bool {
+	// extClass reports whether name is a built-in or a user-excluded file, and
+	// marks the user entries that matched it.
+	extClass := func(name string) (builtin, user bool) {
 		name = strings.ToLower(name)
-		for _, e := range skipExts {
+		for _, e := range builtinSkipExts {
 			if strings.HasSuffix(name, e) {
-				return true
+				builtin = true
 			}
 		}
-		return false
+		for _, e := range userExts {
+			if strings.HasSuffix(name, e) {
+				matched["ext "+e], user = true, true
+			}
+		}
+		return builtin, user
+	}
+	recordUnmatched := func() {
+		for _, d := range userDirs {
+			if !matched["dir "+d] {
+				st.UnmatchedExcludes = append(st.UnmatchedExcludes, "dir "+d)
+			}
+		}
+		for _, e := range userExts {
+			if !matched["ext "+e] {
+				st.UnmatchedExcludes = append(st.UnmatchedExcludes, "ext "+e)
+			}
+		}
 	}
 	// WalkDir does not descend into a symlinked root; resolve it first.
 	resolved, err := filepath.EvalSymlinks(root)
@@ -117,6 +148,14 @@ func WalkSourceWith(root string, opts WalkOptions, fn func(rel string, d fs.DirE
 		if d.IsDir() {
 			if skipDirs[d.Name()] {
 				st.SkippedDirs++
+				for _, u := range userDirs {
+					if u == d.Name() {
+						matched["dir "+u] = true
+						if !builtinSkipDirs[u] {
+							st.SkippedExcluded += countFiles(path)
+						}
+					}
+				}
 				return fs.SkipDir
 			}
 			return nil
@@ -124,8 +163,12 @@ func WalkSourceWith(root string, opts WalkOptions, fn func(rel string, d fs.DirE
 		if !d.Type().IsRegular() {
 			return nil
 		}
-		if excludedExt(d.Name()) {
-			st.SkippedExcluded++
+		if builtin, user := extClass(d.Name()); builtin || user {
+			if builtin {
+				st.SkippedBuiltin++
+			} else {
+				st.SkippedExcluded++
+			}
 			return nil
 		}
 		info, err := d.Info()
@@ -150,5 +193,18 @@ func WalkSourceWith(root string, opts WalkOptions, fn func(rel string, d fs.DirE
 		st.Files++
 		return fn(rel, d)
 	})
+	recordUnmatched()
 	return st, err
+}
+
+// countFiles counts the non-symlink files under dir (best effort).
+func countFiles(dir string) int {
+	n := 0
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			n++
+		}
+		return nil
+	})
+	return n
 }

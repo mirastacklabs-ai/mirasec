@@ -3,7 +3,10 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/mirastacklabs-ai/mirasec/internal/app"
 )
 
 // excludeTree holds one vulnerable file under gen/ and nothing else.
@@ -73,5 +76,43 @@ func TestCLI_ScanSource_ExcludeUsageErrors(t *testing.T) {
 	}
 	if code, _, _ := runArgs("scan", "endpoint", "127.0.0.1:1", "--exclude-dir", "x", "--data-dir", t.TempDir()); code != 2 {
 		t.Errorf("endpoint scans reject --exclude-dir: code=%d", code)
+	}
+}
+
+func TestWriteSummary_ReportsExclusions(t *testing.T) {
+	var b strings.Builder
+	writeSummary(&b, &app.ScanSummary{Status: "completed", ExcludedFiles: 9, ExcludeDirs: []string{"gen"}, ExcludeExts: []string{".pb.go"}, UnmatchedExcludes: []string{"dir ghost"}})
+	out := b.String()
+	if !strings.Contains(out, "exclusions: 9 files skipped (dirs [gen], exts [.pb.go])") || !strings.Contains(out, "matched nothing: dir ghost") {
+		t.Fatalf("summary: %q", out)
+	}
+	b.Reset()
+	writeSummary(&b, &app.ScanSummary{Status: "completed"})
+	if strings.Contains(b.String(), "exclusions") {
+		t.Fatalf("no exclusions, no line: %q", b.String())
+	}
+}
+
+func TestCLI_ScanSource_SarifShowsExclusions(t *testing.T) {
+	root := excludeTree(t)
+	code, out, errs := runArgs("scan", "source", root, "--data-dir", t.TempDir(), "--exclude-dir", "gen", "--format", "sarif")
+	if code != 0 || !strings.Contains(out, `"exclusions"`) || !strings.Contains(errs, "exclusions: 1 files skipped") {
+		t.Fatalf("code=%d stderr=%s sarif=%.400s", code, errs, out)
+	}
+}
+
+func TestCLI_ScanSource_WarnsWhenConfigInsideTree(t *testing.T) {
+	root := excludeTree(t)
+	cfg := filepath.Join(root, "mirasec.yaml")
+	if err := os.WriteFile(cfg, []byte("scan:\n  excludeDirs: [nope]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _, errs := runArgs("scan", "source", root, "--data-dir", t.TempDir(), "--config", cfg)
+	if !strings.Contains(errs, "inside the scanned tree") {
+		t.Fatalf("stderr: %s", errs)
+	}
+	_, _, errs = runArgs("scan", "source", root, "--data-dir", t.TempDir())
+	if strings.Contains(errs, "inside the scanned tree") {
+		t.Fatalf("false warning: %s", errs)
 	}
 }

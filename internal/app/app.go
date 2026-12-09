@@ -54,11 +54,13 @@ type Options struct {
 
 // App wires the store, bus, process manager and engines of one process.
 type App struct {
-	Config config.Config
-	Store  store.Store
-	Bus    *bus.Bus
-	PM     *scan.ProcessManager
-	Cache  cache.CacheClient // in-memory cache shared with the engines (used by the HTTP CBOM upload handler)
+	// ConfigFile is the config file in use, empty when running on defaults.
+	ConfigFile string
+	Config     config.Config
+	Store      store.Store
+	Bus        *bus.Bus
+	PM         *scan.ProcessManager
+	Cache      cache.CacheClient // in-memory cache shared with the engines (used by the HTTP CBOM upload handler)
 
 	eng     engine.Engine
 	pool    *endpoint.TLSConnPool
@@ -99,7 +101,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
 	}
-	a := &App{Config: cfg, Store: st}
+	a := &App{Config: cfg, Store: st, ConfigFile: cfgPath}
 	ok := false
 	defer func() {
 		if !ok {

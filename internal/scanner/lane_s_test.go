@@ -43,7 +43,7 @@ func TestWalkSourceWith_ExcludeDirsAndExts(t *testing.T) {
 		t.Fatalf("seen = %s, want %s", got, want)
 	}
 	// node_modules, .github and the two gen dirs
-	if st.SkippedDirs != 4 || st.Files != 2 || st.SkippedExcluded != 1 {
+	if st.SkippedDirs != 4 || st.Files != 2 || st.SkippedExcluded != 3 { // e.txt plus the two files under gen/
 		t.Fatalf("stats = %+v", st)
 	}
 
@@ -74,7 +74,9 @@ func javaRSA() map[string]string {
 }
 
 func rsaJavaSig() store.Signature {
-	return jcaSig("rsa-java", 0.8, `KeyPairGenerator\.getInstance\("(RSA)"\)`)
+	s := jcaSig("rsa-java", 0.8, `KeyPairGenerator\.getInstance\("(RSA)"\)`)
+	s.Tags = []string{PublicKeyTag}
+	return s
 }
 
 func TestDetector_ExcludeDirsAndExtsAreNotScannedOrCounted(t *testing.T) {
@@ -96,7 +98,7 @@ func TestDetector_ExcludeDirsAndExtsAreNotScannedOrCounted(t *testing.T) {
 	if len(dets) != 1 || dets[0].Evidence[0].File != filepath.Join(root, "a", "Main.java") {
 		t.Fatalf("detections = %+v", dets)
 	}
-	if d.WalkStats.Files != 1 || d.WalkStats.SkippedDirs != 1 || d.WalkStats.SkippedExcluded != 1 {
+	if d.WalkStats.Files != 1 || d.WalkStats.SkippedDirs != 1 || d.WalkStats.SkippedExcluded != 2 {
 		t.Fatalf("walk stats = %+v", d.WalkStats)
 	}
 	var javaFiles, baseJava int
@@ -180,5 +182,69 @@ func TestLazyLineIndex(t *testing.T) {
 	}
 	if l.get().lineText(content, 3) != "bb" {
 		t.Fatal("lineText")
+	}
+}
+
+func TestWalk_UserVsBuiltinSkipCounters(t *testing.T) {
+	root := writeFiles(t, map[string]string{
+		"main.go":      "package x",
+		"README.md":    "x",
+		"gen/a.go":     "package x",
+		"gen/sub/b.go": "package x",
+		"c.generated":  "x",
+	})
+	_, st := walkWith(t, root, WalkOptions{ExcludeDirs: []string{"gen", "nope"}, ExcludeExts: []string{".generated", ".zzz"}})
+	// user: 2 files under gen/ plus c.generated; built-in: README.md
+	if st.SkippedExcluded != 3 || st.SkippedBuiltin != 1 || st.Files != 1 {
+		t.Fatalf("stats = %+v", st)
+	}
+	if strings.Join(st.UnmatchedExcludes, ",") != "dir nope,ext .zzz" {
+		t.Fatalf("unmatched = %v", st.UnmatchedExcludes)
+	}
+}
+
+func TestDetector_ExclusionsShowInCoverageWithoutFlippingResult(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	old := logging.Logger
+	logging.Logger = zap.New(core).Sugar()
+	defer func() { logging.Logger = old }()
+	root := writeFiles(t, javaRSA())
+	d := NewCodescanDetector(&fakeStoreForDetector{sigs: []store.Signature{rsaJavaSig()}})
+	d.IgnoreDirs = []string{"gen", "ghost"}
+	d.IgnoreExts = []string{".generated"}
+	if _, err := d.Detect(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	want := "user exclusions skipped 2 files: dirs [gen ghost], exts [.generated]"
+	if d.Coverage.Overall != CoverageComplete || len(d.Coverage.Reasons) != 1 || d.Coverage.Reasons[0] != want {
+		t.Fatalf("coverage = %+v", d.Coverage)
+	}
+	var warned bool
+	for _, e := range logs.All() {
+		if strings.Contains(e.Message, "matched nothing") && strings.Contains(e.ContextMap()["exclusions"].([]any)[0].(string), "ghost") {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Fatalf("no unmatched-exclusion warning: %v", logs.All())
+	}
+	// no exclusions skipped anything: no reason
+	d = NewCodescanDetector(&fakeStoreForDetector{sigs: []store.Signature{rsaJavaSig()}})
+	d.IgnoreDirs = []string{"ghost"}
+	if _, err := d.Detect(t.Context(), root); err != nil || len(d.Coverage.Reasons) != 0 {
+		t.Fatalf("reasons = %v err %v", d.Coverage.Reasons, err)
+	}
+}
+
+// Truncation counts distinct (file, signature) pairs, not regexes.
+func TestDetector_TruncationDedupesPerFileAndSignature(t *testing.T) {
+	line := "KeyPairGenerator.getInstance(\"RSA\");\nKeyPairGenerator.getInstance(\"EC\");\n"
+	sig := jcaSig("two-re", 0.8, `KeyPairGenerator\.getInstance\("(RSA)"\)`, `KeyPairGenerator\.getInstance\("(EC)"\)`)
+	d := NewCodescanDetector(&fakeStoreForDetector{sigs: []store.Signature{sig}})
+	if _, err := d.Detect(t.Context(), writeFiles(t, map[string]string{"A.java": strings.Repeat(line, maxMatchesPerPattern+2)})); err != nil {
+		t.Fatal(err)
+	}
+	if d.WalkStats.TruncatedPatterns != 1 || d.WalkStats.TruncatedFiles != 1 || d.WalkStats.DroppedMatches != 4 {
+		t.Fatalf("stats = %+v", d.WalkStats)
 	}
 }

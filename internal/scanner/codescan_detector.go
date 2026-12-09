@@ -620,6 +620,9 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 				}
 			}
 			if len(truncSigs) > 0 {
+				// one pair per (file, signature), however many of its patterns hit the cap
+				sort.Strings(truncSigs)
+				truncSigs = slices.Compact(truncSigs)
 				mu.Lock()
 				trunc.patterns += len(truncSigs)
 				trunc.files++
@@ -695,6 +698,18 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	}
 	// coverage keys on the public-key tag of every loaded source-code signature
 	d.Coverage = buildCoverage(covCounter.by, sigs, d.WalkStats.DroppedMatches)
+	// A deliberate user exclusion does not make the scan incomplete, but it
+	// must be visible wherever coverage is shown.
+	if n := d.WalkStats.SkippedExcluded; n > 0 {
+		dirs, exts, err := config.NormalizeExcludes(d.IgnoreDirs, d.IgnoreExts)
+		if err != nil {
+			dirs, exts = d.IgnoreDirs, d.IgnoreExts
+		}
+		d.Coverage.Reasons = append(d.Coverage.Reasons, fmt.Sprintf("user exclusions skipped %d files: dirs %v, exts %v", n, dirs, exts))
+	}
+	if len(d.WalkStats.UnmatchedExcludes) > 0 {
+		logging.Logger.Warnw("codescan exclusions matched nothing", "exclusions", d.WalkStats.UnmatchedExcludes)
+	}
 	// workers finish in any order: sort so that equal scans give equal output
 	sort.SliceStable(dets, func(i, j int) bool {
 		a, b := dets[i], dets[j]

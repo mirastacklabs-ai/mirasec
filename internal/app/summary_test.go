@@ -193,3 +193,11 @@ func TestTruncationOf(t *testing.T) {
 		t.Fatalf("empty: %d %d", p, f)
 	}
 }
+
+func TestExclusionStatsOf(t *testing.T) {
+	md := map[string]any{"walkStats": map[string]any{"skippedExcluded": 7.0, "excludeUnmatched": []any{"dir x"}}}
+	n, un := exclusionStatsOf(md)
+	if n != 7 || len(un) != 1 || un[0] != "dir x" {
+		t.Fatalf("got %d %v", n, un)
+	}
+}

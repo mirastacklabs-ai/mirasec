@@ -308,3 +308,27 @@ func TestSARIF_TruncationProperty(t *testing.T) {
 		}
 	}
 }
+
+func TestSARIF_ExclusionsProperty(t *testing.T) {
+	doc, err := SARIFWithOptions(sample(), "1.0.0", Options{Exclusions: &Exclusions{Dirs: []string{"gen"}, Exts: []string{".pb.go"}, SkippedFiles: 12}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	validate(t, doc)
+	var log struct {
+		Runs []struct {
+			Properties map[string]any `json:"properties"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal(doc, &log); err != nil {
+		t.Fatal(err)
+	}
+	ex, _ := log.Runs[0].Properties["exclusions"].(map[string]any)
+	if ex["skippedFiles"] != float64(12) || len(ex["dirs"].([]any)) != 1 || ex["exts"].([]any)[0] != ".pb.go" {
+		t.Fatalf("exclusions = %v", log.Runs[0].Properties)
+	}
+	doc, _ = SARIFWithOptions(sample(), "1.0.0", Options{Exclusions: &Exclusions{}})
+	if strings.Contains(string(doc), "exclusions") {
+		t.Fatalf("empty exclusions must be omitted: %s", doc)
+	}
+}
