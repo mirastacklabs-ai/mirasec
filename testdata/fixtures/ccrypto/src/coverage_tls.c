@@ -22,4 +22,14 @@ void tls_coverage(SSL_CTX *ctx, const char *f, unsigned short *ids, int n)
                                   "brainpoolP512r1:P-224");
     SSL_CTX_set1_curves_list(ctx, "brainpoolP384r1"); // mirasec:expect TLS-KEX-CLASSICAL
     SSL_CTX_set1_groups_list(ctx, "secp256k1"); // mirasec:expect TLS-KEX-CLASSICAL
+    /* R-lane-C residuals: spaced and nested first arguments classify like the plain form */
+    SSL_CTX_set1_groups_list( ctx , "X25519"); // mirasec:expect TLS-KEX-CLASSICAL
+    SSL_set1_groups_list((ssl), "P-256:secp384r1"); // mirasec:expect TLS-KEX-CLASSICAL
+    SSL_CTX_set1_groups_list(s->ctx, "X25519:P-256"); // mirasec:expect TLS-KEX-CLASSICAL
+    SSL_CTX_set1_groups_list(((SSL_CTX *)(h->c)), "P-256"); // mirasec:expect TLS-KEX-CLASSICAL
+    SSL_CTX_set1_groups_list(((ssl)), "X25519MLKEM768:X25519"); // mirasec:safe TLS-KEX-HYBRID-MLKEM
+    SSL_CTX_set1_groups_list((SSL_CTX *) c, groups_cfg); // mirasec:expect TLS-KEX-CONFIGURABLE
+    SSL_CTX_set1_groups_list(((ssl)), "X25519:" EXTRA); // mirasec:expect TLS-KEX-CONFIGURABLE
+    SSL_set1_groups_list( ((SSL *)(c)) , cfg->groups); // mirasec:expect TLS-KEX-CONFIGURABLE
+    SSL_CTX_set1_curves_list( (((x))) , get_curves(a, b)); // mirasec:expect TLS-KEX-CONFIGURABLE
 }

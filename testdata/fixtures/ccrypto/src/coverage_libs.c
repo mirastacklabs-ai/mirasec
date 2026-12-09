@@ -30,6 +30,44 @@ static const struct { unsigned long mech; const char *name; } nss_table[] = {
     {CKM_DSA_KEY_PAIR_GEN, "dsa"}, // mirasec:expect DSA
 };
 
+/* NSS: a CKM_ name that starts a continuation line of a multi-line list is a site */
+static const unsigned long nss_list[] = { CKM_AES_CBC,
+    CKM_ECDSA, // mirasec:expect ECDSA
+    CKM_DH_PKCS_DERIVE, // mirasec:expect DH
+    CKM_RSA_PKCS_OAEP }; // mirasec:expect RSA
+
+/* round 2: the last list element, a call argument and a column-0 row are sites too */
+static const unsigned long nss_last[] = {
+    CKM_SHA_1,
+    CKM_RSA_PKCS // mirasec:expect RSA
+};
+void nss_args(void)
+{
+    PK11_Sign(key,
+        CKM_ECDSA); // mirasec:expect ECDSA
+}
+static const unsigned long nss_col0[] = {
+CKM_DSA_SHA1, // mirasec:expect DSA
+CKM_SHA_256
+};
+
+/* round 3: a name followed by | or == is a use; a single = (an enum value) is not */
+unsigned long nss_flags = CKM_AES_CBC |
+    CKM_ECDH1_DERIVE | extra_flags; // mirasec:expect ECDH
+int nss_cmp(unsigned long m)
+{
+    return (m ==
+        CKM_DH_PKCS_DERIVE == m); // mirasec:expect DH
+}
+
+/* enum declarations are code points, not sites */
+enum { CKM_RSA_A, CKM_RSA_B };
+enum { CKM_ECDSA_Y = 0x1042, CKM_DSA_Z = 0x1043 };
+enum nss_mech {
+    CKM_ECDH1_W = 0x1044,
+    CKM_DH_V = 0x1045
+};
+
 /* libsodium size getters are not sites */
 size_t sodium_sizes(void)
 {

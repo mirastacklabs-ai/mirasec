@@ -17,10 +17,11 @@ patterns:
       snippetLines: 2
     confidence: 0.8
 
+  # The first argument is any run of non-space tokens and parenthesised groups nested up to 4 deep, so `( ctx )`, `((ssl))`, `s->ctx` and `(SSL_CTX *) c` all classify like the plain form; two plain tokens separated by space (a prototype `SSL_CTX *ctx`) are not an argument.
   # literal concatenated with a macro or identifier: the identifier is the expression, so the list is configurable
   - signatureId: openssl-tls-tls-groups-concat
     type: regex
-    value: '\bSSL_(?:CTX_)?set1_(?:groups|curves)(?:_list)?\s*\(\s*(?:[^,;()\s%]|\([^()]*\))+\s*,\s*"[^"]*"\s*([A-Za-z_]\w*)'
+    value: '\bSSL_(?:CTX_)?set1_(?:groups|curves)(?:_list)?\s*\(\s*(?:[^,;()\s%]|\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\)[ \t]*)+\s*,\s*"[^"]*"\s*([A-Za-z_]\w*)'
     assetType: protocol
     usage: key_exchange
     role: tls-groups
@@ -32,7 +33,7 @@ patterns:
   # non-literal group list argument; literal arguments are handled by the groups-literal rule on the literal line
   - signatureId: openssl-tls-tls-groups-expr
     type: regex
-    value: '\bSSL_(?:CTX_)?set1_(?:groups|curves)(?:_list)?\s*\(\s*(?:[^,;()\s%]|\([^()]*\))+\s*,\s*([^)"\s%][^)]*)'
+    value: '\bSSL_(?:CTX_)?set1_(?:groups|curves)(?:_list)?\s*\(\s*(?:[^,;()\s%]|\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\)[ \t]*)+\s*,\s*([^)"\s%][^)]*)'
     assetType: protocol
     usage: key_exchange
     role: tls-groups
@@ -43,7 +44,7 @@ patterns:
 
   - signatureId: openssl-tls-tls-groups-ids
     type: regex
-    value: '\bSSL_(?:CTX_)?set1_group_ids\s*\(\s*(?:[^,;()\s%]|\([^()]*\))+\s*,\s*([^)%]+)'
+    value: '\bSSL_(?:CTX_)?set1_group_ids\s*\(\s*(?:[^,;()\s%]|\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\)[ \t]*)+\s*,\s*([^)%]+)'
     assetType: protocol
     usage: key_exchange
     role: tls-groups
