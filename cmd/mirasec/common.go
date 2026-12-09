@@ -12,6 +12,8 @@ import (
 type commonFlags struct {
 	DataDir    string
 	ConfigPath string
+	// ExcludeDirs and ExcludeExts are scan source's --exclude-dir/--exclude-ext.
+	ExcludeDirs, ExcludeExts []string
 }
 
 // bind registers --data-dir and --config on fs.
@@ -23,5 +25,5 @@ func (c *commonFlags) bind(fs *flag.FlagSet) {
 // newApp builds the shared App from the parsed flags. Use scan.DispatchInline
 // for mcp and scan, scan.DispatchQueue for serve. Callers must Close it.
 func (c *commonFlags) newApp(ctx context.Context, d scan.Dispatch) (*app.App, error) {
-	return app.New(ctx, app.Options{DataDir: c.DataDir, ConfigPath: c.ConfigPath, Dispatch: d})
+	return app.New(ctx, app.Options{DataDir: c.DataDir, ConfigPath: c.ConfigPath, ExcludeDirs: c.ExcludeDirs, ExcludeExts: c.ExcludeExts, Dispatch: d})
 }

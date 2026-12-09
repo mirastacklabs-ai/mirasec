@@ -422,3 +422,28 @@ func TestEngine_JVMCrypto_OccurrencesCoverEverySite(t *testing.T) {
 		t.Fatalf("occurrences differ.\n got:\n%s\nwant:\n%s", strings.Join(have, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+func TestEngine_UserExclusionsShowInBOMProperties(t *testing.T) {
+	scanID := uuid.NewV5(uuid.NamespaceDNS, "local-excl")
+	st := newSeededStore(t, scanID)
+	root, _ := filepath.Abs(fixtureCryptoApp)
+	eng := New(st, nil, "", WithIgnores([]string{"ghost"}, []string{".java"})).(*CBOMEngine)
+	if _, err := eng.ProcessScan(context.Background(), map[string]any{"path": root, "scanId": scanID.String(), "projectIdentifier": "p"}); err != nil {
+		t.Fatal(err)
+	}
+	env, _ := st.GetCBOM(context.Background(), scanID)
+	props := bomProps(env.CycloneDX)
+	if props["mirasec:walk.skippedExcluded"] != "3" || props["mirasec:scan.excludeDirs"] != `["ghost"]` || props["mirasec:scan.excludeExts"] != `[".java"]` {
+		t.Fatalf("exclusion props = %v", props)
+	}
+	if props["mirasec:walk.truncatedPatterns"] != "0" || props["mirasec:walk.truncatedFiles"] != "0" || props["mirasec:walk.skippedBuiltin"] != "0" {
+		t.Fatalf("truncation props = %v", props)
+	}
+	// no user lists: the list properties are absent, the count stays 0
+	scanID2 := uuid.NewV5(uuid.NamespaceDNS, "local-noexcl")
+	_, bom := runLocal(t, newSeededStore(t, scanID2), scanID2, root)
+	p2 := bomProps(bom)
+	if _, ok := p2["mirasec:scan.excludeDirs"]; ok || p2["mirasec:walk.skippedExcluded"] != "0" {
+		t.Fatalf("props = %v", p2)
+	}
+}

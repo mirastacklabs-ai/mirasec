@@ -78,17 +78,22 @@ type Options struct {
 	// SignaturesDir, when set (or via signatures.base_dir), overrides the
 	// embedded signatures with a directory holding codescan/ and endpointscan/.
 	SignaturesDir string
+	// ExcludeDirs and ExcludeExts add to scan.excludeDirs / scan.excludeExts
+	// of the config (the CLI's --exclude-dir and --exclude-ext).
+	ExcludeDirs, ExcludeExts []string
 	// Dispatch selects inline execution (mcp, scan) or the SQL queue (serve).
 	Dispatch scan.Dispatch
 }
 
 // App wires the store, bus, process manager and engines of one process.
 type App struct {
-	Config config.Config
-	Store  store.Store
-	Bus    *bus.Bus
-	PM     *scan.ProcessManager
-	Cache  cache.CacheClient // in-memory cache shared with the engines (used by the HTTP CBOM upload handler)
+	// ConfigFile is the config file in use, empty when running on defaults.
+	ConfigFile string
+	Config     config.Config
+	Store      store.Store
+	Bus        *bus.Bus
+	PM         *scan.ProcessManager
+	Cache      cache.CacheClient // in-memory cache shared with the engines (used by the HTTP CBOM upload handler)
 
 	eng     engine.Engine
 	pool    *endpoint.TLSConnPool
@@ -114,6 +119,13 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	exDirs, exExts, err := config.NormalizeExcludes(
+		append(append([]string(nil), cfg.Scan.ExcludeDirs...), opts.ExcludeDirs...),
+		append(append([]string(nil), cfg.Scan.ExcludeExts...), opts.ExcludeExts...))
+	if err != nil {
+		return nil, err
+	}
+	cfg.Scan.ExcludeDirs, cfg.Scan.ExcludeExts = exDirs, exExts
 	if cfg.Storage.NormalizedDriver() == "sqlite" && cfg.Storage.SQLite.Path == "" {
 		cfg.Storage.SQLite.Path = filepath.Join(dataDir, "mirasec.db")
 	}
@@ -122,7 +134,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
 	}
-	a := &App{Config: cfg, Store: st}
+	a := &App{Config: cfg, Store: st, ConfigFile: cfgPath}
 	ok := false
 	defer func() {
 		if !ok {
@@ -175,7 +187,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.Bus = bus.New(st.AppendEvent, 0)
 	memCache := cache.NewMemory(5*time.Minute, 10000)
 	a.Cache = memCache
-	a.eng = cbom.New(st, memCache, cfg.Quantum.PolicyPath)
+	a.eng = cbom.New(st, memCache, cfg.Quantum.PolicyPath, cbom.WithIgnores(cfg.Scan.ExcludeDirs, cfg.Scan.ExcludeExts))
 	a.PM = scan.NewProcessManager(a.eng, st, a.Bus, opts.Dispatch)
 	a.PM.SetLease(cfg.Storage.JobQueue.ClaimLease()) // every mode, so heartbeats match the lease
 	det := endpoint.NewEndpointDetector(st)

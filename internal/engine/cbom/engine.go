@@ -32,14 +32,29 @@ type CBOMEngine struct {
 	store      store.Store
 	cache      cache.CacheClient
 	policyPath string
+	// ignoreDirs and ignoreExts extend the built-in source-scan skips.
+	ignoreDirs, ignoreExts []string
+}
+
+// Option tunes a CBOMEngine.
+type Option func(*CBOMEngine)
+
+// WithIgnores adds directory names and file extensions that source scans skip
+// on top of the built-in lists. They come from mirasec's own config and flags.
+func WithIgnores(dirs, exts []string) Option {
+	return func(c *CBOMEngine) { c.ignoreDirs, c.ignoreExts = dirs, exts }
 }
 
 // analyzeCryptoAndQuantum removed; related logic is implemented inline in ProcessScan.
 
 // New constructs a CBOM engine. Pass a non-nil store to have the engine
 // persist canonical CBOM envelopes via the store API when they are produced.
-func New(s store.Store, c cache.CacheClient, policyPath string) engine.Engine {
-	return &CBOMEngine{scanner: scanner.NewManager(scanner.NewGoDetector(), scanner.NewPythonDetector()), store: s, cache: c, policyPath: policyPath}
+func New(s store.Store, c cache.CacheClient, policyPath string, opts ...Option) engine.Engine {
+	e := &CBOMEngine{scanner: scanner.NewManager(scanner.NewGoDetector(), scanner.NewPythonDetector()), store: s, cache: c, policyPath: policyPath}
+	for _, o := range opts {
+		o(e)
+	}
+	return e
 }
 
 func (c *CBOMEngine) Name() string { return "CBOMEngine" }
@@ -219,6 +234,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 	// scanID was parsed earlier (if provided) for deterministic bom-ref generation
 	cd := scanner.NewCodescanDetector(c.store)
 	cd.ArtifactDir = artifactDir
+	cd.IgnoreDirs, cd.IgnoreExts = c.ignoreDirs, c.ignoreExts
 	dets, derr := cd.Detect(ctx, tmp)
 	if derr != nil {
 		return "", derr
@@ -405,7 +421,18 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		{"name": "mirasec:walk.skippedLarge", "value": strconv.Itoa(ws.SkippedLarge)},
 		{"name": "mirasec:walk.skippedUnreadable", "value": strconv.Itoa(ws.SkippedUnreadable)},
 		{"name": "mirasec:walk.skippedSymlinks", "value": strconv.Itoa(ws.SkippedSymlinks)},
+		{"name": "mirasec:walk.skippedBuiltin", "value": strconv.Itoa(ws.SkippedBuiltin)},
+		{"name": "mirasec:walk.skippedExcluded", "value": strconv.Itoa(ws.SkippedExcluded)},
 		{"name": "mirasec:walk.truncatedMatches", "value": strconv.Itoa(ws.DroppedMatches)},
+		{"name": "mirasec:walk.truncatedPatterns", "value": strconv.Itoa(ws.TruncatedPatterns)},
+		{"name": "mirasec:walk.truncatedFiles", "value": strconv.Itoa(ws.TruncatedFiles)},
+	}
+	// the user's own exclusions (never the built-in skips) are part of the scan's scope
+	if len(c.ignoreDirs) > 0 {
+		props = appendJSONProp(props, "mirasec:scan.excludeDirs", c.ignoreDirs)
+	}
+	if len(c.ignoreExts) > 0 {
+		props = appendJSONProp(props, "mirasec:scan.excludeExts", c.ignoreExts)
 	}
 	if localPath != "" {
 		props = append(props, map[string]any{"name": "mirasec:source.name", "value": filepath.Base(localPath)})
