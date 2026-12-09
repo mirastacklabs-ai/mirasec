@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,8 +30,40 @@ import (
 	sigfs "github.com/mirastacklabs-ai/mirasec/signatures"
 )
 
-// retiredSignatureIDs are codescan signatures removed from the embedded set.
-var retiredSignatureIDs = []string{"manifest-gradle-gav"}
+// retiredSignatures are codescan signatures removed from the embedded set. A
+// stored signature is purged only while it still equals what the embedded set
+// shipped (isOurs); a user's signature that reuses the id is kept.
+var retiredSignatures = map[string]func(store.Signature) bool{
+	"manifest-gradle-gav": func(s store.Signature) bool {
+		// the row v0.1.0 seeded; TestRetiredPredicate_MatchesGoldenRow ties this to the shipped file
+		return s.Version == "" && s.Priority == 7 &&
+			s.Description == "Detect Gradle/Maven GAV-like entries in manifests/build files" &&
+			strings.Join(s.Tags, ",") == "manifest,gav" &&
+			s.PatternsJSON == gradleGAVPatterns
+	},
+}
+
+// gradleGAVPatterns is the stored patterns JSON of the shipped manifest-gradle-gav.
+const gradleGAVPatterns = `[{"signatureId":"gradle-gav-1","type":"manifest","value":"group:"},{"signatureId":"pom-gav-1","type":"manifest","value":"\u003cgroupId\u003e"}]`
+
+// purgeRetiredSignatures removes retired embedded signatures from data dirs of
+// older versions. The store has no metadata table to record "purge ran", so the
+// content check is the guard: once purged, nothing matches and no delete runs.
+func purgeRetiredSignatures(ctx context.Context, st store.Store) {
+	for id, isOurs := range retiredSignatures {
+		sig, err := st.GetSignature(ctx, id)
+		if err != nil {
+			logging.Logger.Warnw("look up retired signature", "id", id, "error", err)
+			continue
+		}
+		if sig == nil || !isOurs(*sig) {
+			continue
+		}
+		if err := st.DeleteSignature(ctx, id); err != nil {
+			logging.Logger.Warnw("delete retired signature", "id", id, "error", err)
+		}
+	}
+}
 
 // pageSize is the page used when draining paged store listings.
 const pageSize = 500
@@ -125,11 +158,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	}
 	if sigDir == "" {
 		// signatures retired from the embedded set must not survive in data dirs of older versions
-		for _, id := range retiredSignatureIDs {
-			if err := st.DeleteSignature(ctx, id); err != nil {
-				logging.Logger.Warnw("delete retired signature", "id", id, "error", err)
-			}
-		}
+		purgeRetiredSignatures(ctx, st)
 	}
 	if err := signatures.LoadQuantumSignatures(ctx, st); err != nil {
 		logging.Logger.Errorw("load quantum signatures; using hardcoded fallback", "error", err)

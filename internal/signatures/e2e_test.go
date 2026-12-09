@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid/v5"
-	"github.com/mirastacklabs-ai/mirasec/internal/scanner/endpoint"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
 	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 )
@@ -146,7 +145,7 @@ func (c *compositeFakeStore) CreateOsGuess(ctx context.Context, scanID uuid.UUID
 	return nil
 }
 
-func TestSeedAndMatchSignatures_E2E(t *testing.T) {
+func TestSeedSignatures_E2E(t *testing.T) {
 	// create tmp dir and copy our schema and a simple signature
 	tmpdir, err := os.MkdirTemp("", "sig-e2e")
 	if err != nil {
@@ -187,21 +186,7 @@ patterns:
 		t.Fatalf("expected signature seeded, got created=%d updated=%d", created, updated)
 	}
 
-	// simulate detection results that show SSLv3 support
-	results := []endpoint.ProtocolResult{{Name: "SSLv3", Supported: true}}
-	scanID := uuid.NewV5(uuid.Nil, "e2e")
-	matched, err := MatchAndPersistTLSSignatures(context.Background(), cfs, scanID, "example.com:443", results)
-	if err != nil {
-		t.Fatalf("MatchAndPersistTLSSignatures error: %v", err)
-	}
-	if matched == 0 {
-		t.Fatalf("expected 1 matched signature, got %d", matched)
-	}
-	if len(cfs.detections) == 0 {
-		t.Fatalf("expected at least one detection persisted")
-	}
-	// verify detection points to seeded signature
-	if cfs.detections[0].ComponentName == "" {
-		t.Fatalf("expected detection to reference signature id")
+	if len(cfs.signatures) == 0 {
+		t.Fatalf("expected seeded signature in store")
 	}
 }

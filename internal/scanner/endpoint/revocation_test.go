@@ -68,7 +68,7 @@ func TestCheckCRLDistributionPoints_NoCRL(t *testing.T) {
 	cert := generateSelfSignedCert(t)
 	leaf, _ := x509.ParseCertificate(cert.Certificate[0])
 	det := &EndpointDetector{timeout: 2 * time.Second}
-	res, err := det.CheckCRLDistributionPoints(context.Background(), leaf)
+	res, err := det.CheckCRLDistributionPoints(context.Background(), leaf, nil)
 	if err != nil {
 		t.Fatalf("CheckCRLDistributionPoints error: %v", err)
 	}
