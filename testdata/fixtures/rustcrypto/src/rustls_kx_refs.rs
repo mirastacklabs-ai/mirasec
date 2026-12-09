@@ -116,3 +116,32 @@ pub fn constructions(base: CryptoProvider, kx_groups: Vec<G>) {
     let b = CryptoProvider { kx_groups: vec![X25519], ..base }; // mirasec:expect TLS-KEX-CLASSICAL
     let c = CryptoProvider { kx_groups: my_groups(), ..base }; // mirasec:expect TLS-KEX-CONFIGURABLE
 }
+
+// Round 2: turbofish values, deeper nesting, several fields on a line, more patterns.
+pub fn round2(base: CryptoProvider, g: Vec<G>, tls12_cipher_suites: Vec<S>, kx_groups: Vec<G>, x: u8) {
+    let a = CryptoProvider { kx_groups: g.into_iter().collect::<Vec<_>>(), ..base }; // mirasec:expect TLS-KEX-CONFIGURABLE
+    let b = CryptoProvider { kx_groups: Vec::<_>::new(), ..base }; // mirasec:expect TLS-KEX-CONFIGURABLE
+    let c = CryptoProvider { kx_groups: Vec::from(&[X25519MLKEM768, X25519]), ..base }; // mirasec:safe TLS-KEX-HYBRID-MLKEM
+    let d = CryptoProvider {
+        kx_groups, // mirasec:expect TLS-KEX-CONFIGURABLE
+        cipher: f(g(x)),
+        ..base
+    };
+    let e = CryptoProvider {
+        kx_groups, // mirasec:expect TLS-KEX-CONFIGURABLE
+        hook: Arc::new(|x| { if x { f(x) } else { 0 } }),
+        ..base
+    };
+    let f = CryptoProvider {
+        tls12_cipher_suites, kx_groups, // mirasec:expect TLS-KEX-CONFIGURABLE
+        ..base
+    };
+    let _ = match p { CryptoProvider { kx_groups, .. } if kx_groups.is_empty() => 0, _ => 1 };
+    let _ = matches!(p, CryptoProvider { kx_groups, .. });
+    let (m, CryptoProvider { kx_groups, .. }) = pair;
+    let w = Outer { inner: CryptoProvider { kx_groups, .. }, x };
+    if let Some(CryptoProvider { kx_groups, .. }) = opt {}
+}
+
+// Known residuals (not matched by design, not markers): fn new(kx_groups: &[&dyn SupportedKxGroup]),
+// kx_groups: crate::groups::GroupList, kx_groups: usize and kx_groups: K read like values.

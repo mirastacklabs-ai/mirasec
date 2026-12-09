@@ -77,9 +77,12 @@ patterns:
   # name, a generic (<) or a lifetime (&'static) is a field declaration, not a
   # value. A reference to an in-repo DEFAULT_KX_GROUPS / ALL_KX_GROUPS is dropped
   # by the engine (its definition is the site); one through another crate stays.
+  # A turbofish (::<..>) is part of a value. Known residuals: a one-letter constant
+  # (kx_groups: K), a primitive or path type (usize, crate::GroupList) and a
+  # parameter `kx_groups: &dyn X` read as values (RE2 has no negation to tell them apart).
   - signatureId: rustls-kx-groups-field
     type: regex
-    value: '\bkx_groups\s*:\s*(?:Cow::\w+\(\s*)?(vec!\[[^\]]*\]|&?\[[^\]]*\]|&?\s*(?:[a-z_]|[A-Z][A-Z0-9_]+\b|[A-Z]\w*::)[^,{}\n;<]*[,}\n;])'
+    value: '\bkx_groups\s*:\s*(?:(?:Cow::\w+|Vec::from)\(\s*)?(vec!\[[^\]]*\]|&?\[[^\]]*\]|&?\s*(?:[a-z_]|[A-Z][A-Z0-9_]+\b|[A-Z]\w*::(?:<[^>\n]*>+::)?)(?:[^,{}\n;<]|::<[^>\n]*>+)*[,}\n;])'
     role: tls-groups
     scope: file
     evidence:
@@ -95,10 +98,12 @@ patterns:
   # hold an unbalanced paren. On the line of the opening brace the literal must open
   # as `Name {`: a one-line use list (use a::{b, kx_groups};) opens after `::` and
   # is not a site. A name alone on its line stays a site (RE2 cannot see the
-  # opener), so a multi-line use list is a known residual.
+  # opener), so a multi-line use list is a known residual. A bare `..` right
+  # before the closing brace is a pattern (a struct update needs `..expr`).
+  # Nesting of () and {} in the rest of the literal is read two levels deep.
   - signatureId: rustls-kx-groups-shorthand
     type: regex
-    value: '(?:[\w>][ \t]*\{(?:[^\n{}]*,)?|(?m:^))[ \t]*\b(kx_groups)[ \t]*(?://[^\n]*)?\s*(?:,(?:[^{}()]|\([^()]*\)|\{[^{}]*\})*)?\}\s*(?:[^=:|\s)i]|i(?:[^n]|n\w)|\)+\s*(?:[^=:|\s)i]|i(?:[^n]|n\w)))'
+    value: '(?:[\w>][ \t]*\{(?:[^\n{}]*,)?|(?m:^)(?:[ \t]*\w+[ \t]*,)*)[ \t]*\b(kx_groups)[ \t]*(?://[^\n]*)?\s*(?:,(?:[^{}()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|\{(?:[^{}]|\{[^{}]*\})*\})*(?:[^.{}()\s]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|\{(?:[^{}]|\{[^{}]*\})*\})|,)?\s*\}\s*(?:[^=:|\s)i]|i(?:[^n]|n\w)|\)+\s*(?:[^=:|\s)i]|i(?:[^n]|n\w)))'
     role: tls-groups
     scope: file
     evidence:
