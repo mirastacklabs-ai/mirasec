@@ -19,9 +19,58 @@ type Config struct {
 	Signatures SignaturesConfig `yaml:"signatures"`
 	Quantum    QuantumConfig    `yaml:"quantum"`
 	Scanning   ScanningConfig   `yaml:"scanning"`
+	// Scan holds source-scan ignore lists (see ScanConfig).
+	Scan ScanConfig `yaml:"scan"`
 	// Scanner contains runtime tuning and limits for the network discovery
 	// scanner engine (chunk sizes, concurrency limits, timeouts, etc.).
 	Scanner ScannerConfig `yaml:"scanner"`
+}
+
+// ScanConfig extends the built-in source-scan skips. It is read only from
+// mirasec's own config file, never from the scanned tree.
+type ScanConfig struct {
+	// ExcludeDirs are directory names (not paths) skipped at any depth, on top
+	// of the built-in list.
+	ExcludeDirs []string `yaml:"excludeDirs"`
+	// ExcludeExts are file name suffixes such as ".pb.go", matched
+	// case-insensitively; a missing leading dot is added.
+	ExcludeExts []string `yaml:"excludeExts"`
+}
+
+// NormalizeExcludes trims, de-duplicates and validates ignore lists. A
+// directory is a bare name (no separator, not "." or ".."); an extension gets
+// a leading dot and lower case. Empty entries are dropped.
+func NormalizeExcludes(dirs, exts []string) ([]string, []string, error) {
+	var od, oe []string
+	seen := map[string]bool{}
+	for _, d := range dirs {
+		d = strings.TrimSpace(d)
+		if d == "" || seen["d"+d] {
+			continue
+		}
+		if strings.ContainsAny(d, `/\`) || d == "." || d == ".." {
+			return nil, nil, fmt.Errorf("exclude dir %q: want a directory name, not a path", d)
+		}
+		seen["d"+d] = true
+		od = append(od, d)
+	}
+	for _, e := range exts {
+		e = strings.ToLower(strings.TrimSpace(e))
+		if e == "" || e == "." {
+			continue
+		}
+		if !strings.HasPrefix(e, ".") {
+			e = "." + e
+		}
+		if strings.ContainsAny(e, `/\`) {
+			return nil, nil, fmt.Errorf("exclude ext %q: want a file extension, not a path", e)
+		}
+		if !seen["e"+e] {
+			seen["e"+e] = true
+			oe = append(oe, e)
+		}
+	}
+	return od, oe, nil
 }
 
 // ScanningConfig contains runtime toggles for scanning behavior.
@@ -198,7 +247,20 @@ func Load(path string) (Config, error) {
 	default:
 		return cfg, fmt.Errorf("failed to read config %s: %w", path, err)
 	}
-	return cfg, applyEnv(&cfg)
+	return cfg, finish(&cfg)
+}
+
+// finish applies the environment overrides and normalises the ignore lists.
+func finish(cfg *Config) error {
+	if err := applyEnv(cfg); err != nil {
+		return err
+	}
+	var err error
+	cfg.Scan.ExcludeDirs, cfg.Scan.ExcludeExts, err = NormalizeExcludes(cfg.Scan.ExcludeDirs, cfg.Scan.ExcludeExts)
+	if err != nil {
+		return fmt.Errorf("config scan: %w", err)
+	}
+	return nil
 }
 
 // Resolve is like Load, but an empty path means defaults plus environment

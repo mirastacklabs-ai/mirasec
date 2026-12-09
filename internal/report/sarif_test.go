@@ -282,3 +282,29 @@ func TestSARIF_CoverageResultAndScopeProperties(t *testing.T) {
 		t.Fatalf("unexpected run properties: %s", out)
 	}
 }
+
+func TestSARIF_TruncationProperty(t *testing.T) {
+	doc, err := SARIFWithOptions(sample(), "1.0.0", Options{Truncation: &Truncation{Patterns: 3, Files: 2, DroppedMatches: 41}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	validate(t, doc)
+	var log struct {
+		Runs []struct {
+			Properties map[string]any `json:"properties"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal(doc, &log); err != nil {
+		t.Fatal(err)
+	}
+	tr, _ := log.Runs[0].Properties["truncation"].(map[string]any)
+	if tr["patterns"] != float64(3) || tr["files"] != float64(2) || tr["droppedMatches"] != float64(41) {
+		t.Fatalf("truncation = %v", log.Runs[0].Properties)
+	}
+	for _, o := range []Options{{}, {Truncation: &Truncation{}}} {
+		doc, _ = SARIFWithOptions(sample(), "1.0.0", o)
+		if strings.Contains(string(doc), "truncation") {
+			t.Fatalf("no drops, no truncation property: %s", doc)
+		}
+	}
+}

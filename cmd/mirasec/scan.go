@@ -15,6 +15,7 @@ import (
 
 	uuid "github.com/gofrs/uuid/v5"
 	"github.com/mirastacklabs-ai/mirasec/internal/app"
+	"github.com/mirastacklabs-ai/mirasec/internal/config"
 	"github.com/mirastacklabs-ai/mirasec/internal/profile"
 	"github.com/mirastacklabs-ai/mirasec/internal/scan"
 	"github.com/mirastacklabs-ai/mirasec/internal/scanner"
@@ -38,6 +39,8 @@ flags (all scans):
   --force           overwrite --out if it exists
   --profile ID      show the deadline each finding has under a jurisdiction profile (%s)
   --timeout D       give up after D (default 30m)
+  --exclude-dir N   (source) skip directories named N at any depth; repeatable, adds to config scan.excludeDirs
+  --exclude-ext E   (source) skip files ending in E (".pb.go", "txt"); repeatable, adds to config scan.excludeExts
   --data-dir DIR    database directory
   --config FILE     config file
 
@@ -46,6 +49,12 @@ exit codes: 0 no vulnerable findings and coverage complete, 1 vulnerable finding
   (a language in the scan has no public-key rules, or matches were dropped: not a clean result)`
 
 var scanUsage = fmt.Sprintf(scanUsageFmt, strings.Join(profile.IDs(), ", "))
+
+// listFlag is a repeatable string flag.
+type listFlag []string
+
+func (l *listFlag) String() string     { return strings.Join(*l, ",") }
+func (l *listFlag) Set(v string) error { *l = append(*l, v); return nil }
 
 // parseInterspersed parses flags that may appear before or after positionals.
 func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
@@ -98,6 +107,8 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	branch := fs.String("branch", "", "git branch (source scans of a git URL)")
 	profID := fs.String("profile", "", "deadline profile id: "+strings.Join(profile.IDs(), ", "))
 	sni := fs.String("sni", "", "TLS server name (endpoint scans)")
+	fs.Var((*listFlag)(&cf.ExcludeDirs), "exclude-dir", "skip directories with this name (source scans, repeatable)")
+	fs.Var((*listFlag)(&cf.ExcludeExts), "exclude-ext", "skip files with this extension (source scans, repeatable)")
 	pos, err := parseInterspersed(fs, rest)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -112,6 +123,26 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	target := pos[0]
 	if *format != "cbom" && *format != "sarif" {
 		_, _ = fmt.Fprintf(stderr, "mirasec: unknown --format %q (want cbom or sarif)\n", *format)
+		return 2
+	}
+	if kind != "source" && (len(cf.ExcludeDirs) > 0 || len(cf.ExcludeExts) > 0) {
+		_, _ = fmt.Fprintln(stderr, "mirasec: --exclude-dir and --exclude-ext only apply to source scans")
+		return 2
+	}
+	for _, v := range cf.ExcludeDirs {
+		if strings.TrimSpace(v) == "" {
+			_, _ = fmt.Fprintln(stderr, "mirasec: --exclude-dir needs a directory name")
+			return 2
+		}
+	}
+	for _, v := range cf.ExcludeExts {
+		if strings.TrimSpace(v) == "" {
+			_, _ = fmt.Fprintln(stderr, "mirasec: --exclude-ext needs an extension")
+			return 2
+		}
+	}
+	if _, _, err := config.NormalizeExcludes(cf.ExcludeDirs, cf.ExcludeExts); err != nil {
+		_, _ = fmt.Fprintf(stderr, "mirasec: %v\n", err)
 		return 2
 	}
 	if *format == "sarif" && kind != "source" {
@@ -275,6 +306,9 @@ func writeSummaryProfile(w io.Writer, s *app.ScanSummary, prof *profile.Profile)
 	}
 	if s.DroppedMatches > 0 {
 		_, _ = fmt.Fprintf(w, "; %d matches dropped at the scan caps", s.DroppedMatches)
+		if s.TruncatedPatterns > 0 {
+			_, _ = fmt.Fprintf(w, " (%d patterns capped in %d files)", s.TruncatedPatterns, s.TruncatedFiles)
+		}
 	}
 	_, _ = fmt.Fprintln(w)
 	if s.Result != "" {

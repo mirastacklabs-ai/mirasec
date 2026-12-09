@@ -251,6 +251,16 @@ mirasec scan endpoint example.com:443 --out cbom.json
 
 Add `--profile <id>` to show each finding's migration deadline under a jurisdiction (`nist-ir8547`, `us-eo14412`, `uk-ncsc`, `eu`, `ca-cccs`). The dates and quotes are in [docs/deadlines.md](docs/deadlines.md).
 
+Skip more of a source tree with `--exclude-dir <name>` and `--exclude-ext <.ext>` (both repeatable; a name matches a directory at any depth, an extension is a case-insensitive file-name suffix such as `.pb.go`). They add to the built-in skips (`.git`, `.github`, `node_modules`, `build`, `dist`, `target`, virtualenvs and similar, plus `.md`, `.markdown`, `.rst` files). The same lists can be set for every scan, including the MCP `scan_source` tool and the HTTP API, in mirasec's own config file (`<data-dir>/config.yaml` or `--config`), never in a file inside the scanned tree:
+
+```yaml
+scan:
+  excludeDirs: [generated, third_party]
+  excludeExts: [.pb.go, .min.js]
+```
+
+Excluded files are not scanned and do not count towards coverage. When a pattern hits the 200-matches-per-file cap, one log line per scan reports the count and a few `file:signature` examples; the SARIF `run.properties.truncation` (`patterns`, `files`, `droppedMatches`) carries the same totals when matches were dropped.
+
 `mirasec scan` runs one scan in-process and writes the CBOM JSON to `--out`, or to stdout if `--out` is not given. A short summary goes to stderr. Exit codes:
 
 | Code | Meaning |

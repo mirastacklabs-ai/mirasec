@@ -144,6 +144,9 @@ func sarifDocument(ctx context.Context, a *app.App, scanID uuid.UUID, root strin
 		if sum.Coverage != nil {
 			opts.Coverage = sum.Coverage
 		}
+		if sum.DroppedMatches > 0 {
+			opts.Truncation = &report.Truncation{Patterns: sum.TruncatedPatterns, Files: sum.TruncatedFiles, DroppedMatches: sum.DroppedMatches}
+		}
 	}
 	if prof != nil {
 		opts.Profile, opts.ProfileScope = prof.ID, prof.Scope

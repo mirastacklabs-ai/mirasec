@@ -49,6 +49,16 @@ type Options struct {
 	// run properties; Coverage is any JSON-encodable coverage report.
 	Result   string
 	Coverage any
+	// Truncation, when it records dropped matches, becomes run.properties.truncation.
+	Truncation *Truncation
+}
+
+// Truncation summarises matches a source scan dropped at the per-file cap or
+// the per-scan cap: (pattern, file) pairs capped, distinct files, matches lost.
+type Truncation struct {
+	Patterns       int `json:"patterns"`
+	Files          int `json:"files"`
+	DroppedMatches int `json:"droppedMatches"`
 }
 
 const (
@@ -204,6 +214,9 @@ func SARIFWithOptions(findings []Finding, toolVersion string, opts Options) ([]b
 	}
 	if opts.Coverage != nil {
 		run.Properties["coverage"] = opts.Coverage
+	}
+	if t := opts.Truncation; t != nil && t.DroppedMatches > 0 {
+		run.Properties["truncation"] = t
 	}
 	if len(run.Properties) == 0 {
 		run.Properties = nil

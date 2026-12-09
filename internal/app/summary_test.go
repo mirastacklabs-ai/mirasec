@@ -183,3 +183,13 @@ func TestSummary_SourceScanWithoutCoverageIsIncomplete(t *testing.T) {
 		t.Errorf("coverage = %+v", s.Coverage)
 	}
 }
+
+func TestTruncationOf(t *testing.T) {
+	md := map[string]any{"walkStats": map[string]any{"droppedMatches": 9.0, "truncatedPatterns": 3.0, "truncatedFiles": 2.0}}
+	if p, f := truncationOf(md); p != 3 || f != 2 {
+		t.Fatalf("got %d %d", p, f)
+	}
+	if p, f := truncationOf(map[string]any{}); p != 0 || f != 0 {
+		t.Fatalf("empty: %d %d", p, f)
+	}
+}

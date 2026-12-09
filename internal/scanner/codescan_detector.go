@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -347,40 +348,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	// Ignore lists come only from mirasec itself (IgnoreDirs/IgnoreExts) and
 	// built-in defaults. The scanned tree and the process cwd are untrusted: a
 	// config.yaml there must never change what is scanned.
-	defaultDirs := []string{".git", ".github", ".gitlab", "node_modules", "__pycache__", "dist", "target", "build"}
-	defaultExts := []string{".md", ".markdown", ".rst"}
-
-	// construct lookup maps merging defaults with config values
-	ignoreDirs := make(map[string]bool)
-	ignoreExts := make(map[string]bool)
-	for _, d := range defaultDirs {
-		ignoreDirs[d] = true
-	}
-	for _, e := range defaultExts {
-		ignoreExts[e] = true
-	}
-	for _, d := range d.IgnoreDirs {
-		if d != "" {
-			ignoreDirs[d] = true
-		}
-	}
-	for _, e := range d.IgnoreExts {
-		if !strings.HasPrefix(e, ".") {
-			e = "." + e
-		}
-		ignoreExts[strings.ToLower(e)] = true
-	}
-
-	ws, walkErr := WalkSource(root, func(rel string, _ fs.DirEntry) error {
-		// extra, configurable ignore lists on top of WalkSource's built-ins
-		for _, part := range strings.Split(filepath.ToSlash(filepath.Dir(rel)), "/") {
-			if ignoreDirs[part] {
-				return nil
-			}
-		}
-		if ignoreExts[strings.ToLower(filepath.Ext(rel))] {
-			return nil
-		}
+	ws, walkErr := WalkSourceWith(root, WalkOptions{ExcludeDirs: d.IgnoreDirs, ExcludeExts: d.IgnoreExts}, func(rel string, _ fs.DirEntry) error {
 		path := filepath.Join(root, rel)
 		filePaths = append(filePaths, path)
 		relOf[path] = filepath.ToSlash(rel)
@@ -406,6 +374,11 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 	var fileLangMu sync.RWMutex
 	var dets []orderedDetection
 	var dropped atomic.Int64
+	// truncation aggregates the per-file cap hits for one log line per scan
+	var trunc struct {
+		patterns, files int
+		examples        []string // "file:signature" for every pair, sorted for the log
+	}
 	covCounter := newCoverageCounter()
 	// add appends a detection unless 4x the per-scan cap is reached (then it is
 	// counted as dropped); the cap itself is applied after the walk, main first.
@@ -482,11 +455,12 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 			finalLang := fileLang[path]
 			fileLangMu.RUnlock()
 			covCounter.add(finalLang, Scope(relOf[path]), content)
-			lineIdx := newLineIndex(content)
+			lineIdx := newLazyLineIndex(content) // built at the first match
 			hintSeen := map[string]bool{}
 			var strGuard *stringGuard // the file's C/C++ string literals, shared by every skipInStrings signature
 			// regex matches are buffered per file for the TLS post-pass
 			var fileBuf []orderedDetection
+			var truncSigs []string // signatures whose pattern hit the cap in this file
 			for _, p := range patterns {
 				logging.Logger.Debugw("evaluating file against signature", "signature", p.sig.ID, "file", path)
 				// language filtering: skip signatures that target a different language
@@ -507,8 +481,8 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						line, offset := 0, 0
 						snippet := m
 						if idx := strings.Index(content, m); idx >= 0 {
-							line, offset = lineIdx.pos(idx)
-							snippet = lineIdx.lineText(content, idx)
+							line, offset = lineIdx.get().pos(idx)
+							snippet = lineIdx.get().lineText(content, idx)
 						}
 						det := models.Detection{
 							ID:            uuid.Must(uuid.NewV4()),
@@ -563,7 +537,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						}
 						dropped.Add(int64(over))
 						all = all[:maxMatchesPerPattern]
-						logging.Logger.Warnw("codescan match limit reached", "signature", p.sig.ID, "file", path, "limit", maxMatchesPerPattern)
+						truncSigs = append(truncSigs, p.sig.ID)
 					}
 					for _, idxs := range all {
 						compName := ""
@@ -597,10 +571,10 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 							hintSeen[p.sig.ID] = true
 							compName = p.sig.ID
 						}
-						if isCommentLine(detLang, lineIdx, content, idxs[0]) {
+						if isCommentLine(detLang, lineIdx.get(), content, idxs[0]) {
 							continue
 						}
-						line, offset := lineIdx.pos(idxs[0])
+						line, offset := lineIdx.get().pos(idxs[0])
 						det := models.Detection{
 							ID:            uuid.Must(uuid.NewV4()),
 							ScanID:        uuid.Nil,
@@ -612,7 +586,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 								LineStart: line,
 								LineEnd:   line,
 								Offset:    offset,
-								Snippet:   lineIdx.lineText(content, idxs[0]),
+								Snippet:   lineIdx.get().lineText(content, idxs[0]),
 							}},
 							Confidence: cp.confidence,
 						}
@@ -644,6 +618,15 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 						logging.Logger.Debugw("codescan regex match", "signature", p.sig.ID, "file", path, "regex", cp.re.String(), "detected", compName, "line", line, "offset", offset)
 					}
 				}
+			}
+			if len(truncSigs) > 0 {
+				mu.Lock()
+				trunc.patterns += len(truncSigs)
+				trunc.files++
+				for _, id := range truncSigs {
+					trunc.examples = append(trunc.examples, relOf[path]+":"+id)
+				}
+				mu.Unlock()
 			}
 			for _, od := range applyTLSRoles(fileBuf, finalLang, content) {
 				add(od)
@@ -702,6 +685,14 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 		dets = dets[:maxDetectionsPerScan]
 	}
 	d.WalkStats.DroppedMatches = int(dropped.Load())
+	d.WalkStats.TruncatedPatterns, d.WalkStats.TruncatedFiles = trunc.patterns, trunc.files
+	if trunc.patterns > 0 {
+		sort.Strings(trunc.examples)
+		trunc.examples = slices.Compact(trunc.examples)
+		logging.Logger.Warnw("codescan match limit reached",
+			"patterns", trunc.patterns, "files", trunc.files, "dropped", d.WalkStats.DroppedMatches,
+			"limit", maxMatchesPerPattern, "examples", trunc.examples[:min(len(trunc.examples), truncExamples)])
+	}
 	// coverage keys on the public-key tag of every loaded source-code signature
 	d.Coverage = buildCoverage(covCounter.by, sigs, d.WalkStats.DroppedMatches)
 	// workers finish in any order: sort so that equal scans give equal output
@@ -735,6 +726,9 @@ const signaturePage = 500
 // maxMatchesPerPattern caps matches per pattern per file; the excess is counted
 // in WalkStats.DroppedMatches.
 const maxMatchesPerPattern = 200
+
+// truncExamples is how many file:signature pairs the truncation log line names.
+const truncExamples = 5
 
 // maxDetectionsPerScan caps the detections of one scan (a variable so tests can
 // lower it); further matches are counted in WalkStats.DroppedMatches.
@@ -770,6 +764,23 @@ type orderedDetection struct {
 	det     models.Detection
 	sigID   string
 	pattern int
+}
+
+// lazyLineIndex builds a file's line index at the first match, so files
+// without matches never pay for it.
+type lazyLineIndex struct {
+	content string
+	idx     lineIndex
+	built   bool
+}
+
+func newLazyLineIndex(content string) *lazyLineIndex { return &lazyLineIndex{content: content} }
+
+func (l *lazyLineIndex) get() lineIndex {
+	if !l.built {
+		l.idx, l.built = newLineIndex(l.content), true
+	}
+	return l.idx
 }
 
 // newLineIndex indexes the newline positions of content once per file so that
