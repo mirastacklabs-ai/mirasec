@@ -1,6 +1,7 @@
 package scanner
 
 import (
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -28,8 +29,15 @@ func guardsStrings(lang string) bool {
 	return false
 }
 
-func newStringGuard(content string) *stringGuard {
-	return &stringGuard{content: content, spans: cStringSpans(content)}
+// rawStringsIn reports whether raw strings (R"(...)") are lexed in a file of
+// lang at path: they are C++ only, and a .h header may be either language.
+// In C, R"( is a macro R followed by a plain literal.
+func rawStringsIn(lang, path string) bool {
+	return strings.EqualFold(lang, "cpp") || strings.EqualFold(filepath.Ext(path), ".h")
+}
+
+func newStringGuard(content string, raw bool) *stringGuard {
+	return &stringGuard{content: content, spans: cStringSpans(content, raw)}
 }
 
 // inside reports whether the match [start, end) lies in a string literal: the
@@ -63,12 +71,14 @@ func (g *stringGuard) keep(all [][]int) [][]int {
 // char literals ('x', an escaped quote, 'ab') and preprocessing numbers (so the digit
 // separator in 1'000'000 opens no char literal). A "..." literal honours
 // backslash escapes and backslash-newline continuation and may carry an
-// encoding prefix (u8, u, U, L); a raw string R"delim(...)delim" (also u8R, uR,
-// UR, LR) runs to its closing delimiter across lines. A plain literal still
+// encoding prefix (u8, u, U, L). When raw is set (C++), a raw string
+// R"delim(...)delim" (also u8R, uR, UR, LR) runs to its closing delimiter
+// across lines; finding closers is linear overall. A plain literal still
 // open at a newline closes there, so a lexing error never spreads past its
 // line. Comments are not spans.
-func cStringSpans(s string) []literalSpan {
+func cStringSpans(s string, raw bool) []literalSpan {
 	var out []literalSpan
+	var closers rawClosers
 	n := len(s)
 	for i := 0; i < n; {
 		c := s[i]
@@ -86,6 +96,7 @@ func cStringSpans(s string) []literalSpan {
 			out = append(out, literalSpan{open: i, close: closeAt})
 			i = next
 		case c == '\'':
+			// an apostrophe in prose (#error don't) skips to the next ' on its line: bounded, and it errs to reporting
 			i, _ = quotedEnd(s, i, '\'')
 		case c >= '0' && c <= '9':
 			i = ppNumberEnd(s, i)
@@ -94,10 +105,10 @@ func cStringSpans(s string) []literalSpan {
 			for j < n && isIdentByte(s[j]) {
 				j++
 			}
-			if j < n && s[j] == '"' {
+			if raw && j < n && s[j] == '"' {
 				switch s[i:j] {
 				case "R", "u8R", "uR", "UR", "LR":
-					if next, closeAt, ok := rawStringEnd(s, j); ok {
+					if next, closeAt, ok := closers.end(s, j); ok {
 						out = append(out, literalSpan{open: j, close: closeAt})
 						j = next
 					}
@@ -178,24 +189,61 @@ func ppNumberEnd(s string, i int) int {
 	return j
 }
 
-// rawStringEnd scans a raw string whose quote is at s[q] (R"delim(...)delim").
-// It returns the index after it, the index of its closing quote, and false when
+// rawClosers finds raw-string closers without rescanning the file per opener:
+// on first use it indexes every possible closer )delim" by its delimiter (a
+// quote has at most one, back to the nearest ')'), then each opener is a
+// binary search. Unclosed openers cost O(log n), not a scan to the end.
+type rawClosers map[string][]int
+
+// end scans a raw string whose quote is at s[q] (R"delim(...)delim"). It
+// returns the index after it, the index of its closing quote, and false when
 // the delimiter is malformed or the string never closes; the quote is then
 // lexed as a plain literal, which closes at the end of its line.
-func rawStringEnd(s string, q int) (next, closeAt int, ok bool) {
-	for p := q + 1; p < len(s) && p-q-1 <= 16; p++ {
-		switch s[p] {
-		case '(':
-			end := ")" + s[q+1:p] + "\""
-			k := strings.Index(s[p+1:], end)
-			if k < 0 {
-				return 0, 0, false
-			}
-			closeAt = p + 1 + k + len(end) - 1
-			return closeAt + 1, closeAt, true
-		case ' ', ')', '\\', '\t', '\v', '\f', '\r', '\n', '"':
+func (c *rawClosers) end(s string, q int) (next, closeAt int, ok bool) {
+	p := q + 1
+	for ; p < len(s) && s[p] != '('; p++ {
+		if p-q-1 >= 16 || !rawDelimByte(s[p]) {
 			return 0, 0, false
 		}
 	}
-	return 0, 0, false
+	if p >= len(s) {
+		return 0, 0, false
+	}
+	if *c == nil {
+		*c = indexRawClosers(s)
+	}
+	at := (*c)[s[q+1:p]]
+	k := sort.SearchInts(at, p+1) // the first ')' of a closer after the '('
+	if k == len(at) {
+		return 0, 0, false
+	}
+	closeAt = at[k] + 1 + (p - q - 1)
+	return closeAt + 1, closeAt, true
+}
+
+// indexRawClosers maps each delimiter to the sorted indexes of the ')' that
+// starts a closer )delim" for it.
+func indexRawClosers(s string) rawClosers {
+	m := rawClosers{}
+	for k := 0; k < len(s); k++ {
+		if s[k] != '"' {
+			continue
+		}
+		for j := k - 1; j >= 0 && k-j-1 <= 16; j-- {
+			if s[j] == ')' {
+				m[s[j+1:k]] = append(m[s[j+1:k]], j)
+				break
+			}
+			if !rawDelimByte(s[j]) {
+				break
+			}
+		}
+	}
+	return m
+}
+
+// rawDelimByte reports a byte allowed in a raw-string delimiter: anything but
+// space, parentheses, backslash and control characters (a quote is allowed).
+func rawDelimByte(b byte) bool {
+	return b > ' ' && b != '(' && b != ')' && b != '\\' && b != 0x7f
 }

@@ -59,6 +59,10 @@ func TestSkipInStringsDetectMultiLine(t *testing.T) {
 		{"include then call", "a.c", "#include \"x.h\"\nRSA_new(); puts(\"x\");\n", []int{2}},
 		{"unterminated literal", "a.c", "puts(\"oops\nRSA_new(); puts(\"x\");\n", []int{2}},
 		{"unterminated literal text", "a.c", "puts(\"oops RSA_new()\nx();\n", nil},
+		// raw strings are C++: in C, R"( is a macro R then a plain literal
+		{"R macro in C", "a.c", "#define R \"r\"\nputs(R\"(\", x);\nRSA_new();\nputs(\")\");\n", []int{3}},
+		{"raw string in C++", "a.cc", "#define R \"r\"\nputs(R\"(\", x);\nRSA_new();\nputs(\")\");\n", nil},
+		{"raw string in a header", "a.h", "#define R \"r\"\nputs(R\"(\", x);\nRSA_new();\nputs(\")\");\n", nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

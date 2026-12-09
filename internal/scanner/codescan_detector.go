@@ -541,7 +541,7 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 				var guard *stringGuard
 				if p.skipInStrings && guardsStrings(detLang) {
 					if strGuard == nil {
-						strGuard = newStringGuard(content)
+						strGuard = newStringGuard(content, rawStringsIn(detLang, path))
 					}
 					guard = strGuard
 				}

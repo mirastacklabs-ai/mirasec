@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestStringGuardInside checks the file-level C/C++ guard. "|" marks the match
@@ -57,6 +58,12 @@ func TestStringGuardInside(t *testing.T) {
 		{`auto s = FOOR"(|x)";`, true}, // not a raw prefix: a plain literal
 		{"s = R\"(never closed\n|RSA_new();", false},
 		{"s = R\"a b(x)a b\"; |RSA_new();", false}, // malformed delimiter: a plain literal
+		// a quote is a legal delimiter character
+		{`s = R""(a "|RSA_new()" b)""; f("x");`, true},
+		{`s = R""(a)" |RSA_new() b)""; f("x");`, true},
+		{`s = R""(a)" b)""; |RSA_new(); f("x");`, false},
+		{`s = R"x"y(a)x" |RSA_new() )x"y"; f("x");`, true},
+		{`s = R"x"y(a)x" RSA_new() )x"y"; |RSA_new(); f("x");`, false},
 		// encoding prefixes on plain literals
 		{`auto s = u8"x |RSA";`, true},
 		{`auto s = L"x |RSA"; `, true},
@@ -97,7 +104,7 @@ func TestStringGuardInside(t *testing.T) {
 		if k := strings.IndexByte(src, '^'); k >= 0 {
 			src, end = src[:k]+src[k+1:], k
 		}
-		g := newStringGuard(src)
+		g := newStringGuard(src, true)
 		if got := g.inside(start, end); got != c.want {
 			t.Errorf("%q: inside = %v, want %v (spans %v)", c.src, got, c.want, g.spans)
 		}
@@ -107,8 +114,65 @@ func TestStringGuardInside(t *testing.T) {
 func TestCStringSpans(t *testing.T) {
 	src := "a(\"x\"); // \"c\"\n/* \"d\" */ R\"q(\n\")q\" '\"' u8\"y\"\n\"open\nz"
 	want := "[{2 4} {26 33} {41 43} {45 50}]"
-	if got := fmt.Sprint(cStringSpans(src)); got != want {
+	if got := fmt.Sprint(cStringSpans(src, true)); got != want {
 		t.Fatalf("spans = %s, want %s", got, want)
+	}
+	// raw strings are C++ only: in C, R"( is a macro R then a plain literal
+	src = "#define R \"r\"\nputs(R\"(\", x);\nRSA_new();\nputs(\")\");"
+	for raw, want := range map[bool]string{false: "[{10 12} {20 22} {45 47}]", true: "[{10 12} {20 47}]"} {
+		if got := fmt.Sprint(cStringSpans(src, raw)); got != want {
+			t.Errorf("raw=%v: spans = %s, want %s", raw, got, want)
+		}
+	}
+}
+
+func TestRawStringsIn(t *testing.T) {
+	cases := []struct {
+		lang, path string
+		want       bool
+	}{
+		{"cpp", "a.cc", true}, {"cpp", "a.hpp", true}, {"c", "a.h", true}, {"c", "A.H", true}, {"c", "a.c", false},
+	}
+	for _, c := range cases {
+		if got := rawStringsIn(c.lang, c.path); got != c.want {
+			t.Errorf("rawStringsIn(%q, %q) = %v, want %v", c.lang, c.path, got, c.want)
+		}
+	}
+}
+
+// Unclosed raw-string openers (hostile input) lex in linear time: each one
+// falls back to a plain literal that closes at its newline.
+func TestCStringSpansUnclosedRawOpeners(t *testing.T) {
+	const n = 100_000
+	var b strings.Builder
+	for i := 0; i < n; i++ {
+		switch i % 3 {
+		case 0:
+			b.WriteString("R\"(x)\n")
+		case 1:
+			b.WriteString("R\"ab(x)a\n")
+		default:
+			fmt.Fprintf(&b, "R\"d%03d(x)d%03d\n", i%1000, (i+1)%1000) // many distinct delimiters
+		}
+	}
+	tail := b.Len()
+	b.WriteString("s = R\"z(RSA)z\"; x;\n")
+	src := b.String()
+	start := time.Now()
+	spans := cStringSpans(src, true)
+	if el := time.Since(start); el > time.Second {
+		t.Fatalf("lexing %d unclosed raw openers took %v", n, el)
+	}
+	if len(spans) != n+1 {
+		t.Fatalf("spans = %d, want %d", len(spans), n+1)
+	}
+	for _, sp := range spans[:n] {
+		if src[sp.open] != '"' || src[sp.close] != '\n' {
+			t.Fatalf("span %v is not a plain literal to its newline", sp)
+		}
+	}
+	if got, want := spans[n], (literalSpan{tail + 5, tail + 13}); got != want {
+		t.Fatalf("last span = %v, want %v", got, want)
 	}
 }
 
