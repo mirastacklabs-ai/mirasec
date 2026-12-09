@@ -260,9 +260,9 @@ type beatStore struct {
 	beats atomic.Int32
 }
 
-func (b *beatStore) HeartbeatScanJob(ctx context.Context, id uuid.UUID, at time.Time) error {
+func (b *beatStore) HeartbeatScanJob(ctx context.Context, id uuid.UUID, token string, at time.Time) (bool, error) {
 	b.beats.Add(1)
-	return b.queueStore.HeartbeatScanJob(ctx, id, at)
+	return b.queueStore.HeartbeatScanJob(ctx, id, token, at)
 }
 
 func TestHeartbeat_SetLeaseAfterStartTakesEffect(t *testing.T) {
@@ -421,4 +421,61 @@ func TestRunJob_PanicMarksFailedWithoutStack(t *testing.T) {
 		t.Fatalf("error = %q, want panic message without stack", msg)
 	}
 	_ = pm.Stop(context.Background())
+}
+
+// A worker whose claim was lost (lease expired, job requeued and reclaimed)
+// stops, writes nothing terminal and leaves the job to its new owner.
+func TestRunClaimedJob_LostClaimStopsWithoutTerminalWrite(t *testing.T) {
+	st := newSQLite(t)
+	pm := NewProcessManager(&fakeEngine{}, st, bus.New(st.AppendEvent, 0), DispatchQueue)
+	t.Cleanup(func() { _ = pm.Stop(context.Background()) })
+	pm.SetLease(90 * time.Millisecond) // heartbeat every 30ms
+	started := make(chan struct{})
+	runnerDone := make(chan struct{})
+	pm.SetRunner(ScanTypeSourceCode, func(ctx context.Context, job models.ScanJob) error {
+		close(started)
+		<-ctx.Done() // returns only when the heartbeat cancels it
+		close(runnerDone)
+		return ctx.Err()
+	})
+	ctx := context.Background()
+	id, _, err := pm.RequestScan(ctx, ScanRequest{ProjectIdentifier: "p", GitURL: "https://example.com/r.git"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, ok, err := st.ClaimPendingScanJob(ctx, time.Now().UTC(), 1)
+	if err != nil || !ok {
+		t.Fatalf("claim A: %v %v", ok, err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- pm.RunClaimedJob(ctx, *a) }()
+	<-started
+	// Take the job away: requeue everything and let worker B claim it.
+	if n, err := st.RequeueStaleRunningScanJobs(ctx, time.Now().UTC().Add(time.Minute)); err != nil || n != 1 {
+		t.Fatalf("requeue n=%d err=%v", n, err)
+	}
+	b, ok, err := st.ClaimPendingScanJob(ctx, time.Now().UTC(), 1)
+	if err != nil || !ok {
+		t.Fatalf("claim B: %v %v", ok, err)
+	}
+	select {
+	case <-runnerDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker A kept running after losing its claim")
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("RunClaimedJob A did not return")
+	}
+	j, _ := st.GetScanJob(ctx, id)
+	if j.Status != models.ScanStatusRunning || j.FinishedAt != nil {
+		t.Fatalf("stale worker wrote terminal state: %+v", j)
+	}
+	if _, has := j.Metadata["error"]; has {
+		t.Fatalf("stale worker recorded an error: %+v", j.Metadata)
+	}
+	if applied, err := st.FinishScanJob(ctx, id, b.ClaimToken, models.ScanStatusCompleted, time.Now().UTC()); err != nil || !applied {
+		t.Fatalf("owner finish applied=%v err=%v", applied, err)
+	}
 }

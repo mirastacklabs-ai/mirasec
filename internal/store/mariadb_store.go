@@ -55,6 +55,10 @@ func (s *mariadbStore) EnsureSchema(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, "ALTER TABLE scan_jobs ADD COLUMN IF NOT EXISTS heartbeat_at DATETIME(6)"); err != nil {
 		return fmt.Errorf("add heartbeat_at: %w", err)
 	}
+	// Upgrade databases created before the claim ownership token existed.
+	if _, err := s.db.ExecContext(ctx, "ALTER TABLE scan_jobs ADD COLUMN IF NOT EXISTS claim_token VARCHAR(64) NULL"); err != nil {
+		return fmt.Errorf("add claim_token: %w", err)
+	}
 	for _, idx := range mariadbIndexStatements() {
 		if _, err := s.db.ExecContext(ctx, idx); err != nil {
 			return fmt.Errorf("create index: %w", err)
@@ -959,9 +963,10 @@ func (s *mariadbStore) ClaimPendingScanJob(ctx context.Context, startedAt time.T
 	}
 
 	for _, id := range candidates {
+		token := models.NewEventID().String()
 		res, err := tx.ExecContext(ctx,
-			"UPDATE scan_jobs SET status = ?, started_at = ?, heartbeat_at = ? WHERE scan_id = ? AND status = ?",
-			models.ScanStatusRunning, nullTimeValue(&startedAt), nullTimeValue(&startedAt), id, models.ScanStatusPending,
+			"UPDATE scan_jobs SET status = ?, started_at = ?, heartbeat_at = ?, claim_token = ? WHERE scan_id = ? AND status = ?",
+			models.ScanStatusRunning, nullTimeValue(&startedAt), nullTimeValue(&startedAt), token, id, models.ScanStatusPending,
 		)
 		if err != nil {
 			return nil, false, fmt.Errorf("update status: %w", err)
@@ -981,30 +986,35 @@ func (s *mariadbStore) ClaimPendingScanJob(ctx context.Context, startedAt time.T
 		if err != nil {
 			return nil, false, fmt.Errorf("get claimed job: %w", err)
 		}
+		job.ClaimToken = token
 		return job, true, nil
 	}
 	return nil, false, nil
 }
 
-// HeartbeatScanJob refreshes the liveness timestamp of a running job.
-func (s *mariadbStore) HeartbeatScanJob(ctx context.Context, scanID uuid.UUID, at time.Time) error {
+// HeartbeatScanJob refreshes the liveness timestamp of a running job owned by
+// token (empty for inline jobs). It reports whether the write applied; false
+// means the job was requeued or reclaimed by another worker.
+func (s *mariadbStore) HeartbeatScanJob(ctx context.Context, scanID uuid.UUID, token string, at time.Time) (bool, error) {
 	at = at.UTC()
-	_, err := s.db.ExecContext(ctx,
-		"UPDATE scan_jobs SET heartbeat_at = ? WHERE scan_id = ? AND status = ?",
-		at, scanID.String(), models.ScanStatusRunning,
+	res, err := s.db.ExecContext(ctx,
+		"UPDATE scan_jobs SET heartbeat_at = ? WHERE scan_id = ? AND status = ? AND COALESCE(claim_token, '') = ?",
+		at, scanID.String(), models.ScanStatusRunning, token,
 	)
 	if err != nil {
-		return fmt.Errorf("heartbeat: %w", err)
+		return false, fmt.Errorf("heartbeat: %w", err)
 	}
-	return nil
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
-// FinishScanJob writes a terminal status only while the job is still running.
-func (s *mariadbStore) FinishScanJob(ctx context.Context, scanID uuid.UUID, status string, finishedAt time.Time) (bool, error) {
+// FinishScanJob writes a terminal status only while the job is still running
+// and owned by token.
+func (s *mariadbStore) FinishScanJob(ctx context.Context, scanID uuid.UUID, token, status string, finishedAt time.Time) (bool, error) {
 	finishedAt = finishedAt.UTC()
 	res, err := s.db.ExecContext(ctx,
-		"UPDATE scan_jobs SET status = ?, finished_at = ? WHERE scan_id = ? AND status = ?",
-		status, finishedAt, scanID.String(), models.ScanStatusRunning,
+		"UPDATE scan_jobs SET status = ?, finished_at = ? WHERE scan_id = ? AND status = ? AND COALESCE(claim_token, '') = ?",
+		status, finishedAt, scanID.String(), models.ScanStatusRunning, token,
 	)
 	if err != nil {
 		return false, fmt.Errorf("finish scan job: %w", err)
@@ -1072,7 +1082,7 @@ func (s *mariadbStore) FailStaleInlineJobs(ctx context.Context, cutoff time.Time
 
 func (s *mariadbStore) RequeueStaleRunningScanJobs(ctx context.Context, cutoff time.Time) (int64, error) {
 	res, err := s.db.ExecContext(ctx,
-		"UPDATE scan_jobs SET status = ?, started_at = NULL, heartbeat_at = NULL WHERE status = ? AND COALESCE(heartbeat_at, started_at) IS NOT NULL AND COALESCE(heartbeat_at, started_at) < ? AND "+notInlineSQL,
+		"UPDATE scan_jobs SET status = ?, started_at = NULL, heartbeat_at = NULL, claim_token = NULL WHERE status = ? AND COALESCE(heartbeat_at, started_at) IS NOT NULL AND COALESCE(heartbeat_at, started_at) < ? AND "+notInlineSQL,
 		models.ScanStatusPending, models.ScanStatusRunning, cutoff,
 	)
 	if err != nil {

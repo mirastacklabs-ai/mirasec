@@ -119,6 +119,10 @@ func (pm *ProcessManager) SetEndpointDetector(d *endpoint.EndpointDetector) {
 // errCancelled is the cancellation cause set by CancelScan.
 var errCancelled = errors.New("cancelled")
 
+// errClaimLost is the cancellation cause when the job's lease expired and
+// another worker took it over.
+var errClaimLost = errors.New("claim lost")
+
 // RunClaimedJob executes a job that a queue worker has already transitioned to
 // running. Stop cancels it and waits for it to finish; after Stop it errors.
 func (pm *ProcessManager) RunClaimedJob(ctx context.Context, job models.ScanJob) error {
@@ -352,7 +356,13 @@ func (pm *ProcessManager) runJob(ctx context.Context, job models.ScanJob) error 
 		cancel(nil)
 	}()
 	start := time.Now().UTC()
-	pm.updateStatus(ctx, job.ID, models.ScanStatusRunning, &start, nil)
+	if job.ClaimToken != "" {
+		// The claim already wrote running; a store write here could revive a
+		// job that was requeued meanwhile. Only announce it.
+		pm.publishStatus(ctx, job.ID, models.ScanStatusRunning, &start, nil)
+	} else {
+		pm.updateStatus(ctx, job.ID, models.ScanStatusRunning, &start, nil)
+	}
 
 	// Route based on scanType metadata (endpoint vs repository/code scan)
 	scanType := ""
@@ -362,10 +372,22 @@ func (pm *ProcessManager) runJob(ctx context.Context, job models.ScanJob) error 
 		}
 	}
 
-	stopBeat := pm.startHeartbeat(ctx, job.ID)
+	// lost is closed by the heartbeat when another worker owns the job.
+	lost := make(chan struct{})
+	stopBeat := pm.startHeartbeat(ctx, job.ID, job.ClaimToken, func() {
+		logging.Logger.Warnw("scan job claim lost; stopping", "scanId", job.ID.String())
+		close(lost)
+		cancel(errClaimLost)
+	})
 	defer stopBeat()
 	err := pm.execute(ctx, job, scanType)
 	stopBeat()
+	select {
+	case <-lost:
+		// Another worker owns the job: no error record, no terminal write, no event.
+		return err
+	default:
+	}
 	// Deregister before the terminal write: once a client can observe the final
 	// status, CancelScan must already report the job as gone.
 	pm.mu.Lock()
@@ -385,7 +407,7 @@ func (pm *ProcessManager) runJob(ctx context.Context, job models.ScanJob) error 
 		}
 		pm.recordError(tctx, job.ID, reason)
 	}
-	pm.finishJob(tctx, job.ID, status, finish)
+	pm.finishJob(tctx, job.ID, job.ClaimToken, status, finish)
 	logging.Logger.Infow("scan job finished", "scanId", job.ID.String(), "status", status, "duration", finish.Sub(start))
 	return err
 }
@@ -605,7 +627,7 @@ func (pm *ProcessManager) runEndpointJob(ctx context.Context, job models.ScanJob
 // startHeartbeat refreshes the job's liveness timestamp every lease/3 until the
 // returned stop function is called. The lease is re-read on every check, so a
 // SetLease after the job started takes effect within a second.
-func (pm *ProcessManager) startHeartbeat(ctx context.Context, id uuid.UUID) func() {
+func (pm *ProcessManager) startHeartbeat(ctx context.Context, id uuid.UUID, token string, onLost func()) func() {
 	q, ok := pm.store.(store.ScanJobQueue)
 	if !ok {
 		return func() {}
@@ -635,10 +657,14 @@ func (pm *ProcessManager) startHeartbeat(ctx context.Context, id uuid.UUID) func
 			}
 			last = time.Now()
 			hctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), terminalWriteTimeout)
-			if err := q.HeartbeatScanJob(hctx, id, time.Now().UTC()); err != nil {
-				logging.Logger.Warnw("scan heartbeat failed", "scanId", id.String(), "error", err)
-			}
+			applied, err := q.HeartbeatScanJob(hctx, id, token, time.Now().UTC())
 			cancel()
+			if err != nil {
+				logging.Logger.Warnw("scan heartbeat failed", "scanId", id.String(), "error", err)
+			} else if !applied {
+				onLost()
+				return
+			}
 		}
 	}()
 	var once sync.Once
@@ -652,9 +678,9 @@ func (pm *ProcessManager) startHeartbeat(ctx context.Context, id uuid.UUID) func
 
 // finishJob writes the terminal status (only if the job is still running) and
 // publishes the final scan.status event.
-func (pm *ProcessManager) finishJob(ctx context.Context, id uuid.UUID, status string, finishedAt time.Time) {
+func (pm *ProcessManager) finishJob(ctx context.Context, id uuid.UUID, token, status string, finishedAt time.Time) {
 	if q, ok := pm.store.(store.ScanJobQueue); ok {
-		applied, err := q.FinishScanJob(ctx, id, status, finishedAt)
+		applied, err := q.FinishScanJob(ctx, id, token, status, finishedAt)
 		if err != nil {
 			logging.Logger.Errorw("failed to finish scan job", "scanId", id.String(), "error", err)
 		}

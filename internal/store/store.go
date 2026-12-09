@@ -109,10 +109,13 @@ type ScanJobQueue interface {
 	FailStaleInlineJobs(ctx context.Context, cutoff time.Time, reason string) (int64, error)
 	// HeartbeatScanJob refreshes the liveness timestamp of a running job. Stale
 	// detection compares against it (falling back to started_at).
-	HeartbeatScanJob(ctx context.Context, scanID uuid.UUID, at time.Time) error
+	// token is the claim token from ClaimPendingScanJob (empty for inline
+	// jobs); it reports whether the write applied, false when the job is no
+	// longer running under that token (requeued or reclaimed).
+	HeartbeatScanJob(ctx context.Context, scanID uuid.UUID, token string, at time.Time) (bool, error)
 	// FinishScanJob writes a terminal status and finished_at only while the job
-	// is still running; it reports whether the write applied.
-	FinishScanJob(ctx context.Context, scanID uuid.UUID, status string, finishedAt time.Time) (bool, error)
+	// is still running under token; it reports whether the write applied.
+	FinishScanJob(ctx context.Context, scanID uuid.UUID, token, status string, finishedAt time.Time) (bool, error)
 }
 
 var _ ScanJobQueue = (*sqliteStore)(nil)

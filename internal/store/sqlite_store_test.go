@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -1110,7 +1111,7 @@ func TestHeartbeat_KeepsJobsFromStaleHandling(t *testing.T) {
 		if err := st.UpdateScanStatus(ctx, id, models.ScanStatusRunning, &hourAgo, nil); err != nil {
 			t.Fatal(err)
 		}
-		if err := st.HeartbeatScanJob(ctx, id, time.Now().UTC()); err != nil {
+		if _, err := st.HeartbeatScanJob(ctx, id, "", time.Now().UTC()); err != nil {
 			t.Fatalf("HeartbeatScanJob: %v", err)
 		}
 	}
@@ -1128,14 +1129,14 @@ func TestFinishScanJob_OnlyWhenRunning(t *testing.T) {
 	ctx := context.Background()
 	id := mkJob(t, st, "f", time.Now().UTC(), models.ScanStatusPending, nil)
 	now := time.Now().UTC()
-	ok, err := st.FinishScanJob(ctx, id, models.ScanStatusCompleted, now)
+	ok, err := st.FinishScanJob(ctx, id, "", models.ScanStatusCompleted, now)
 	if err != nil || ok {
 		t.Fatalf("pending job finished: ok=%v err=%v", ok, err)
 	}
 	if err := st.UpdateScanStatus(ctx, id, models.ScanStatusRunning, &now, nil); err != nil {
 		t.Fatal(err)
 	}
-	ok, err = st.FinishScanJob(ctx, id, models.ScanStatusCompleted, now)
+	ok, err = st.FinishScanJob(ctx, id, "", models.ScanStatusCompleted, now)
 	if err != nil || !ok {
 		t.Fatalf("running job not finished: ok=%v err=%v", ok, err)
 	}
@@ -1250,5 +1251,65 @@ func TestSQLiteUpdateScanMetadata_MergesIntoExisting(t *testing.T) {
 	got, _ := st.GetScanJob(ctx, id)
 	if got.Metadata["scanType"] != "sourcecode" || got.Metadata["cbomId"] != "c1" || got.Metadata["executor"] != "inline" {
 		t.Fatalf("metadata not merged: %v", got.Metadata)
+	}
+}
+
+// TestClaimToken_StaleOwnerIsRejected: worker A claims, its lease expires, the
+// job is requeued and worker B claims it. A's heartbeat and finish are
+// rejected; B's succeed.
+func TestClaimToken_StaleOwnerIsRejected(t *testing.T) {
+	st := newJobStore(t)
+	ctx := context.Background()
+	id := mkJob(t, st, "tok", time.Now().UTC().Add(-time.Hour), models.ScanStatusPending, map[string]any{"scanType": "sourcecode"})
+
+	a, ok, err := st.ClaimPendingScanJob(ctx, time.Now().UTC().Add(-time.Hour), 1)
+	if err != nil || !ok || a.ClaimToken == "" {
+		t.Fatalf("claim A: ok=%v err=%v job=%+v", ok, err, a)
+	}
+	if n, err := st.RequeueStaleRunningScanJobs(ctx, time.Now().UTC().Add(-time.Minute)); err != nil || n != 1 {
+		t.Fatalf("requeue n=%d err=%v", n, err)
+	}
+	b, ok, err := st.ClaimPendingScanJob(ctx, time.Now().UTC(), 1)
+	if err != nil || !ok || b.ID != id {
+		t.Fatalf("claim B: ok=%v err=%v", ok, err)
+	}
+	if b.ClaimToken == "" || b.ClaimToken == a.ClaimToken {
+		t.Fatalf("tokens must differ: a=%q b=%q", a.ClaimToken, b.ClaimToken)
+	}
+
+	if applied, err := st.HeartbeatScanJob(ctx, id, a.ClaimToken, time.Now().UTC()); err != nil || applied {
+		t.Fatalf("stale heartbeat applied=%v err=%v", applied, err)
+	}
+	if applied, err := st.FinishScanJob(ctx, id, a.ClaimToken, models.ScanStatusCompleted, time.Now().UTC()); err != nil || applied {
+		t.Fatalf("stale finish applied=%v err=%v", applied, err)
+	}
+	if j, _ := st.GetScanJob(ctx, id); j.Status != models.ScanStatusRunning {
+		t.Fatalf("stale finish changed status to %q", j.Status)
+	}
+	if applied, err := st.HeartbeatScanJob(ctx, id, b.ClaimToken, time.Now().UTC()); err != nil || !applied {
+		t.Fatalf("owner heartbeat applied=%v err=%v", applied, err)
+	}
+	if applied, err := st.FinishScanJob(ctx, id, b.ClaimToken, models.ScanStatusCompleted, time.Now().UTC()); err != nil || !applied {
+		t.Fatalf("owner finish applied=%v err=%v", applied, err)
+	}
+}
+
+func TestClaimToken_RequeueClearsAndJSONHidesToken(t *testing.T) {
+	st := newJobStore(t)
+	ctx := context.Background()
+	if err := st.EnsureSchema(ctx); err != nil { // idempotent migration
+		t.Fatal(err)
+	}
+	mkJob(t, st, "tok2", time.Now().UTC(), models.ScanStatusPending, map[string]any{"scanType": "sourcecode"})
+	a, _, _ := st.ClaimPendingScanJob(ctx, time.Now().UTC().Add(-time.Hour), 1)
+	if b, _ := json.Marshal(a); strings.Contains(string(b), a.ClaimToken) {
+		t.Fatalf("token leaked in JSON: %s", b)
+	}
+	if _, err := st.RequeueStaleRunningScanJobs(ctx, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	var tok sql.NullString
+	if err := st.db.QueryRowContext(ctx, "SELECT claim_token FROM scan_jobs WHERE scan_id = ?", a.ID.String()).Scan(&tok); err != nil || tok.Valid {
+		t.Fatalf("token after requeue: %+v err=%v", tok, err)
 	}
 }
