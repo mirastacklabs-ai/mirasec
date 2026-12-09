@@ -9,6 +9,7 @@ patterns:
   # (`type Name ...`, `interface Name ...`, optionally `export`/`declare`) or a union continuation (`| 'ES256'`) is skipped; RE2 has no lookahead. The guard needs
   # the declaration shape (keyword, blank, identifier), so `type = 'RS256'`, `type === 'ES256'` and `type: 'RS256'` stay sites. The -after-decl patterns report literals
   # after the `;` that ends a brace-free declaration on the same line (`type A = 'x'; jwt.verify(t, k, { algorithms: ['PS512'] })`).
+  # One brace level is allowed in the declaration (`type H = { alg: 'RS256' }; jwt.sign(...)`); a declaration with nested braces followed by code on the same line is not seen (Q-r3).
   # Pattern k captures the k-th literal on the line (a list of algorithms reports each name), up to 8 per line; the site itself is kept regardless (Q08: names after the 8th are not reported).
   # A union member or interface field on a line that does not start with those keywords (the first member of a multi-line union, a field inside a multi-line interface,
   # `x as 'RS256'`, `const u: 'PS384' | 'PS512'`) is still reported: the regex cannot see the enclosing block or tell a type position from a value (Q09; never imply clean).
@@ -88,7 +89,7 @@ patterns:
 
   - signatureId: jose-alg-literal-js-after-decl
     type: regex
-    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$][^;{\n]*;[^\n]*?[''"](RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]'
+    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$](?:[^;{\n]|\{[^{}\n]*\})*;[^\n]*?[''"](RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]'
     usage: signature
     scope: file
     evidence:
@@ -97,7 +98,7 @@ patterns:
 
   - signatureId: jose-alg-literal-js-after-decl-2
     type: regex
-    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$][^;{\n]*;(?:[^\n]*?[''"](?:RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]){1}[^\n]*?[''"](RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]'
+    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$](?:[^;{\n]|\{[^{}\n]*\})*;(?:[^\n]*?[''"](?:RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]){1}[^\n]*?[''"](RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]'
     usage: signature
     scope: file
     evidence:
@@ -106,7 +107,7 @@ patterns:
 
   - signatureId: jose-alg-literal-js-after-decl-3
     type: regex
-    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$][^;{\n]*;(?:[^\n]*?[''"](?:RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]){2}[^\n]*?[''"](RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]'
+    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$](?:[^;{\n]|\{[^{}\n]*\})*;(?:[^\n]*?[''"](?:RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]){2}[^\n]*?[''"](RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]'
     usage: signature
     scope: file
     evidence:
@@ -115,7 +116,7 @@ patterns:
 
   - signatureId: jose-alg-literal-js-after-decl-4
     type: regex
-    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$][^;{\n]*;(?:[^\n]*?[''"](?:RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]){3}[^\n]*?[''"](RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]'
+    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$](?:[^;{\n]|\{[^{}\n]*\})*;(?:[^\n]*?[''"](?:RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]){3}[^\n]*?[''"](RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]'
     usage: signature
     scope: file
     evidence:
@@ -124,7 +125,7 @@ patterns:
 
   - signatureId: jose-alg-literal-js-after-decl-5
     type: regex
-    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$][^;{\n]*;(?:[^\n]*?[''"](?:RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]){4}[^\n]*?[''"](RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]'
+    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$](?:[^;{\n]|\{[^{}\n]*\})*;(?:[^\n]*?[''"](?:RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]){4}[^\n]*?[''"](RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]'
     usage: signature
     scope: file
     evidence:
@@ -133,7 +134,7 @@ patterns:
 
   - signatureId: jose-alg-literal-js-after-decl-6
     type: regex
-    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$][^;{\n]*;(?:[^\n]*?[''"](?:RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]){5}[^\n]*?[''"](RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]'
+    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$](?:[^;{\n]|\{[^{}\n]*\})*;(?:[^\n]*?[''"](?:RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]){5}[^\n]*?[''"](RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]'
     usage: signature
     scope: file
     evidence:
@@ -142,7 +143,7 @@ patterns:
 
   - signatureId: jose-alg-literal-js-after-decl-7
     type: regex
-    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$][^;{\n]*;(?:[^\n]*?[''"](?:RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]){6}[^\n]*?[''"](RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]'
+    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$](?:[^;{\n]|\{[^{}\n]*\})*;(?:[^\n]*?[''"](?:RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]){6}[^\n]*?[''"](RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]'
     usage: signature
     scope: file
     evidence:
@@ -151,7 +152,7 @@ patterns:
 
   - signatureId: jose-alg-literal-js-after-decl-8
     type: regex
-    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$][^;{\n]*;(?:[^\n]*?[''"](?:RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]){7}[^\n]*?[''"](RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]'
+    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$](?:[^;{\n]|\{[^{}\n]*\})*;(?:[^\n]*?[''"](?:RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]){7}[^\n]*?[''"](RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512)[''"]'
     usage: signature
     scope: file
     evidence:
@@ -170,7 +171,7 @@ patterns:
 
   - signatureId: jose-eddsa-literal-js-after-decl
     type: regex
-    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$][^;{\n]*;[^\n]*?[''"]EdDSA[''"]'
+    value: '(?m)^[ \t]*(?:(?:export|declare)[ \t]+)*(?:type|interface)[ \t]+[A-Za-z_$](?:[^;{\n]|\{[^{}\n]*\})*;[^\n]*?[''"]EdDSA[''"]'
     name: EdDSA
     usage: signature
     scope: file

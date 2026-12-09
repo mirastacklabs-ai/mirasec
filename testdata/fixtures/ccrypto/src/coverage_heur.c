@@ -81,4 +81,14 @@ void heuristic_coverage(unsigned char *buf, void *k, int e)
     my_ecdsa_verify_alloc(buf, 32); // mirasec:expect ECDSA heuristic
     RsaSignNew(buf, 32); // mirasec:expect RSA heuristic
     EcdsaVerifyLength(buf, 32); // mirasec:expect ECDSA heuristic
+    /* round 3: the rejection is anchored directly after the noun, not suffix-based */
+    my_rsa_key_generate_new(buf, 32); // mirasec:expect RSA heuristic
+    x_rsa_key_sign_alloc(buf, 32); // mirasec:expect RSA heuristic
+    rsa_params_gen_new(buf, 32); // mirasec:expect RSA heuristic
+    RsaKeyGenNew(buf, 32); // mirasec:expect RSA heuristic
+    rsa_keys_new(k);
+    rsa_param_new(k);
+    my_rsa_keys_alloc(k);
+    my_rsa_params_length(k);
+    RsaParamsNew(k);
 }

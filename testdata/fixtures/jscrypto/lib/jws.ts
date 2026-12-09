@@ -51,3 +51,4 @@ const nine = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES
 interface Block {
   alg: 'ES384'; // mirasec:expect ES384
 }
+type Hb = { alg: 'RS384' }; jwt.sign(x, k, { algorithm: 'ES256' }); // mirasec:expect ES256

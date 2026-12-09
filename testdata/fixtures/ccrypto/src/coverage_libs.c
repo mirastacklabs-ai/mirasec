@@ -51,6 +51,15 @@ CKM_DSA_SHA1, // mirasec:expect DSA
 CKM_SHA_256
 };
 
+/* round 3: a name followed by | or == is a use; a single = (an enum value) is not */
+unsigned long nss_flags = CKM_AES_CBC |
+    CKM_ECDH1_DERIVE | extra_flags; // mirasec:expect ECDH
+int nss_cmp(unsigned long m)
+{
+    return (m ==
+        CKM_DH_PKCS_DERIVE == m); // mirasec:expect DH
+}
+
 /* enum declarations are code points, not sites */
 enum { CKM_RSA_A, CKM_RSA_B };
 enum { CKM_ECDSA_Y = 0x1042, CKM_DSA_Z = 0x1043 };
