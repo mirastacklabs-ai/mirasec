@@ -3,6 +3,8 @@ version: 1.1.1
 language: java
 description: Curated regex signatures for common Java crypto API usages (Cipher, MessageDigest, KeyPairGenerator, Mac, Signature, KeyFactory, KeyAgreement, KeyGenerator, SecureRandom, ECGenParameterSpec) and bouncy castle engine names. The same rules apply to Kotlin, Scala and Groovy files.
 tags: [crypto,java,methods]
+# The getInstance rules below are duplicated in quantum/java-quantum-algos on purpose: both packs merge into one
+# asset and both ids appear in the CBOM signatureIds, so removing either changes CBOM output.
 patterns:
   - signatureId: cipher-getinstance
     type: regex

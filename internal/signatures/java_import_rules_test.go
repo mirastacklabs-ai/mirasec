@@ -59,11 +59,6 @@ func TestJavaPacksHaveNoImportRules(t *testing.T) {
 		t.Fatalf("java signatures: %v (%d)", err, len(sigs))
 	}
 	for _, s := range sigs {
-		// java-quantum-algos lives outside the java rules dir (lane scope); it
-		// still carries the same two dead rules.
-		if s.ID == "java-quantum-algos" {
-			continue
-		}
 		var pats []struct {
 			SignatureID string `json:"signatureId"`
 			Type        string `json:"type"`
