@@ -3,6 +3,7 @@ package cbom
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -34,15 +35,23 @@ type CBOMEngine struct {
 	policyPath string
 	// ignoreDirs and ignoreExts extend the built-in source-scan skips.
 	ignoreDirs, ignoreExts []string
+	gitPolicy              gitpkg.Policy
 }
 
-// Option tunes a CBOMEngine.
+// Option configures a CBOMEngine.
 type Option func(*CBOMEngine)
 
 // WithIgnores adds directory names and file extensions that source scans skip
 // on top of the built-in lists. They come from mirasec's own config and flags.
 func WithIgnores(dirs, exts []string) Option {
 	return func(c *CBOMEngine) { c.ignoreDirs, c.ignoreExts = dirs, exts }
+}
+
+// WithGitPolicy sets the git host policy every clone of this engine enforces
+// (restrictive on a non-loopback serve). A restrictive policy also refuses
+// local-path scans: such a server never accepts a path from a client.
+func WithGitPolicy(p gitpkg.Policy) Option {
+	return func(c *CBOMEngine) { c.gitPolicy = p }
 }
 
 // analyzeCryptoAndQuantum removed; related logic is implemented inline in ProcessScan.
@@ -182,6 +191,11 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 	var tmp string
 	// clonedBranch is the branch actually scanned (the remote default when none was requested).
 	clonedBranch := ""
+	if localPath != "" && c.gitPolicy.Restrict {
+		// A restrictive server never accepts a path from a client; a queued
+		// job carrying one did not come from this server's API.
+		return "", errors.New("local path scans are not accepted on a non-loopback serve (see --allow-private-git-hosts)")
+	}
 	if localPath != "" {
 		fi, err := os.Stat(localPath)
 		if err != nil {
@@ -201,7 +215,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 		defer func() { _ = os.RemoveAll(tmp) }()
 		gs := gitpkg.New()
 		wantBranch, _ := input["branch"].(string)
-		res, err := gs.Clone(ctx, repoURL, nil, tmp, gitpkg.CloneOptions{Branch: wantBranch})
+		res, err := gs.Clone(ctx, repoURL, nil, tmp, gitpkg.CloneOptions{Branch: wantBranch, Policy: c.gitPolicy})
 		if err != nil {
 			return "", err
 		}

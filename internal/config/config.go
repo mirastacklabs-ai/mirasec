@@ -117,6 +117,9 @@ type ServerConfig struct {
 	Name                   string `yaml:"name"`
 	Port                   int    `yaml:"port"`
 	ShutdownTimeoutSeconds int    `yaml:"shutdown_timeout_seconds"`
+	// AllowPrivateGitHosts lets `serve` on a non-loopback address accept ssh
+	// git URLs and hosts that are private or special-use. Off by default.
+	AllowPrivateGitHosts bool `yaml:"allow_private_git_hosts"`
 }
 
 // StorageConfig describes the persistence backend configuration.

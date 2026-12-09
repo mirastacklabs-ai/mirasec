@@ -25,6 +25,11 @@ func HealthHandler(w http.ResponseWriter, r *http.Request) {
 // MakeScanHandler returns an HTTP handler for POST /api/v1/scan that enqueues a job
 // into the provided ProcessManager.
 func MakeScanHandler(pm *scan.ProcessManager) http.HandlerFunc {
+	return MakeScanHandlerWithPolicy(pm, GitPolicy{})
+}
+
+// MakeScanHandlerWithPolicy is MakeScanHandler with a host policy for git URLs.
+func MakeScanHandlerWithPolicy(pm *scan.ProcessManager, policy GitPolicy) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -45,6 +50,10 @@ func MakeScanHandler(pm *scan.ProcessManager) http.HandlerFunc {
 		}
 		if !validGitURL(req.GitURL) {
 			http.Error(w, "gitUrl must be an https://, ssh:// or git@host:path URL", http.StatusBadRequest)
+			return
+		}
+		if err := policy.Check(r.Context(), req.GitURL); err != nil {
+			http.Error(w, "gitUrl rejected: "+err.Error(), http.StatusBadRequest)
 			return
 		}
 		if req.Branch != "" {

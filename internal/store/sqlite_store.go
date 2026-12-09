@@ -274,6 +274,16 @@ func (s *sqliteStore) EnsureSchema(ctx context.Context) error {
 			return fmt.Errorf("add heartbeat_at: %w", err)
 		}
 	}
+	// Upgrade databases created before the claim ownership token existed.
+	var hasClaimToken int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('scan_jobs') WHERE name = 'claim_token'").Scan(&hasClaimToken); err != nil {
+		return fmt.Errorf("inspect scan_jobs: %w", err)
+	}
+	if hasClaimToken == 0 {
+		if _, err := s.db.ExecContext(ctx, "ALTER TABLE scan_jobs ADD COLUMN claim_token TEXT"); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+			return fmt.Errorf("add claim_token: %w", err)
+		}
+	}
 	indexes := []string{
 		"CREATE INDEX IF NOT EXISTS idx_scan_jobs_project ON scan_jobs(project_identifier)",
 		"CREATE INDEX IF NOT EXISTS idx_scan_jobs_created ON scan_jobs(created_at DESC)",
@@ -998,10 +1008,11 @@ const notInlineSQL = `(metadata_json IS NULL OR (metadata_json NOT LIKE '%"execu
 // statement. limit is accepted for interface compatibility; one job is claimed.
 func (s *sqliteStore) ClaimPendingScanJob(ctx context.Context, startedAt time.Time, _ int) (*models.ScanJob, bool, error) {
 	ts := startedAt.UTC().Format(time.RFC3339)
+	token := newClaimToken()
 	var scanID string
 	err := s.db.QueryRowContext(ctx,
-		"UPDATE scan_jobs SET status = ?, started_at = ?, heartbeat_at = ? WHERE scan_id = (SELECT scan_id FROM scan_jobs WHERE status = ? AND "+notInlineSQL+" ORDER BY created_at ASC LIMIT 1) AND status = ? RETURNING scan_id",
-		models.ScanStatusRunning, ts, ts, models.ScanStatusPending, models.ScanStatusPending,
+		"UPDATE scan_jobs SET status = ?, started_at = ?, heartbeat_at = ?, claim_token = ? WHERE scan_id = (SELECT scan_id FROM scan_jobs WHERE status = ? AND "+notInlineSQL+" ORDER BY created_at ASC LIMIT 1) AND status = ? RETURNING scan_id",
+		models.ScanStatusRunning, ts, ts, token, models.ScanStatusPending, models.ScanStatusPending,
 	).Scan(&scanID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
@@ -1017,26 +1028,32 @@ func (s *sqliteStore) ClaimPendingScanJob(ctx context.Context, startedAt time.Ti
 	if err != nil {
 		return nil, false, fmt.Errorf("get claimed job: %w", err)
 	}
+	job.ClaimToken = token
 	return job, true, nil
 }
 
-// HeartbeatScanJob refreshes the liveness timestamp of a running job.
-func (s *sqliteStore) HeartbeatScanJob(ctx context.Context, scanID uuid.UUID, at time.Time) error {
-	_, err := s.db.ExecContext(ctx,
-		"UPDATE scan_jobs SET heartbeat_at = ? WHERE scan_id = ? AND status = ?",
-		at.UTC().Format(time.RFC3339), scanID.String(), models.ScanStatusRunning,
+// HeartbeatScanJob refreshes the liveness timestamp of a running job owned by
+// token (empty for inline jobs, which have none). It reports whether the write
+// applied; false means the job was requeued or reclaimed by another worker.
+func (s *sqliteStore) HeartbeatScanJob(ctx context.Context, scanID uuid.UUID, token string, at time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		"UPDATE scan_jobs SET heartbeat_at = ? WHERE scan_id = ? AND status = ? AND COALESCE(claim_token, '') = ?",
+		at.UTC().Format(time.RFC3339), scanID.String(), models.ScanStatusRunning, token,
 	)
 	if err != nil {
-		return fmt.Errorf("heartbeat: %w", err)
+		return false, fmt.Errorf("heartbeat: %w", err)
 	}
-	return nil
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
-// FinishScanJob writes a terminal status only while the job is still running.
-func (s *sqliteStore) FinishScanJob(ctx context.Context, scanID uuid.UUID, status string, finishedAt time.Time) (bool, error) {
+// FinishScanJob writes a terminal status only while the job is still running
+// and owned by token. errReason goes to metadata.error; metadata that is NULL,
+// JSON null or not an object is replaced so the reason is never dropped.
+func (s *sqliteStore) FinishScanJob(ctx context.Context, scanID uuid.UUID, token, status, errReason string, finishedAt time.Time) (bool, error) {
 	res, err := s.db.ExecContext(ctx,
-		"UPDATE scan_jobs SET status = ?, finished_at = ? WHERE scan_id = ? AND status = ?",
-		status, finishedAt.UTC().Format(time.RFC3339), scanID.String(), models.ScanStatusRunning,
+		"UPDATE scan_jobs SET status = ?, finished_at = ?, claim_token = NULL, metadata_json = CASE WHEN ? = '' THEN metadata_json ELSE json_set(CASE WHEN json_valid(metadata_json) THEN CASE WHEN json_type(metadata_json) = 'object' THEN metadata_json ELSE '{}' END ELSE '{}' END, '$.error', ?) END WHERE scan_id = ? AND status = ? AND COALESCE(claim_token, '') = ?",
+		status, finishedAt.UTC().Format(time.RFC3339), errReason, errReason, scanID.String(), models.ScanStatusRunning, token,
 	)
 	if err != nil {
 		return false, fmt.Errorf("finish scan job: %w", err)
@@ -1104,7 +1121,7 @@ func (s *sqliteStore) FailStaleInlineJobs(ctx context.Context, cutoff time.Time,
 
 func (s *sqliteStore) RequeueStaleRunningScanJobs(ctx context.Context, cutoff time.Time) (int64, error) {
 	res, err := s.db.ExecContext(ctx,
-		"UPDATE scan_jobs SET status = ?, started_at = NULL, heartbeat_at = NULL WHERE status = ? AND COALESCE(heartbeat_at, started_at) IS NOT NULL AND COALESCE(heartbeat_at, started_at) < ? AND "+notInlineSQL,
+		"UPDATE scan_jobs SET status = ?, started_at = NULL, heartbeat_at = NULL, claim_token = NULL WHERE status = ? AND COALESCE(heartbeat_at, started_at) IS NOT NULL AND COALESCE(heartbeat_at, started_at) < ? AND "+notInlineSQL,
 		models.ScanStatusPending, models.ScanStatusRunning, cutoff.UTC().Format(time.RFC3339),
 	)
 	if err != nil {
@@ -1495,3 +1512,6 @@ func scanSignature(row Scannable) (*Signature, error) {
 // afterHeartbeatCheck is a test hook that runs between the heartbeat_at column
 // check and its ALTER, to simulate a second process upgrading the same file.
 var afterHeartbeatCheck func()
+
+// newClaimToken returns a random (v4) queue claim token.
+func newClaimToken() string { return uuid.Must(uuid.NewV4()).String() }

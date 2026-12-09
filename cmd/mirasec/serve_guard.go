@@ -7,13 +7,34 @@ import (
 	"net/url"
 	"strings"
 
+	api "github.com/mirastacklabs-ai/mirasec/internal/api"
 	"github.com/mirastacklabs-ai/mirasec/internal/app"
+	"github.com/mirastacklabs-ai/mirasec/internal/config"
+	gitscan "github.com/mirastacklabs-ai/mirasec/internal/scan/git"
 )
 
 // newGuardedHandler wraps the API mux with the CSRF / DNS-rebinding guard for
 // a listener bound to addr. extra lists additional allowed Host names.
+// The request-time git check uses the App's policy, the same one its clones
+// enforce.
 func newGuardedHandler(a *app.App, addr string, extra []string) http.Handler {
-	return hostGuard(newServeMux(a), allowedHostSet(addr, extra))
+	return hostGuard(newServeMuxWithPolicy(a, a.GitPolicy()), allowedHostSet(addr, extra))
+}
+
+// serveGitPolicy is the git host policy of `serve`: restrictive on a
+// non-loopback listen address unless --allow-private-git-hosts or
+// server.allow_private_git_hosts is set.
+func serveGitPolicy(flagAddr string, allowFlag bool, cfg config.Config) gitscan.Policy {
+	return gitPolicyFor(resolveServeAddr(flagAddr, cfg.Server.Port), allowFlag || cfg.Server.AllowPrivateGitHosts)
+}
+
+// gitPolicyFor restricts git URLs on a non-loopback bind unless allowPrivate.
+func gitPolicyFor(addr string, allowPrivate bool) api.GitPolicy {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	return api.GitPolicy{Restrict: !allowPrivate && !isLoopbackHost(host)}
 }
 
 // allowedHostSet returns the lower-case host names (no port) a request may
