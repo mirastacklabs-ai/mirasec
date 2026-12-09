@@ -30,6 +30,20 @@ static const struct { unsigned long mech; const char *name; } nss_table[] = {
     {CKM_DSA_KEY_PAIR_GEN, "dsa"}, // mirasec:expect DSA
 };
 
+/* NSS: a CKM_ name that starts a continuation line of a multi-line list is a site */
+static const unsigned long nss_list[] = { CKM_AES_CBC,
+    CKM_ECDSA, // mirasec:expect ECDSA
+    CKM_DH_PKCS_DERIVE, // mirasec:expect DH
+    CKM_RSA_PKCS_OAEP }; // mirasec:expect RSA
+
+/* enum declarations are code points, not sites */
+enum { CKM_RSA_A, CKM_RSA_B };
+enum { CKM_ECDSA_Y = 0x1042, CKM_DSA_Z = 0x1043 };
+enum nss_mech {
+    CKM_ECDH1_W = 0x1044,
+    CKM_DH_V = 0x1045
+};
+
 /* libsodium size getters are not sites */
 size_t sodium_sizes(void)
 {
