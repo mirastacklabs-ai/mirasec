@@ -52,7 +52,15 @@ type buildFailure struct {
 
 func (b *buildFailure) Error() string { return b.err.Error() + ": " + b.out }
 
+// noClaimPollMS is a queue poll interval (1 h) under which serve-mode Apps in
+// these tests never claim a job, so nothing they queue is cloned or dialled.
+const noClaimPollMS = "3600000"
+
 func TestMain(m *testing.M) {
+	// Default for every test here; a test that needs workers sets its own.
+	if os.Getenv("MIRASEC_JOB_QUEUE_POLL_INTERVAL_MS") == "" {
+		_ = os.Setenv("MIRASEC_JOB_QUEUE_POLL_INTERVAL_MS", noClaimPollMS)
+	}
 	code := m.Run()
 	if binPath != "" {
 		_ = os.RemoveAll(filepath.Dir(binPath))

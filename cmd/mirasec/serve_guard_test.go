@@ -6,15 +6,27 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mirastacklabs-ai/mirasec/internal/app"
 	"github.com/mirastacklabs-ai/mirasec/internal/config"
 	"github.com/mirastacklabs-ai/mirasec/internal/scan"
 	gitscan "github.com/mirastacklabs-ai/mirasec/internal/scan/git"
+	"github.com/mirastacklabs-ai/mirasec/pkg/models"
 )
 
 func guardedHandler(t *testing.T, addr string, extra ...string) http.Handler {
 	t.Helper()
+	_, h := guardedApp(t, addr, extra...)
+	return h
+}
+
+// guardedApp builds a serve App for addr whose queue workers never claim a job
+// (one poll per hour), so a git URL the API accepts is never cloned: these
+// tests stay off the network.
+func guardedApp(t *testing.T, addr string, extra ...string) (*app.App, http.Handler) {
+	t.Helper()
+	t.Setenv("MIRASEC_JOB_QUEUE_POLL_INTERVAL_MS", noClaimPollMS)
 	keepGitTransports(t)
 	c := commonFlags{DataDir: t.TempDir()}
 	o := c.options(scan.DispatchQueue)
@@ -24,7 +36,25 @@ func guardedHandler(t *testing.T, addr string, extra ...string) http.Handler {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.Close() })
-	return newGuardedHandler(a, addr, extra)
+	return a, newGuardedHandler(a, addr, extra)
+}
+
+// assertNothingCloned fails unless every job in a's queue is still pending
+// (never claimed, so never cloned) and there are want of them.
+func assertNothingCloned(t *testing.T, a *app.App, want int) {
+	t.Helper()
+	jobs, err := a.Store.ListScanJobs(context.Background(), 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != want {
+		t.Fatalf("%d jobs queued, want %d", len(jobs), want)
+	}
+	for _, j := range jobs {
+		if j.Status != models.ScanStatusPending {
+			t.Fatalf("job %s (%s) was claimed: %s", j.ID, j.GitURL, j.Status)
+		}
+	}
 }
 
 func do(h http.Handler, method, path, host string, hdr map[string]string, body string) int {
@@ -133,17 +163,21 @@ func TestServe_GitPolicyEndToEnd(t *testing.T) {
 	hdr := map[string]string{"Content-Type": "application/json"}
 	body := func(u string) string { return `{"gitUrl":"` + u + `","projectIdentifier":"p"}` }
 	// Non-loopback bind: ssh and private literal hosts are refused before any DNS.
-	h := guardedHandler(t, "0.0.0.0:8020", "svc")
+	a, h := guardedApp(t, "0.0.0.0:8020", "svc")
 	for _, u := range []string{"ssh://git@github.com/a/b.git", "git@github.com:a/b.git", "https://10.0.0.5/a/b.git", "https://127.0.0.1/a/b.git"} {
 		if c := do(h, "POST", "/api/v1/scan", "svc:8020", hdr, body(u)); c != 400 {
 			t.Errorf("non-loopback %s = %d, want 400", u, c)
 		}
 	}
-	// Loopback bind keeps today's behaviour: the same URLs are accepted.
-	lh := guardedHandler(t, "127.0.0.1:8020")
+	assertNothingCloned(t, a, 0)
+	// Loopback bind keeps today's behaviour: the same URLs are accepted (and
+	// queued, but no worker claims them, so nothing dials out).
+	la, lh := guardedApp(t, "127.0.0.1:8020")
 	for _, u := range []string{"ssh://git@github.com/a/b.git", "https://10.0.0.5/a/b.git"} {
 		if c := do(lh, "POST", "/api/v1/scan", "127.0.0.1:8020", hdr, body(u)); c != 200 {
 			t.Errorf("loopback %s = %d, want 200", u, c)
 		}
 	}
+	time.Sleep(600 * time.Millisecond) // longer than the default 500 ms poll
+	assertNothingCloned(t, la, 2)
 }
