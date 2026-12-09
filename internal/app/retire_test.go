@@ -3,10 +3,14 @@ package app
 import (
 	"context"
 	"io"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/mirastacklabs-ai/mirasec/internal/config"
+	"github.com/mirastacklabs-ai/mirasec/internal/signatures"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
 )
 
@@ -23,7 +27,7 @@ func TestNew_RetiredSignaturesArePurged(t *testing.T) {
 	if err := st.EnsureSchema(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreateSignature(ctx, oldGradleGAV()); err != nil {
+	if err := st.CreateSignature(ctx, oldGradleGAV(t)); err != nil {
 		t.Fatal(err)
 	}
 	_ = st.(io.Closer).Close()
@@ -38,12 +42,63 @@ func TestNew_RetiredSignaturesArePurged(t *testing.T) {
 	}
 }
 
-// oldGradleGAV is manifest-gradle-gav as the embedded set shipped it before it was retired.
-func oldGradleGAV() store.Signature {
-	return store.Signature{
-		ID: "manifest-gradle-gav", Language: "java", Tags: []string{"manifest", "gav"}, Priority: 7,
-		Description:  "Detect Gradle/Maven GAV-like entries in manifests/build files",
-		PatternsJSON: `[{"signatureId":"gradle-gav-1","type":"manifest","value":"group:"},{"signatureId":"pom-gav-1","type":"manifest","value":"<groupId>"}]`,
+// oldGradleGAV is manifest-gradle-gav as v0.1.0 shipped it: the golden file
+// testdata/manifest-gradle-gav.v0.1.0.yaml (git show v0.1.0:signatures/codescan/
+// crypto/manifest-gradle.yaml) run through the signature loader, which is the
+// row the old embedded seeding stored.
+func oldGradleGAV(t *testing.T) store.Signature {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", "manifest-gradle-gav.v0.1.0.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := newRetireStore(t)
+	fsys := fstest.MapFS{"codescan/manifest-gradle.yaml": {Data: data}}
+	if _, _, err := signatures.SeedSignatures(context.Background(), st, fsys, "codescan"); err != nil {
+		t.Fatal(err)
+	}
+	sig, err := st.GetSignature(context.Background(), "manifest-gradle-gav")
+	if err != nil || sig == nil {
+		t.Fatalf("golden signature not stored: %v %v", sig, err)
+	}
+	out := *sig
+	out.ID = "manifest-gradle-gav"
+	return out
+}
+
+// The predicate recognises exactly the golden row.
+func TestRetiredPredicate_MatchesGoldenRow(t *testing.T) {
+	if !retiredSignatures["manifest-gradle-gav"](oldGradleGAV(t)) {
+		t.Fatal("predicate does not match the row v0.1.0 stored")
+	}
+}
+
+// A user who kept the ids but edited a pattern value, or changed the priority,
+// has their own signature: never purge it.
+func TestPurgeRetired_KeepsEditedCopy(t *testing.T) {
+	ctx := context.Background()
+	edits := map[string]func(*store.Signature){
+		"pattern value": func(s *store.Signature) {
+			s.PatternsJSON = strings.Replace(s.PatternsJSON, "group:", "implementation", 1)
+		},
+		"priority": func(s *store.Signature) { s.Priority = 9 },
+	}
+	for name, edit := range edits {
+		t.Run(name, func(t *testing.T) {
+			sig := oldGradleGAV(t)
+			edit(&sig)
+			if sig.PatternsJSON == "" {
+				t.Fatal("empty patterns")
+			}
+			st := newRetireStore(t)
+			if err := st.CreateSignature(ctx, sig); err != nil {
+				t.Fatal(err)
+			}
+			purgeRetiredSignatures(ctx, st)
+			if st.deletes != 0 {
+				t.Fatalf("edited copy purged (%d deletes)", st.deletes)
+			}
+		})
 	}
 }
 
@@ -78,7 +133,7 @@ func newRetireStore(t *testing.T) *countingStore {
 func TestPurgeRetired_OnceOnly(t *testing.T) {
 	ctx := context.Background()
 	st := newRetireStore(t)
-	if err := st.CreateSignature(ctx, oldGradleGAV()); err != nil {
+	if err := st.CreateSignature(ctx, oldGradleGAV(t)); err != nil {
 		t.Fatal(err)
 	}
 	purgeRetiredSignatures(ctx, st)

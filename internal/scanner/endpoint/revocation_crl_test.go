@@ -78,9 +78,11 @@ func TestVerifyCRL(t *testing.T) {
 		{"PEM private key block", pemOf("PRIVATE KEY", []byte{1, 2, 3}), ca.cert, "PEM block type"},
 		{"garbage", []byte("not a crl"), ca.cert, "parse"},
 		{"future thisUpdate", ca.crl(t, now.Add(time.Hour), now.Add(2*time.Hour), 42), ca.cert, "future"},
-		{"thisUpdate within skew", ca.crl(t, now.Add(time.Minute), now.Add(time.Hour), 42), ca.cert, ""},
+		{"thisUpdate now+4m accepted", ca.crl(t, now.Add(4*time.Minute), now.Add(time.Hour), 42), ca.cert, ""},
+		{"thisUpdate now+10m rejected", ca.crl(t, now.Add(10*time.Minute), now.Add(time.Hour), 42), ca.cert, "future"},
+		{"nextUpdate now-4m accepted", ca.crl(t, now.Add(-time.Hour), now.Add(-4*time.Minute), 42), ca.cert, ""},
+		{"nextUpdate now-10m rejected", ca.crl(t, now.Add(-time.Hour), now.Add(-10*time.Minute), 42), ca.cert, "expired"},
 		{"expired nextUpdate", ca.crl(t, now.Add(-2*time.Hour), now.Add(-time.Hour), 42), ca.cert, "expired"},
-		{"nextUpdate within skew", ca.crl(t, now.Add(-2*time.Hour), now.Add(-time.Minute), 42), ca.cert, ""},
 	}
 	for _, r := range rows {
 		t.Run(r.name, func(t *testing.T) {
@@ -141,5 +143,18 @@ func TestCheckCRL_VerifiesBeforeTrusting(t *testing.T) {
 	}
 	if r := check(ca.crl(t, now.Add(-time.Hour), now.Add(time.Hour), 42), nil); r.Revoked || r.FetchErr == "" {
 		t.Errorf("CRL without an issuer must be rejected: %+v", r)
+	}
+}
+
+// RFC 5280 requires nextUpdate; x509.CreateRevocationList cannot emit a CRL
+// without one, so the freshness check is exercised directly.
+func TestCheckCRLTimes_ZeroNextUpdate(t *testing.T) {
+	now := time.Now()
+	err := checkCRLTimes(&x509.RevocationList{ThisUpdate: now.Add(-time.Hour)}, now)
+	if err == nil || !strings.Contains(err.Error(), "nextUpdate") {
+		t.Fatalf("zero nextUpdate must be rejected, got %v", err)
+	}
+	if err := checkCRLTimes(&x509.RevocationList{ThisUpdate: now.Add(-time.Hour), NextUpdate: now.Add(time.Hour)}, now); err != nil {
+		t.Fatal(err)
 	}
 }

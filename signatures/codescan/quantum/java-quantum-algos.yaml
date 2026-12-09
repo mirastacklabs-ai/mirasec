@@ -77,3 +77,8 @@ patterns:
     evidence:
       snippetLines: 2
     confidence: 0.9
+
+componentMapping:
+  type: algorithm
+  nameTemplate: "${detectedSymbol}"
+  versionSource: none

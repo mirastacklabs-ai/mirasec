@@ -69,7 +69,7 @@ func TestJavaPacksHaveNoImportRules(t *testing.T) {
 		}
 		for _, p := range pats {
 			v, _ := p.Value.(string)
-			if p.Type == "regex" && strings.Contains(v, "import") && strings.HasPrefix(v, "^") {
+			if p.Type == "regex" && strings.Contains(v, "import") {
 				t.Errorf("%s/%s is an import-line rule (%s); import lines are never sites", s.ID, p.SignatureID, v)
 			}
 		}

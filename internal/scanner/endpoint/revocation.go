@@ -268,19 +268,32 @@ func verifyCRL(body []byte, issuer *x509.Certificate, now time.Time) (*x509.Revo
 	if err := crl.CheckSignatureFrom(issuer); err != nil {
 		return nil, fmt.Errorf("CRL signature does not verify against the issuer: %w", err)
 	}
-	if crl.ThisUpdate.After(now.Add(crlClockSkew)) {
-		return nil, fmt.Errorf("CRL thisUpdate %s is in the future", crl.ThisUpdate.Format(time.RFC3339))
-	}
-	if !crl.NextUpdate.IsZero() && crl.NextUpdate.Before(now.Add(-crlClockSkew)) {
-		return nil, fmt.Errorf("CRL expired: nextUpdate %s is in the past", crl.NextUpdate.Format(time.RFC3339))
+	if err := checkCRLTimes(crl, now); err != nil {
+		return nil, err
 	}
 	return crl, nil
 }
 
+// checkCRLTimes rejects a CRL that is not yet valid, has expired, or carries
+// no nextUpdate (RFC 5280 requires it), with crlClockSkew of tolerance.
+func checkCRLTimes(crl *x509.RevocationList, now time.Time) error {
+	if crl.ThisUpdate.After(now.Add(crlClockSkew)) {
+		return fmt.Errorf("CRL thisUpdate %s is in the future", crl.ThisUpdate.Format(time.RFC3339))
+	}
+	if crl.NextUpdate.IsZero() {
+		return errors.New("CRL has no nextUpdate")
+	}
+	if crl.NextUpdate.Before(now.Add(-crlClockSkew)) {
+		return fmt.Errorf("CRL expired: nextUpdate %s is in the past", crl.NextUpdate.Format(time.RFC3339))
+	}
+	return nil
+}
+
 // CheckCRLDistributionPoints fetches CRLs from the leaf's distribution points
 // and checks the leaf serial against each CRL that issuer signed and that is
-// current. A CRL that fails verification is reported in FetchErr and never
-// counts as evidence either way.
+// current. Not checked: the issuer certificate's own validity or revocation,
+// delta CRLs, and the issuing distribution point (IDP) extension. A CRL that
+// fails verification is reported in FetchErr and never counts as evidence.
 func (d *EndpointDetector) CheckCRLDistributionPoints(ctx context.Context, leaf, issuer *x509.Certificate) ([]CRLResult, error) {
 	results := []CRLResult{}
 	if len(leaf.CRLDistributionPoints) == 0 {

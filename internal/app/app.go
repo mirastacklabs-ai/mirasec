@@ -35,13 +35,16 @@ import (
 // shipped (isOurs); a user's signature that reuses the id is kept.
 var retiredSignatures = map[string]func(store.Signature) bool{
 	"manifest-gradle-gav": func(s store.Signature) bool {
-		// the shipped file had no version field
-		return s.Version == "" &&
+		// the row v0.1.0 seeded; TestRetiredPredicate_MatchesGoldenRow ties this to the shipped file
+		return s.Version == "" && s.Priority == 7 &&
 			s.Description == "Detect Gradle/Maven GAV-like entries in manifests/build files" &&
 			strings.Join(s.Tags, ",") == "manifest,gav" &&
-			strings.Contains(s.PatternsJSON, "gradle-gav-1") && strings.Contains(s.PatternsJSON, "pom-gav-1")
+			s.PatternsJSON == gradleGAVPatterns
 	},
 }
+
+// gradleGAVPatterns is the stored patterns JSON of the shipped manifest-gradle-gav.
+const gradleGAVPatterns = `[{"signatureId":"gradle-gav-1","type":"manifest","value":"group:"},{"signatureId":"pom-gav-1","type":"manifest","value":"\u003cgroupId\u003e"}]`
 
 // purgeRetiredSignatures removes retired embedded signatures from data dirs of
 // older versions. The store has no metadata table to record "purge ran", so the

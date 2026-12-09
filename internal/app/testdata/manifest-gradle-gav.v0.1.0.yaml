@@ -1,0 +1,12 @@
+signatureId: manifest-gradle-gav
+language: java
+description: Detect Gradle/Maven GAV-like entries in manifests/build files
+tags: ["manifest", "gav"]
+priority: 7
+patterns:
+  - signatureId: gradle-gav-1
+    type: manifest
+    value: "group:"
+  - signatureId: pom-gav-1
+    type: manifest
+    value: "<groupId>"
