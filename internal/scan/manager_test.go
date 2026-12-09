@@ -464,7 +464,7 @@ func TestRunClaimedJob_LostClaimStopsWithoutTerminalWrite(t *testing.T) {
 		t.Fatal("worker A kept running after losing its claim")
 	}
 	select {
-	case <-done:
+	case <-done: //nolint:errcheck // the stale worker's error (cancellation) is not under test
 	case <-time.After(5 * time.Second):
 		t.Fatal("RunClaimedJob A did not return")
 	}

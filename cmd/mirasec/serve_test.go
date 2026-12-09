@@ -221,3 +221,24 @@ func TestServer_BodyLimits(t *testing.T) {
 		t.Errorf("cbom upload limited to 1MiB")
 	}
 }
+
+func TestGitPolicyFor(t *testing.T) {
+	cases := []struct {
+		addr      string
+		allow     bool
+		wantLimit bool
+	}{
+		{"127.0.0.1:8020", false, false},
+		{"localhost:8020", false, false},
+		{"[::1]:8020", false, false},
+		{"0.0.0.0:8020", false, true},
+		{":8020", false, true},
+		{"10.0.0.5:8020", false, true},
+		{"0.0.0.0:8020", true, false},
+	}
+	for _, c := range cases {
+		if got := gitPolicyFor(c.addr, c.allow).Restrict; got != c.wantLimit {
+			t.Errorf("gitPolicyFor(%q, %v).Restrict = %v, want %v", c.addr, c.allow, got, c.wantLimit)
+		}
+	}
+}

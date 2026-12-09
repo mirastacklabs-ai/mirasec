@@ -122,3 +122,22 @@ func TestAllowedHostSet_NormalisesExtra(t *testing.T) {
 		t.Errorf("host:port allowed-host never matched (421)")
 	}
 }
+
+func TestServe_GitPolicyEndToEnd(t *testing.T) {
+	hdr := map[string]string{"Content-Type": "application/json"}
+	body := func(u string) string { return `{"gitUrl":"` + u + `","projectIdentifier":"p"}` }
+	// Non-loopback bind: ssh and private literal hosts are refused before any DNS.
+	h := guardedHandler(t, "0.0.0.0:8020", "svc")
+	for _, u := range []string{"ssh://git@github.com/a/b.git", "git@github.com:a/b.git", "https://10.0.0.5/a/b.git", "https://127.0.0.1/a/b.git"} {
+		if c := do(h, "POST", "/api/v1/scan", "svc:8020", hdr, body(u)); c != 400 {
+			t.Errorf("non-loopback %s = %d, want 400", u, c)
+		}
+	}
+	// Loopback bind keeps today's behaviour: the same URLs are accepted.
+	lh := guardedHandler(t, "127.0.0.1:8020")
+	for _, u := range []string{"ssh://git@github.com/a/b.git", "https://10.0.0.5/a/b.git"} {
+		if c := do(lh, "POST", "/api/v1/scan", "127.0.0.1:8020", hdr, body(u)); c != 200 {
+			t.Errorf("loopback %s = %d, want 200", u, c)
+		}
+	}
+}

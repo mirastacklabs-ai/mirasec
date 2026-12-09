@@ -7,13 +7,23 @@ import (
 	"net/url"
 	"strings"
 
+	api "github.com/mirastacklabs-ai/mirasec/internal/api"
 	"github.com/mirastacklabs-ai/mirasec/internal/app"
 )
 
 // newGuardedHandler wraps the API mux with the CSRF / DNS-rebinding guard for
 // a listener bound to addr. extra lists additional allowed Host names.
 func newGuardedHandler(a *app.App, addr string, extra []string) http.Handler {
-	return hostGuard(newServeMux(a), allowedHostSet(addr, extra))
+	return hostGuard(newServeMuxWithPolicy(a, gitPolicyFor(addr, a.Config.Server.AllowPrivateGitHosts)), allowedHostSet(addr, extra))
+}
+
+// gitPolicyFor restricts git URLs on a non-loopback bind unless allowPrivate.
+func gitPolicyFor(addr string, allowPrivate bool) api.GitPolicy {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	return api.GitPolicy{Restrict: !allowPrivate && !isLoopbackHost(host)}
 }
 
 // allowedHostSet returns the lower-case host names (no port) a request may

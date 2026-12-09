@@ -127,3 +127,7 @@ OpenCode (V2):
 ```
 
 Claude Code (user scope): `claude mcp add --transport stdio --scope user mirasec -- npx -y mirasec mcp`
+
+## `mirasec serve`: git hosts on a non-loopback bind
+
+`serve` has no authentication. On a loopback `--addr` (the default) `POST /api/v1/scan` accepts any `https://`, `ssh://` or `git@host:path` git URL. On a non-loopback `--addr` it accepts only `https://` URLs whose host is not private, loopback, link-local or otherwise special-use: the host is resolved and every address must be public (unresolvable hosts are refused), so a request cannot make the server clone from internal services. `ssh://` and scp-form URLs are refused. To scan internal git hosts, opt in with `--allow-private-git-hosts` or `server.allow_private_git_hosts: true` in the config file. The CLI and the MCP server (local, stdio) are unaffected. The check happens at request time; a host that changes its DNS answer between the check and the clone is not caught, so keep the opt-in off on shared networks.

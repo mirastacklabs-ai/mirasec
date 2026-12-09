@@ -273,3 +273,18 @@ func TestResolve_FileOverDefaultsAndMissingFileErrors(t *testing.T) {
 		t.Fatal("missing explicit file must error")
 	}
 }
+
+func TestLoad_AllowPrivateGitHostsDefaultsOff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("server:\n  allow_private_git_hosts: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil || !cfg.Server.AllowPrivateGitHosts {
+		t.Fatalf("cfg=%+v err=%v", cfg.Server, err)
+	}
+	def, err := Load("")
+	if err != nil || def.Server.AllowPrivateGitHosts {
+		t.Fatalf("default must be off: %+v err=%v", def.Server, err)
+	}
+}
