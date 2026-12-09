@@ -34,4 +34,33 @@ void heuristic_coverage(unsigned char *buf, void *k, int e)
         break;
     }
     if (e == PGP_RSA_ERR) return;
+    /* lifecycle word first, and allocation/length tails, are not sites */
+    free_rsa_key(k);
+    FreeRsaKey(k);
+    InitRsaKey(k);
+    destroy_ec_key(k);
+    destroy_ecdsa_key(k);
+    DestroyEcdsaKey(k);
+    wc_FreeRsaKey(k);
+    rsa_key_new(k);
+    rsa_key_length(k);
+    rsa_key_alloc(k);
+    my_rsa_key_new(k);
+    my_rsa_key_length(k);
+    my_ecdsa_key_alloc(k);
+    RsaKeyNew(k);
+    RsaKeyLength(k);
+    RsaKeyAlloc(k);
+    /* a lifecycle word that is only a prefix of another word stays a site */
+    initial_rsa_sign(buf, 32); // mirasec:expect RSA heuristic
+    freedom_ecdsa_verify(buf, 32); // mirasec:expect ECDSA heuristic
+    InitialRsaSign(buf, 32); // mirasec:expect RSA heuristic
+    FreedomEcdsaVerify(buf, 32); // mirasec:expect ECDSA heuristic
+    /* error-library codes are not algorithm selections */
+    if (ERR_GET_LIB(e) == ERR_LIB_RSA) return;
+    if (ERR_GET_LIB(e) != ERR_LIB_EC) return;
+    if (ERR_GET_LIB(e) == ERR_LIB_DSA) return;
+    if (ERR_GET_LIB(e) == ERR_LIB_DH) return;
+    if (ERR_GET_LIB(e) == ERR_LIB_ECDSA) return;
+    if (e == PGP_PUB_RSA_SIGN) return; // mirasec:expect RSA heuristic
 }
