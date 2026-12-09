@@ -6,6 +6,7 @@ Plans, not promises.
 |---|---|---|
 | v0.1.0 | Launch | Source and TLS endpoint scanning, CycloneDX 1.6 CBOM, quantum priorities, MCP server with 7 tools, `mirasec setup`, `mirasec scan`, `mirasec serve`, Claude Code plugin, npm and Docker distribution. |
 | v0.1.2 | Detection beyond Java | Public-key rule packs for C, C++, Go, Python, JavaScript/TypeScript and Rust, measured against a pinned benchmark corpus; per-language coverage and an `incomplete` result (exit 3); finding scope (main, test, vendored); heuristic tier; TLS group classification; MCP instructions; Claude Code install and upgrade docs. |
+| v0.1.3 | Detection precision | String literals are not findings in C/C++ (file-level lexer); C/C++, TypeScript and Rust rule fixes for false positives and missed sites left over from v0.1.2; benchmark gates unchanged. |
 | v0.2 | Network scanning | Scan a CIDR range or host list: discover hosts, find open ports, run the TLS endpoint scan on TLS services, and produce one CBOM. Adds the `scan_network` MCP tool and `mirasec scan network`. Needs nmap. Planned for the next release. |
 | v1.1 | SBOM | Dependency inventories from lockfiles, so the CBOM links crypto libraries to the packages that bring them in. |
 | v1.2 | Detection accuracy | Measure detection against reference CBOMs, publish precision and recall, and use the results to improve rules. |
@@ -18,6 +19,8 @@ Plans, not promises.
 - Shell scripts that call the `openssl` CLI (shell is not a coverage language yet).
 - Algorithms chosen at runtime from configuration, and data flow across files.
 - A flag to gate on main-scope findings only (exit 1 counts vulnerable findings in every scope).
+- Engine context for multi-line constructs RE2 can't see: a multi-line Rust `use a::{ kx_groups }` list, TypeScript multi-line unions and interfaces naming JWT algorithms, struct-field type declarations in Rust (all reported today, on the safe side).
+- CI check that regenerates the generated guard regexes in the C and JS packs (`scripts/gen-prefix-guard.py`) and fails on a diff.
 
 ### Deferred from v0.1 to v0.2 (hardening)
 

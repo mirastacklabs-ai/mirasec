@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.1.3
+
+### Fixed
+
+- **C/C++: text inside string literals is no longer a finding.** A log or error message such as `"RSA_new() failed"` used to count as an RSA call. C/C++ files are now lexed once, whole (comments, escapes, line continuations, char literals, digit separators, C++ raw strings across lines), and a match inside a string literal is dropped. Calls on lines that close a multi-line string or comment are still reported. Rule packs opt in with the new `skipInStrings` field (C/C++ only).
+- **C/C++ rules:** OpenSSL group-list calls with a spaced or nested first argument (`SSL_CTX_set1_groups_list( ctx , ...)`, `((ssl), ...)`) are classified like the plain form. NSS `CKM_*` names on continuation lines of multi-line lists, last list elements and call arguments are found; enum declarations are not sites. Heuristic names that only manage a key's lifecycle (`free_rsa_key(`, `FreeRsaKey(`, `rsa_key_new(`) and error-library codes (`ERR_LIB_RSA`) are not sites; names that do something with the algorithm (`init_rsa_sign(`, `rsa_keygen_new(`) still are.
+- **TypeScript:** JWT algorithm literals inside type-only declarations (`type Alg = 'RS256' | 'ES256'`, `interface H { alg: 'RS256' }`) are not sites; value uses on the same line after the declaration still are.
+- **Rust (rustls):** `kx_groups` in destructuring patterns (`if let`, `for`, `let`, match guards, `matches!`), `use` lists and field type declarations is no longer reported. Constructions are found in more shapes: turbofish values (`collect::<Vec<_>>()`), deeper nesting, several fields per line, trailing comments, and `Vec::from(&[...])` lists are captured whole.
+- **TLS group expressions:** a Rust lifetime (`&'a`) no longer opens a "literal", and `#` comments are stripped in Python, Ruby, shell and YAML, so comment text can't turn a classical list into a hybrid one. Rust-specific placeholder handling (`DEFAULT_KX_GROUPS`) applies to Rust only.
+
+### Known limits
+
+A multi-line Rust `use a::{\n kx_groups,\n};` list is still reported (as configurable); some TypeScript multi-line unions and interfaces are still reported. Both err towards reporting, never towards a clean result. See `docs/roadmap.md`.
+
 ## v0.1.2
 
 ### Fixed
