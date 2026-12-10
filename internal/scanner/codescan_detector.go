@@ -853,6 +853,10 @@ func isCommentLine(lang string, l lineIndex, content string, idx int) bool {
 	}
 	start, end := l.lineBounds(content, idx)
 	t := strings.TrimLeft(content[start:end], " \t")
+	// PHP also accepts "#" comments, but "#[" opens a PHP 8 attribute.
+	if slash && strings.EqualFold(lang, "php") && strings.HasPrefix(t, "#") && !strings.HasPrefix(t, "#[") {
+		return true
+	}
 	if hash {
 		return strings.HasPrefix(t, "#")
 	}

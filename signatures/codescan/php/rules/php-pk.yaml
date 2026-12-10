@@ -3,19 +3,9 @@ version: "0.1.5"
 language: php
 description: PHP public-key APIs (openssl_*, sodium, phpseclib) and JOSE algorithm and curve literals; one site per line
 tags: [public-key, crypto, php]
-prefilter: [openssl_, OPENSSL_, sodium_crypto, RSA::, EC::, DSA::, DH::, SIGNATURE_, ENCRYPTION_, PublicKeyLoader, KeyLoader, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, EdDSA, P-256, P-384, P-521, secp, prime256v1, brainpool, Ed25519, Ed448, X25519, X448]
+prefilter: [nistp, openssl_, OPENSSL_, sodium_crypto, RSA::, EC::, DSA::, DH::, SIGNATURE_, ENCRYPTION_, PublicKeyLoader, KeyLoader, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, EdDSA, P-256, P-384, P-521, secp, prime256v1, brainpool, Ed25519, Ed448, X25519, X448]
 # use lines are never sites (R15); type-only OpenSSLAsymmetricKey / OpenSSLCertificate are not matched
 patterns:
-  - signatureId: php-openssl-pkey-new
-    type: regex
-    value: '\bopenssl_pkey_new\s*\('
-    name: PRIVATE-KEY
-    assetType: key
-    usage: signature
-    scope: file
-    evidence:
-      snippetLines: 2
-    confidence: 0.8
 
   - signatureId: php-openssl-keytype
     type: regex
@@ -102,7 +92,7 @@ patterns:
 
   - signatureId: php-openssl-dh
     type: regex
-    value: '\bopenssl_(?:dh_compute_key|pkey_derive)\s*\('
+    value: '\bopenssl_dh_compute_key\s*\('
     name: DH
     usage: key_exchange
     scope: file
@@ -122,7 +112,7 @@ patterns:
 
   - signatureId: php-sodium-x25519
     type: regex
-    value: '\bsodium_crypto_(?:box|kx|scalarmult)(?:_[a-z0-9_]+)?\s*\('
+    value: '\bsodium_crypto_(?:(?:box|kx)(?:_[a-z0-9_]+)?|scalarmult(?:_base)?)\s*\('
     name: X25519
     usage: key_exchange
     scope: file
@@ -224,8 +214,20 @@ patterns:
 
   - signatureId: php-phpseclib-loader-var
     type: regex
-    value: '\$\w*(?:Key|key)Loader\s*::\s*load\w*\s*\('
+    value: '\$\w*(?:Key|key)Loader\s*::\s*load(?:PrivateKey)?\s*\('
     name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.55
+
+  - signatureId: php-phpseclib-loader-var-public
+    type: regex
+    value: '\$\w*(?:Key|key)Loader\s*::\s*loadPublicKey\s*\('
+    name: PUBLIC-KEY
     assetType: key
     usage: signature
     heuristic: true
@@ -275,6 +277,46 @@ patterns:
     type: regex
     value: '["\x27](X25519|X448)["\x27]'
     usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: php-curve-nistp256
+    type: regex
+    value: '["\x27]nistp256["\x27]'
+    name: P-256
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: php-curve-nistp384
+    type: regex
+    value: '["\x27]nistp384["\x27]'
+    name: P-384
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: php-curve-nistp521
+    type: regex
+    value: '["\x27]nistp521["\x27]'
+    name: P-521
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: php-curve-legacy-ec
+    type: regex
+    value: '["\x27](?:secp192r1|secp224r1|prime192v1)["\x27]'
+    name: EC
+    usage: signature
     scope: file
     evidence:
       snippetLines: 2
