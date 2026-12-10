@@ -36,6 +36,8 @@ type CBOMEngine struct {
 	// ignoreDirs and ignoreExts extend the built-in source-scan skips.
 	ignoreDirs, ignoreExts []string
 	gitPolicy              gitpkg.Policy
+	// sourceLanguages is mirasec's own scanning.source_code_languages list.
+	sourceLanguages []string
 }
 
 // Option configures a CBOMEngine.
@@ -45,6 +47,12 @@ type Option func(*CBOMEngine)
 // on top of the built-in lists. They come from mirasec's own config and flags.
 func WithIgnores(dirs, exts []string) Option {
 	return func(c *CBOMEngine) { c.ignoreDirs, c.ignoreExts = dirs, exts }
+}
+
+// WithSourceLanguages passes mirasec's own configured source-language list to
+// the detector. It can only add to the languages of the loaded rule packs.
+func WithSourceLanguages(langs []string) Option {
+	return func(c *CBOMEngine) { c.sourceLanguages = langs }
 }
 
 // WithGitPolicy sets the git host policy every clone of this engine enforces
@@ -249,6 +257,7 @@ func (c *CBOMEngine) processRepo(ctx context.Context, input map[string]any) (str
 	cd := scanner.NewCodescanDetector(c.store)
 	cd.ArtifactDir = artifactDir
 	cd.IgnoreDirs, cd.IgnoreExts = c.ignoreDirs, c.ignoreExts
+	cd.ConfiguredLanguages = c.sourceLanguages
 	dets, derr := cd.Detect(ctx, tmp)
 	if derr != nil {
 		return "", derr
