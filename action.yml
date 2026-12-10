@@ -59,8 +59,13 @@ runs:
         SARIF_FILE: ${{ inputs.sarif-file != '' && inputs.sarif-file || format('{0}/mirasec.sarif', runner.temp) }}
         DATA_DIR: ${{ runner.temp }}/mirasec-data
       run: |
+        scope="$("${GITHUB_ACTION_PATH}/scripts/action/scope.sh" "$FAIL_SCOPE")"
+        echo "fail-scope=${scope}" >> "$GITHUB_OUTPUT"
+        # --fail-on exists since v0.1.5: pass it only when asked, so older pinned versions keep working
+        args=()
+        if [[ "$scope" == main ]]; then args=(--fail-on main); fi
         set +e
-        "$MIRASEC_BIN" scan source "$SCAN_PATH" --format sarif --out "$SARIF_FILE" --force --data-dir "$DATA_DIR" --fail-on "$FAIL_SCOPE"
+        "$MIRASEC_BIN" scan source "$SCAN_PATH" --format sarif --out "$SARIF_FILE" --force --data-dir "$DATA_DIR" ${args[@]+"${args[@]}"}
         code=$?
         set -e
         echo "exit-code=${code}" >> "$GITHUB_OUTPUT"
@@ -80,6 +85,6 @@ runs:
       env:
         EXIT_CODE: ${{ steps.scan.outputs.exit-code }}
         FAIL_ON: ${{ inputs.fail-on }}
-        FAIL_SCOPE: ${{ inputs.fail-scope }}
+        FAIL_SCOPE: ${{ steps.scan.outputs.fail-scope }}
         SARIF_FILE: ${{ steps.scan.outputs.sarif-file }}
       run: '"${GITHUB_ACTION_PATH}/scripts/action/gate.sh" "$EXIT_CODE" "$FAIL_ON" "$SARIF_FILE" "$FAIL_SCOPE"'

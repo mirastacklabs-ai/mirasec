@@ -279,6 +279,9 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	writeSummaryProfile(stderr, sum, prof)
+	if *failOn == "main" && sum.ByScope["main"] == 0 && sum.Vulnerable > 0 {
+		_, _ = fmt.Fprintf(stderr, "--fail-on main: %d vulnerable finding(s) in test/vendored scope did not fail the gate\n", sum.Vulnerable)
+	}
 	return scanExitCode(sum, *failOn)
 }
 

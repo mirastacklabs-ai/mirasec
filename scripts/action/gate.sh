@@ -9,7 +9,8 @@ set -euo pipefail
 code="${1:?scan exit code}"
 fail_on="$(echo "${2:?fail-on}" | tr '[:lower:]' '[:upper:]')"
 sarif="${3:?sarif file}"
-scope="$(echo "${4:-any}" | tr '[:upper:]' '[:lower:]')"
+scope="$(printf '%s' "${4:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+scope="${scope:-any}"
 
 case "$fail_on" in P0 | P1 | P2 | NONE) ;; *)
   echo "fail-on must be P0, P1, P2 or none (got ${2})" >&2
@@ -22,7 +23,16 @@ case "$scope" in any | main) ;; *)
   ;; esac
 
 case "$code" in
-  0) exit 0 ;;
+  0)
+    if [[ "$scope" == main ]]; then
+      # best effort: say how many findings in other scopes did not fail the gate (never fails)
+      n="$(jq '[.runs[]?.results[]? | select((.properties.scope // "") != "" and .properties.scope != "main")] | length' "$sarif" 2>/dev/null || echo 0)"
+      if [[ "${n:-0}" -gt 0 ]]; then
+        echo "--fail-on main: ${n} vulnerable finding(s) in test/vendored scope did not fail the gate" >&2
+      fi
+    fi
+    exit 0
+    ;;
   3)
     echo "::warning::coverage incomplete: mirasec found no vulnerable findings, but some languages in this repository have no public-key rules (or matches were dropped). This is not a clean result; see the scan summary." >&2
     exit 0
