@@ -1,30 +1,43 @@
 signatureId: shell-openssl-cli
 version: "0.1.5"
 language: shell
-description: "openssl command-line public-key calls in shell scripts: key and parameter generation (genrsa, gendsa, dsaparam, dhparam, ecparam, genpkey, req -newkey), rsautl and pkeyutl"
+description: "openssl and ssh-keygen command-line public-key calls in shell scripts: key and parameter generation, certificate and request signing keys, rsautl, pkeyutl, dgst -sign"
 tags: [public-key, crypto, shell, openssl]
-prefilter: ["openssl"]
-# Anchored at the `openssl` word; a call split over lines with a trailing backslash is one site at its first line.
+prefilter: ["openssl", "OPENSSL", "ssh-keygen"]
+# Anchored at the command word (`openssl`, `$OPENSSL`, `${OPENSSL}`, `"$OPENSSL"`, `ssh-keygen`); a call split over lines with a
+# trailing backslash (LF or CRLF) is one site at its first line. The gap between words stops at a newline without a backslash,
+# at `|`, `;` and `&`, so a pipeline never joins two commands.
 # genpkey -algorithm counts only a literal public-key algorithm (a shell variable may hold a PQC one).
-# Not sites: req/x509/ca/pkcs8 on an existing key, dgst, s_client, hashes and RNG.
+# ecparam counts only with -genkey or -name (not -list_curves or -in reads); dhparam and dsaparam only with a bit count.
+# Heuristic (confidence <= 0.6): pkeyutl and dgst -sign (the key's algorithm is unknown: an ML-DSA or other PQC key is reported
+# as a vulnerable PUBLIC-KEY/PRIVATE-KEY, an over-report), and ssh-keygen with -N but no -t (default key type).
+# Not sites: req -new / x509 -req / ca / pkcs8 on an existing key, s_client, hashes and RNG.
 patterns:
-  - {signatureId: shell-openssl-genrsa, type: regex, value: '\bopenssl\s+genrsa\b', name: RSA, confidence: 0.9, evidence: {snippetLines: 2}}
-  - {signatureId: shell-openssl-rsautl, type: regex, value: '\bopenssl\s+rsautl\b', name: RSA, confidence: 0.9, evidence: {snippetLines: 2}}
-  - {signatureId: shell-openssl-gendsa, type: regex, value: '\bopenssl\s+(?:gendsa|dsaparam)\b', name: DSA, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
-  - {signatureId: shell-openssl-dhparam, type: regex, value: '\bopenssl\s+dhparam\b', name: DH, usage: key_exchange, confidence: 0.9, evidence: {snippetLines: 2}}
-  - {signatureId: shell-openssl-ecparam, type: regex, value: '\bopenssl\s+ecparam\b', name: EC, confidence: 0.9, evidence: {snippetLines: 2}}
-  - {signatureId: shell-openssl-ecparam-curve, type: regex, value: '\bopenssl\s+ecparam\b(?:\\\n|[^\n|;&])*?-name[\s=]+["'']?(prime256v1|secp(?:256k1|256r1|384r1|521r1)|brainpoolP(?:256|384|512)r1)\b', confidence: 0.9, evidence: {snippetLines: 2}}
-  - {signatureId: shell-openssl-genpkey-rsa, type: regex, value: '\bopenssl\s+genpkey\b(?:\\\n|[^\n|;&])*?-algorithm[\s=]+["'']?(?i:(RSA-PSS|RSA)\b)', confidence: 0.9, evidence: {snippetLines: 2}}
-  - {signatureId: shell-openssl-genpkey-ec, type: regex, value: '\bopenssl\s+genpkey\b(?:\\\n|[^\n|;&])*?-algorithm[\s=]+["'']?(?i:(EC)\b)', confidence: 0.9, evidence: {snippetLines: 2}}
-  - {signatureId: shell-openssl-genpkey-sig, type: regex, value: '\bopenssl\s+genpkey\b(?:\\\n|[^\n|;&])*?-algorithm[\s=]+["'']?(?i:(ED25519|ED448|DSA|SM2)\b)', usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
-  - {signatureId: shell-openssl-genpkey-kex, type: regex, value: '\bopenssl\s+genpkey\b(?:\\\n|[^\n|;&])*?-algorithm[\s=]+["'']?(?i:(X25519|X448|DHX|DH)\b)', usage: key_exchange, confidence: 0.9, evidence: {snippetLines: 2}}
-  - {signatureId: shell-openssl-req-newkey-rsa, type: regex, value: '\bopenssl\s+req\b(?:\\\n|[^\n|;&])*?-newkey[\s=]+["'']?rsa\b', name: RSA, confidence: 0.9, evidence: {snippetLines: 2}}
-  - {signatureId: shell-openssl-req-newkey-ec, type: regex, value: '\bopenssl\s+req\b(?:\\\n|[^\n|;&])*?-newkey[\s=]+["'']?ec\b', name: EC, confidence: 0.9, evidence: {snippetLines: 2}}
-  - {signatureId: shell-openssl-req-newkey-ed, type: regex, value: '\bopenssl\s+req\b(?:\\\n|[^\n|;&])*?-newkey[\s=]+["'']?(?i:(ed25519|ed448))\b', usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
-  - {signatureId: shell-openssl-req-newkey-dsa, type: regex, value: '\bopenssl\s+req\b(?:\\\n|[^\n|;&])*?-newkey[\s=]+["'']?dsa\b', name: DSA, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
-  - {signatureId: shell-openssl-pkeyutl-derive, type: regex, value: '\bopenssl\s+pkeyutl\b(?:\\\n|[^\n|;&])*?-derive\b', name: PRIVATE-KEY, assetType: key, usage: key_exchange, confidence: 0.85, evidence: {snippetLines: 2}}
-  - {signatureId: shell-openssl-pkeyutl-private, type: regex, value: '\bopenssl\s+pkeyutl\b(?:\\\n|[^\n|;&])*?-(?:sign|decrypt)\b', name: PRIVATE-KEY, assetType: key, usage: signature, confidence: 0.85, evidence: {snippetLines: 2}}
-  - {signatureId: shell-openssl-pkeyutl-public, type: regex, value: '\bopenssl\s+pkeyutl\b(?:\\\n|[^\n|;&])*?-(?:verify|verifyrecover|encrypt)\b', name: PUBLIC-KEY, assetType: key, usage: signature, confidence: 0.85, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-genrsa, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+genrsa\b', name: RSA, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-rsautl, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+rsautl\b', name: RSA, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-gendsa, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+gendsa\b', name: DSA, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-dsaparam, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+dsaparam\b(?:\\\r?\n|[^\n|;&])*?(?:-genkey\b|\s\d{3,5}\b)', name: DSA, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-dhparam, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+dhparam\b(?:\\\r?\n|[^\n|;&])*?\s\d{3,5}\b', name: DH, usage: key_exchange, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-ecparam-genkey, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+ecparam\b(?:\\\r?\n|[^\n|;&])*?-genkey\b', name: EC, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-ecparam-curve, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+ecparam\b(?:\\\r?\n|[^\n|;&])*?-name[\s=]+["'']?(prime256v1|secp(?:256k1|256r1|384r1|521r1)|brainpoolP(?:256|384|512)r1)\b', confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-genpkey-rsa, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+genpkey\b(?:\\\r?\n|[^\n|;&])*?-algorithm[\s=]+["'']?(?i:(RSA-PSS|RSA)\b)', confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-genpkey-ec, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+genpkey\b(?:\\\r?\n|[^\n|;&])*?-algorithm[\s=]+["'']?(?i:(EC)\b)', confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-genpkey-sig, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+genpkey\b(?:\\\r?\n|[^\n|;&])*?-algorithm[\s=]+["'']?(?i:(ED25519|ED448|DSA|SM2)\b)', usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-genpkey-kex, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+genpkey\b(?:\\\r?\n|[^\n|;&])*?-algorithm[\s=]+["'']?(?i:(X25519|X448|DHX|DH)\b)', usage: key_exchange, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-req-newkey-rsa, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+req\b(?:\\\r?\n|[^\n|;&])*?-newkey[\s=]+["'']?rsa\b', name: RSA, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-req-newkey-ec, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+req\b(?:\\\r?\n|[^\n|;&])*?-newkey[\s=]+["'']?ec\b', name: EC, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-req-newkey-ed, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+req\b(?:\\\r?\n|[^\n|;&])*?-newkey[\s=]+["'']?(?i:(ed25519|ed448))\b', usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-req-newkey-dsa, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+req\b(?:\\\r?\n|[^\n|;&])*?-newkey[\s=]+["'']?dsa\b', name: DSA, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-req-x509-key, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+req\b(?:(?:\\\r?\n|[^\n|;&])*?(?m:^|\s)-x509\b(?:\\\r?\n|[^\n|;&])*?(?m:^|\s)-key\b|(?:\\\r?\n|[^\n|;&])*?(?m:^|\s)-key\b(?:\\\r?\n|[^\n|;&])*?(?m:^|\s)-x509\b)', name: PRIVATE-KEY, assetType: key, usage: signature, confidence: 0.85, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-x509-signkey, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+x509\b(?:\\\r?\n|[^\n|;&])*?(?m:^|\s)-signkey\b', name: PRIVATE-KEY, assetType: key, usage: signature, confidence: 0.85, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-pkeyutl-derive, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+pkeyutl\b(?:\\\r?\n|[^\n|;&])*?(?m:^|\s)-derive\b', name: PUBLIC-KEY, assetType: key, usage: key_exchange, heuristic: true, confidence: 0.6, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-pkeyutl-sigenc, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+pkeyutl\b(?:\\\r?\n|[^\n|;&])*?(?m:^|\s)-(?:sign|verify|verifyrecover|decrypt|encrypt)\b', name: PUBLIC-KEY, assetType: key, usage: signature, heuristic: true, confidence: 0.6, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-dgst-sign, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+dgst\b(?:\\\r?\n|[^\n|;&])*?(?m:^|\s)-sign\b', name: PRIVATE-KEY, assetType: key, usage: signature, heuristic: true, confidence: 0.55, evidence: {snippetLines: 2}}
+  - {signatureId: shell-ssh-keygen-rsa, type: regex, value: '\bssh-keygen\b(?:\\\r?\n|[^\n|;&])*?-t[\s=]*["'']?(?i:rsa)\b', name: RSA, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-ssh-keygen-dsa, type: regex, value: '\bssh-keygen\b(?:\\\r?\n|[^\n|;&])*?-t[\s=]*["'']?(?i:dsa)\b', name: DSA, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-ssh-keygen-ecdsa, type: regex, value: '\bssh-keygen\b(?:\\\r?\n|[^\n|;&])*?-t[\s=]*["'']?(?i:ecdsa)(?:-sk)?\b', name: ECDSA, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-ssh-keygen-ed25519, type: regex, value: '\bssh-keygen\b(?:\\\r?\n|[^\n|;&])*?-t[\s=]*["'']?(?i:ed25519)(?:-sk)?\b', name: Ed25519, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-ssh-keygen-default, type: regex, value: '(?m)\bssh-keygen\b(?:[^\n|;&-]|-(?:[^t\n|;&]|t[^\s=\n|;&]))*(?m:^|\s)-N\b(?:[^\n|;&-]|-(?:[^t\n|;&]|t[^\s=\n|;&]))*$', name: PUBLIC-KEY, assetType: key, usage: signature, heuristic: true, confidence: 0.5, evidence: {snippetLines: 2}}
 componentMapping:
   type: library
   nameTemplate: "OpenSSL CLI"

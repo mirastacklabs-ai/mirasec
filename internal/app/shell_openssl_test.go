@@ -41,3 +41,25 @@ func TestApp_ScanSource_ShellOpensslMultiLine(t *testing.T) {
 		}
 	}
 }
+
+// CRLF files and continuation lines without indentation are one site at the first line.
+func TestApp_ScanSource_ShellOpensslCRLFAndFlush(t *testing.T) {
+	dir := t.TempDir()
+	script := "#!/bin/sh\r\n" +
+		"openssl genpkey \\\r\n" + // 2
+		"-out h.key \\\r\n" +
+		"-algorithm EC\r\n" +
+		"openssl req -x509 -new \\\r\n" + // 5
+		"-key ca.key -out ca.pem\r\n" +
+		"ssh-keygen -N '' \\\r\n" + // 7: default type, heuristic
+		"  -f id\r\n"
+	if err := os.WriteFile(filepath.Join(dir, "crlf.sh"), []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sites := scanFixtureSites(t, dir)
+	for _, want := range []string{"EC crlf.sh:2", "PRIVATE-KEY crlf.sh:5"} {
+		if s, ok := sites[want]; !ok || !s.vulnerable {
+			t.Errorf("missing vulnerable site %s; got %v", want, sites)
+		}
+	}
+}

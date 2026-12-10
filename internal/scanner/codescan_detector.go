@@ -120,6 +120,32 @@ func missingConfiguredLanguages(sigs []store.Signature, configured []string) []s
 	return out
 }
 
+// shellInterpreter reports whether a shebang line names a POSIX-style shell: the
+// basename of the interpreter, or of the program after `env` (skipping its
+// options and VAR=value words), is sh, bash, zsh, ksh, dash or ash.
+func shellInterpreter(shebang string) bool {
+	f := strings.Fields(strings.TrimPrefix(strings.TrimSpace(shebang), "#!"))
+	if len(f) == 0 {
+		return false
+	}
+	prog := f[0]
+	if filepath.Base(prog) == "env" {
+		prog = ""
+		for _, w := range f[1:] {
+			if strings.HasPrefix(w, "-") || strings.Contains(w, "=") {
+				continue
+			}
+			prog = w
+			break
+		}
+	}
+	switch strings.ToLower(filepath.Base(prog)) {
+	case "sh", "bash", "zsh", "ksh", "dash", "ash":
+		return true
+	}
+	return false
+}
+
 // detectLanguageAdvanced attempts to identify a language using file content heuristics.
 // It's a fallback used when extension-based detection is inconclusive. This is
 // intentionally conservative and returns empty string when uncertain.
@@ -135,7 +161,7 @@ func detectLanguageAdvanced(path, content string) string {
 		if strings.Contains(fl, "node") || strings.Contains(fl, "nodejs") {
 			return "javascript"
 		}
-		if strings.Contains(fl, "bash") || strings.Contains(fl, "sh") {
+		if shellInterpreter(first) {
 			return "shell"
 		}
 	}

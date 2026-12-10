@@ -69,3 +69,17 @@ func TestDetector_LanguageCases(t *testing.T) {
 		t.Errorf("generic rules reach unknown-language files only: %v", gen)
 	}
 }
+
+func TestDetectLanguageAdvanced_ShebangInterpreter(t *testing.T) {
+	for first, want := range map[string]string{
+		"#!/bin/sh": "shell", "#!/bin/bash -e": "shell", "#!/usr/bin/env bash": "shell", "#!/usr/bin/env -S bash -eu": "shell",
+		"#!/usr/bin/env FOO=1 zsh": "shell", "#!/usr/bin/ksh": "shell", "#!/bin/dash": "shell", "#!/usr/local/bin/ash": "shell",
+		"#!/usr/bin/env python3": "python", "#!/usr/bin/env node": "javascript",
+		"#!/usr/bin/env fish": "", "#!/usr/bin/pwsh": "", "#!/usr/bin/env pwsh": "", "#!/usr/bin/perl": "", "#!/usr/bin/ruby": "",
+		"#!/opt/shiny/run": "", "#!/usr/bin/env ssh-agent": "",
+	} {
+		if got := detectLanguageAdvanced("x", first+"\nxyz\n"); got != want {
+			t.Errorf("%q: %q, want %q", first, got, want)
+		}
+	}
+}

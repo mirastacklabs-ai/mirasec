@@ -12,6 +12,11 @@ void sm2_coverage(EVP_PKEY *pkey, EVP_PKEY_CTX *ctx, unsigned char *buf, int n)
     SM2_verify(buf, n, buf, n, NULL); // mirasec:expect SM2
     SM2_encrypt(NULL, buf, n, buf, NULL); // mirasec:expect SM2
     SM2_decrypt(NULL, buf, n, buf, NULL); // mirasec:expect SM2
+    sm2_sign(NULL, buf, buf, NULL); // mirasec:expect SM2
+    sm2_verify(NULL, buf, buf, n, NULL); // mirasec:expect SM2
+    sm2_key_generate(NULL); // mirasec:expect SM2
+    sm2_encrypt(NULL, buf, n, buf, NULL); // mirasec:expect SM2
+    SM2_KEY gmkey; // mirasec:expect SM2 heuristic
     int ok = SM2_compute_message_digest(NULL, NULL, buf, n, NULL, NULL); // mirasec:expect SM2
     /* negatives: lifecycle and sizes are not sites */
     EVP_PKEY_free(pkey);
