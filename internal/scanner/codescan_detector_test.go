@@ -797,3 +797,24 @@ func TestDetector_PrefilterIsCaseInsensitiveForCISignatures(t *testing.T) {
 		t.Fatalf("case-sensitive signature must not match: %+v", dets)
 	}
 }
+
+func TestIsCommentLine_PHPHash(t *testing.T) {
+	cases := []struct {
+		lang, line string
+		want       bool
+	}{
+		{"php", "# openssl_sign($a);", true},
+		{"php", "    #openssl_sign($a);", true},
+		{"php", "#[Attr] openssl_sign($a);", false},
+		{"php", "$k = openssl_sign($a); # tail", false},
+		{"php", "// openssl_sign($a);", true},
+		{"php", "#", true},
+		{"php", "#!/usr/bin/env php", true},
+		{"go", "# openssl_sign($a);", false},
+	}
+	for _, c := range cases {
+		if got := isCommentLine(c.lang, newLineIndex(c.line), c.line, 0); got != c.want {
+			t.Errorf("%s %q: got %v want %v", c.lang, c.line, got, c.want)
+		}
+	}
+}

@@ -1,0 +1,82 @@
+signatureId: php-tls
+version: "0.1.5"
+language: php
+description: PHP TLS stream contexts and cURL options, curve configuration and certificate/key use
+tags: [public-key, tls, php]
+prefilter: [ssl, SSL, ecdh_curve, local_cert, local_pk, stream_socket_enable_crypto]
+patterns:
+  - signatureId: php-tls-stream-context
+    type: regex
+    value: '\bstream_context_create\s*\(\s*(?:\[|array\s*\()(?:"[^"]*"|\x27[^\x27]*\x27|[^;"\x27\])]|\]+\s*[^\s)"\x27\]]|\)\s*[^\s)"\x27])*?["\x27]ssl["\x27]\s*=>'
+    role: tls-context
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-tls-enable-crypto
+    type: regex
+    value: '\bstream_socket_enable_crypto\s*\('
+    role: tls-context
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-tls-ecdh-curve
+    type: regex
+    value: '["\x27]ecdh_curve["\x27]\s*=>\s*(["\x27][^"\x27]+["\x27]|\$?[\w>:-]+)'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-tls-curl-ec-curves
+    type: regex
+    value: '\bCURLOPT_SSL_EC_CURVES\s*,\s*(["\x27][^"\x27]+["\x27]|\$?[\w>:-]+)'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-tls-local-cert
+    type: regex
+    value: '["\x27]local_cert["\x27]\s*=>'
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-tls-local-pk
+    type: regex
+    value: '["\x27]local_pk["\x27]\s*=>'
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-tls-set-option-context
+    type: regex
+    value: '\bstream_context_set_option\s*\([^,;]+,\s*["\x27]ssl["\x27]'
+    role: tls-context
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-tls-set-option-curve
+    type: regex
+    value: '\bstream_context_set_option\s*\([^,;]+,\s*["\x27]ssl["\x27]\s*,\s*["\x27]ecdh_curve["\x27]\s*,\s*(["\x27][^"\x27]+["\x27]|\$?[\w>:-]+)'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
