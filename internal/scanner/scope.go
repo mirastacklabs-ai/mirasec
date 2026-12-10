@@ -19,7 +19,12 @@ var testDirs = setOf("__tests__", "__mocks__", "mocks", "mock", "spec", "specs",
 	"fixtures", "fixture", "e2e", "bogo", "conformance", "ci")
 
 var testTokens = setOf("test", "tests", "testing", "bench", "benches", "benchmark", "benchmarks",
-	"fuzz", "fuzzing", "example", "examples", "snippet", "snippets", "sample", "samples", "mock", "mocks", "ci")
+	"fuzz", "fuzzing", "example", "examples", "sample", "samples", "mock", "mocks", "ci")
+
+// testNames are whole directory names (lowercase) that mean test code. A bare
+// `test` prefix is not enough: Testimonials, Testament and testssl stay main (R11).
+var testNames = setOf("test", "tests", "testing", "testdata", "testutil", "testutils", "testlib",
+	"testsuite", "testcases", "testhelpers", "testfixtures")
 
 func setOf(v ...string) map[string]bool {
 	m := make(map[string]bool, len(v))
@@ -42,8 +47,8 @@ func Scope(rel string) string {
 			return ScopeVendored
 		}
 	}
-	for _, d := range dirs {
-		if isTestDir(d) {
+	for i, d := range dirs {
+		if isTestDir(d) || (i == 0 && strings.EqualFold(d, "snippets")) {
 			return ScopeTest
 		}
 	}
@@ -55,11 +60,12 @@ func Scope(rel string) string {
 
 func isTestDir(orig string) bool {
 	d := strings.ToLower(orig)
-	// FuzzTests, UnitTest: capitalised suffix; "latest", "contest", "Attest" do not match.
-	if len(orig) > 4 && (strings.HasSuffix(orig, "Tests") || strings.HasSuffix(orig, "Test")) {
+	// Case-sensitive: FuzzTests, JWTKitTests, UnitTests (plural suffix) and the exact
+	// names UnitTest, IntegrationTest. BackTest, SpeedTest, latest, Attest stay main.
+	if (len(orig) > 5 && strings.HasSuffix(orig, "Tests")) || orig == "UnitTest" || orig == "IntegrationTest" {
 		return true
 	}
-	if strings.HasPrefix(d, "test") || testDirs[d] {
+	if testNames[d] || testDirs[d] {
 		return true
 	}
 	for _, tok := range strings.FieldsFunc(d, func(r rune) bool { return r == '-' || r == '_' || r == '.' }) {
@@ -76,9 +82,6 @@ func isTestFile(base string) bool {
 		if strings.HasSuffix(base, s) {
 			return true
 		}
-	}
-	if strings.HasSuffix(base, "Tests.cs") || strings.HasSuffix(base, "Test.cs") {
-		return true
 	}
 	b := strings.ToLower(base)
 	ext := strings.TrimPrefix(path.Ext(b), ".")
@@ -99,9 +102,6 @@ func isTestFile(base string) bool {
 		// test.rs / tests.rs are the bodies of `#[cfg(test)] mod test;` modules
 		return stem == "test" || stem == "tests" || strings.HasPrefix(stem, "test_") ||
 			strings.HasSuffix(stem, "_test") || strings.HasSuffix(stem, "_tests")
-	case "rb":
-		return strings.HasSuffix(stem, "_spec") || strings.HasSuffix(stem, "_test") ||
-			strings.HasPrefix(stem, "test_")
 	case "js", "jsx", "ts", "tsx", "mjs", "cjs":
 		if strings.HasSuffix(stem, ".test") || strings.HasSuffix(stem, ".spec") {
 			return true
