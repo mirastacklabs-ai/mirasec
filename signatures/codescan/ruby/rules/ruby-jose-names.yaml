@@ -3,7 +3,7 @@ version: "0.1.5"
 language: ruby
 description: Ruby string literals that name a public-key algorithm, JOSE signature name or curve (rule B.3(b)); whole quoted literals only
 tags: [public-key, crypto, ruby, jose]
-prefilter: ["RS2", "RS3", "RS5", "PS2", "PS3", "PS5", "ES2", "ES3", "ES5", EdDSA, prime256v1, secp, brainpool, P-256, P-384, P-521, Ed25519, Ed448, X25519, X448]
+prefilter: [id-ecPublicKey, "RS2", "RS3", "RS5", "PS2", "PS3", "PS5", "ES2", "ES3", "ES5", EdDSA, prime256v1, secp, brainpool, P-256, P-384, P-521, Ed25519, Ed448, X25519, X448]
 patterns:
   - signatureId: rb-jose-alg-literal
     type: regex
@@ -26,6 +26,16 @@ patterns:
   - signatureId: rb-okp-curve-literal
     type: regex
     value: '["\x27](Ed25519|Ed448|X25519|X448)["\x27]'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: rb-oid-ec-public-key
+    type: regex
+    value: '["\x27]id-ecPublicKey["\x27]'
+    name: EC
     usage: signature
     scope: file
     evidence:

@@ -39,7 +39,7 @@ patterns:
   # curve name (a quoted curve is reported under the curve name by ruby-jose-names)
   - signatureId: rb-pkey-ec-new
     type: regex
-    value: '(?m)\bOpenSSL::PKey::EC(?:::(?:Point|Group))?\.(?:new|generate)\b(?:\s*\(\s*|\s+)?(?:[^\s"\x27(]|$)'
+    value: '(?m)\bOpenSSL::PKey::EC(?:::(?:Point|Group))?\.(?:new|generate)\b(?:[ \t]*\([ \t]*|[ \t]+)?(?:[^\s"\x27(]|$)'
     name: EC
     usage: signature
     scope: file
@@ -58,7 +58,7 @@ patterns:
 
   - signatureId: rb-pkey-generate-key-dynamic
     type: regex
-    value: '(?m)\bOpenSSL::PKey\.(?:generate_key|generate_parameters)\b(?:\s*\(\s*|\s+)?(?:[^\s"\x27(]|$)'
+    value: '(?m)\bOpenSSL::PKey\.(?:generate_key|generate_parameters)\b(?:[ \t]*\([ \t]*|[ \t]+)?(?:[^\s"\x27(]|$)'
     name: PUBLIC-KEY
     assetType: key
     usage: signature
