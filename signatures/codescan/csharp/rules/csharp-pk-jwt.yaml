@@ -125,21 +125,58 @@ patterns:
       snippetLines: 2
     confidence: 0.9
 
-  # jwt-dotnet JwtAlgorithmName: a use as an argument, initializer or nameof(...) is a site; a
-  # case label is a site only when its branch returns (a branch that throws NotSupportedException
-  # selects nothing). RE2 has no lookahead, so the label must be followed by the return itself.
+  # jwt-dotnet JwtAlgorithmName. Every reference is a site except a `case X:` label, which is a site
+  # only when its branch (or the fall-through group it heads, up to 3 more labels, one rule per group size because matches of one rule cannot overlap) returns; a branch that throws
+  # NotSupportedException selects nothing. RE2 has no lookahead, so the non-label rule needs a
+  # preceding punctuation or keyword (never `case`) and a reference at line start has its own rule.
   - signatureId: cs-jwtalg-enum-jose
     type: regex
-    value: '[(,=]\s*JwtAlgorithmName\.((?:RS|PS|ES)(?:256|384|512))\b'
+    value: '(?:[^\w\s][ \t]*|\b(?:return|is|when|and|or|not|new)[ \t]+)JwtAlgorithmName\.((?:RS|PS|ES)(?:256|384|512))\b'
     usage: signature
     scope: file
     evidence:
       snippetLines: 2
     confidence: 0.8
 
-  - signatureId: cs-jwtalg-case-jose
+  - signatureId: cs-jwtalg-linestart-jose
     type: regex
-    value: '\bcase\s+JwtAlgorithmName\.((?:RS|PS|ES)(?:256|384|512))\s*:\s*(?://[^\n]*\n\s*)*return\b'
+    value: '(?m)^[ \t]*JwtAlgorithmName\.((?:RS|PS|ES)(?:256|384|512))\b'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-jwtalg-case-jose-k0
+    type: regex
+    value: '\bcase\s+JwtAlgorithmName\.((?:RS|PS|ES)(?:256|384|512))\s*:\s*(?://[^\n]*\n\s*)*(?:return\b|\{[^}]*?\breturn\b)'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-jwtalg-case-jose-k1
+    type: regex
+    value: '\bcase\s+JwtAlgorithmName\.((?:RS|PS|ES)(?:256|384|512))\s*:\s*(?://[^\n]*\n\s*)*(?:case\s+[^:;\n]+:\s*(?://[^\n]*\n\s*)*){1}(?:return\b|\{[^}]*?\breturn\b)'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-jwtalg-case-jose-k2
+    type: regex
+    value: '\bcase\s+JwtAlgorithmName\.((?:RS|PS|ES)(?:256|384|512))\s*:\s*(?://[^\n]*\n\s*)*(?:case\s+[^:;\n]+:\s*(?://[^\n]*\n\s*)*){2}(?:return\b|\{[^}]*?\breturn\b)'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-jwtalg-case-jose-k3
+    type: regex
+    value: '\bcase\s+JwtAlgorithmName\.((?:RS|PS|ES)(?:256|384|512))\s*:\s*(?://[^\n]*\n\s*)*(?:case\s+[^:;\n]+:\s*(?://[^\n]*\n\s*)*){3}(?:return\b|\{[^}]*?\breturn\b)'
     usage: signature
     scope: file
     evidence:
@@ -148,7 +185,7 @@ patterns:
 
   - signatureId: cs-jwtalg-enum-rsa-size
     type: regex
-    value: '[(,=]\s*JwtAlgorithmName\.RS(?:1024|2048|4096)\b'
+    value: '(?:[^\w\s][ \t]*|\b(?:return|is|when|and|or|not|new)[ \t]+)JwtAlgorithmName\.RS(?:1024|2048|4096)\b'
     name: RSA
     usage: signature
     scope: file
@@ -156,9 +193,49 @@ patterns:
       snippetLines: 2
     confidence: 0.8
 
-  - signatureId: cs-jwtalg-case-rsa-size
+  - signatureId: cs-jwtalg-linestart-rsa-size
     type: regex
-    value: '\bcase\s+JwtAlgorithmName\.RS(?:1024|2048|4096)\s*:\s*(?://[^\n]*\n\s*)*return\b'
+    value: '(?m)^[ \t]*JwtAlgorithmName\.RS(?:1024|2048|4096)\b'
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-jwtalg-case-rsa-size-k0
+    type: regex
+    value: '\bcase\s+JwtAlgorithmName\.RS(?:1024|2048|4096)\s*:\s*(?://[^\n]*\n\s*)*(?:return\b|\{[^}]*?\breturn\b)'
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-jwtalg-case-rsa-size-k1
+    type: regex
+    value: '\bcase\s+JwtAlgorithmName\.RS(?:1024|2048|4096)\s*:\s*(?://[^\n]*\n\s*)*(?:case\s+[^:;\n]+:\s*(?://[^\n]*\n\s*)*){1}(?:return\b|\{[^}]*?\breturn\b)'
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-jwtalg-case-rsa-size-k2
+    type: regex
+    value: '\bcase\s+JwtAlgorithmName\.RS(?:1024|2048|4096)\s*:\s*(?://[^\n]*\n\s*)*(?:case\s+[^:;\n]+:\s*(?://[^\n]*\n\s*)*){2}(?:return\b|\{[^}]*?\breturn\b)'
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-jwtalg-case-rsa-size-k3
+    type: regex
+    value: '\bcase\s+JwtAlgorithmName\.RS(?:1024|2048|4096)\s*:\s*(?://[^\n]*\n\s*)*(?:case\s+[^:;\n]+:\s*(?://[^\n]*\n\s*)*){3}(?:return\b|\{[^}]*?\breturn\b)'
     name: RSA
     usage: signature
     scope: file

@@ -44,6 +44,39 @@ namespace Fixture
 
         public object Build() => Make(JwtAlgorithmName.PS256); // mirasec:expect PS256
 
+        public int Forms(object o, bool flag, JwtAlgorithmName alg, int[] table)
+        {
+            if (o is JwtAlgorithmName.RS256) { return 0; } // mirasec:expect RS256
+            var ternary = flag ? JwtAlgorithmName.ES256 : JwtAlgorithmName.ES384; // mirasec:expect ES256,ES384
+            var set = new[] { JwtAlgorithmName.PS256, JwtAlgorithmName.PS384 }; // mirasec:expect PS256,PS384
+            var indexed = table[(int)JwtAlgorithmName.ES512]; // mirasec:expect ES512
+            var arm = alg switch
+            {
+                JwtAlgorithmName.RS384 => 1, // mirasec:expect RS384
+                JwtAlgorithmName.RS4096 => 2, // mirasec:expect RSA
+                _ => 0,
+            };
+            var wrapped = Pick(
+                JwtAlgorithmName.PS512, // mirasec:expect PS512
+                alg);
+            switch (alg)
+            {
+                case JwtAlgorithmName.RS256: // mirasec:expect RS256
+                case JwtAlgorithmName.RS512: // mirasec:expect RS512
+                case JwtAlgorithmName.RS1024: // mirasec:expect RSA
+                    return 1;
+                case JwtAlgorithmName.ES256: // mirasec:expect ES256
+                    {
+                        var x = 1;
+                        return x;
+                    }
+                case JwtAlgorithmName.ES384:
+                case JwtAlgorithmName.ES512:
+                    throw new NotSupportedException("use the ECDSA factory");
+            }
+            return JwtAlgorithmName.PS384 == alg ? 1 : arm; // mirasec:expect PS384
+        }
+
         public string Name() => nameof(JwtAlgorithmName.PS384); // mirasec:expect PS384
     }
 }

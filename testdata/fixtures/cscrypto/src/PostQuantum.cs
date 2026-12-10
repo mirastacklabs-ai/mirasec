@@ -19,5 +19,19 @@ namespace Fixture
             using var kem = MLKem.GenerateKey(MLKemAlgorithm.MLKem768); // mirasec:safe ML-KEM
             using var comp = CompositeMLDsa.GenerateKey(CompositeMLDsaAlgorithm.MLDsa65WithECDsaP256); // mirasec:safe ML-DSA
         }
+
+        // Known limit, same cause as SignData: the generic Import* rules match by method name, so
+        // an MLDsa/SlhDsa/MLKem import is also reported as a vulnerable PUBLIC-KEY site. The type is
+        // on the line above the method so the fixture can mark both findings (file-level filters are
+        // a roadmap item).
+        public void Imports(byte[] spki)
+        {
+            using var dsa = MLDsa // mirasec:safe ML-DSA
+                .ImportSubjectPublicKeyInfo(spki); // mirasec:expect PUBLIC-KEY
+            using var slh = SlhDsa // mirasec:safe SLH-DSA
+                .ImportSubjectPublicKeyInfo(spki); // mirasec:expect PUBLIC-KEY
+            using var kem = MLKem // mirasec:safe ML-KEM
+                .ImportSubjectPublicKeyInfo(spki); // mirasec:expect PUBLIC-KEY
+        }
     }
 }

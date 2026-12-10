@@ -323,7 +323,7 @@ patterns:
   # .NET 10 post-quantum types: PQC-ready. The SignData/VerifyData heuristic above also fires on these receivers.
   - signatureId: cs-mldsa-call
     type: regex
-    value: '\b(?:Composite)?MLDsa\.(?:GenerateKey|Import\w+)\s*\('
+    value: '\b(?:Composite)?MLDsa\s*(?://[^\n]*\n\s*)*\.\s*(?:GenerateKey|Import\w+)\s*\('
     name: ML-DSA
     usage: signature
     scope: file
@@ -333,7 +333,7 @@ patterns:
 
   - signatureId: cs-slhdsa-call
     type: regex
-    value: '\bSlhDsa\.(?:GenerateKey|Import\w+)\s*\('
+    value: '\bSlhDsa\s*(?://[^\n]*\n\s*)*\.\s*(?:GenerateKey|Import\w+)\s*\('
     name: SLH-DSA
     usage: signature
     scope: file
@@ -343,7 +343,7 @@ patterns:
 
   - signatureId: cs-mlkem-call
     type: regex
-    value: '\bMLKem\.(?:GenerateKey|Import\w+)\s*\('
+    value: '\bMLKem\s*(?://[^\n]*\n\s*)*\.\s*(?:GenerateKey|Import\w+)\s*\('
     name: ML-KEM
     usage: key_exchange
     scope: file
