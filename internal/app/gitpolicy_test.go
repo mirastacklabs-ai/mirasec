@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -146,7 +147,7 @@ func TestRestrictiveApp_RefusesJobsQueuedBeforeStart(t *testing.T) {
 	ids := queueBeforeStart(t, dir, map[string]map[string]any{
 		"ssh":     {"gitUrl": "ssh://git@git.example.com/a/b.git"},
 		"private": {"gitUrl": "https://git.internal.example/a/b.git"},
-		"file":    {"gitUrl": "file://" + bare},
+		"file":    {"gitUrl": fileURL(bare)},
 		"path":    {"sourcePath": bare},
 	})
 	nc := &netCounter{answers: map[string]string{"git.internal.example": "10.0.0.5"}}
@@ -184,7 +185,7 @@ func TestLoopbackApp_StillClones(t *testing.T) {
 	bare := bareRepo(t)
 	ids := queueBeforeStart(t, dir, map[string]map[string]any{
 		"ssh":  {"gitUrl": "ssh://git@127.0.0.1:1/a/b.git"},
-		"file": {"gitUrl": "file://" + bare},
+		"file": {"gitUrl": fileURL(bare)},
 	})
 	nc := &netCounter{}
 	a, err := New(context.Background(), Options{DataDir: dir, Dispatch: scan.DispatchQueue, GitPolicy: nc.policy(false)})
@@ -242,4 +243,14 @@ func TestRestrictiveApp_ShutdownKeepsTransports(t *testing.T) {
 	if len(ids) != 1 {
 		t.Fatal("job not queued")
 	}
+}
+
+// fileURL builds a well-formed file URL from a local path; on Windows the drive
+// letter gets a leading slash (file:///C:/dir), which go-git's file transport accepts.
+func fileURL(p string) string {
+	p = filepath.ToSlash(p)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String()
 }

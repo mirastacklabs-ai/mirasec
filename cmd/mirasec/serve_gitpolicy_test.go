@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,7 +80,7 @@ func TestRunServe_NonLoopbackRefusesJobsQueuedBeforeStart(t *testing.T) {
 	}
 
 	st := openStore(t, dir)
-	jobs := map[string]string{"file": "file://" + bare, "ssh": "ssh://git@127.0.0.1:1/a/b.git", "scp": "git@127.0.0.1:a/b.git"}
+	jobs := map[string]string{"file": fileURL(bare), "ssh": "ssh://git@127.0.0.1:1/a/b.git", "scp": "git@127.0.0.1:a/b.git"}
 	ids := map[string]uuid.UUID{}
 	for name, u := range jobs {
 		id := uuid.NewV5(models.NamespaceUUID, "serve-queued:"+name)
@@ -139,4 +140,14 @@ func TestServeGitPolicy_FlagAndConfig(t *testing.T) {
 	if serveGitPolicy("0.0.0.0:8020", false, cfg).Restrict {
 		t.Error("config key ignored")
 	}
+}
+
+// fileURL builds a well-formed file URL from a local path; on Windows the drive
+// letter gets a leading slash (file:///C:/dir), which go-git's file transport accepts.
+func fileURL(p string) string {
+	p = filepath.ToSlash(p)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String()
 }
