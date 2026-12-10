@@ -2,7 +2,7 @@ name: valkey
 repo: valkey-io/valkey
 commit: 82fdc03670bdf29421265036415c147fe0c39f81
 license: BSD-3-Clause
-extensions: [.c, .h]
+extensions: [.c, .h, .sh]
 expect:
   exitCode: 1
 dirs:
@@ -15,11 +15,16 @@ method:
   greps:
     - '\b(RSA_[a-z0-9_]+|EVP_PKEY_(RSA|EC|DH|DSA|ED25519|X25519)\b|EVP_PKEY_CTX_new[a-z_]*|EVP_(Digest)?(Sign|Verify)[A-Za-z_]*|EC_KEY_[a-z0-9_]+|ECDSA_[a-z_]+|ECDH_[a-z_]+|DH_[a-z0-9_]+|DSA_[a-z0-9_]+|PEM_(read|write)_(bio_)?(RSA|DH|EC|DSA|PrivateKey|PUBKEY|X509)[A-Za-z_]*|d2i_[A-Za-z_]*(RSA|EC|DSA|PrivateKey|PUBKEY|X509)[A-Za-z_]*|SSL_CTX_new|SSL_(CTX_)?set_tmp_(dh|ecdh)[a-z_]*|SSL_CTX_set_dh_auto|SSL_CTX_set0_tmp_dh_pkey|SSL_CTX_set_ecdh_auto|SSL_(CTX_)?set1_(groups|curves|sigalgs)[a-z_]*|SSL_(CTX_)?use_(certificate|PrivateKey|RSAPrivateKey)[A-Za-z_]*|X509_(sign|verify|get_signature_[a-z_]+)|tls-dh-params-file|"(RSA|DSA|ECDSA|Ed25519|ECDH|X25519|P-256|prime256v1)")'
     - 'EVP_PKEY|get_pubkey|SSL_CTX_use|tmp_ in src/tls.c and src/cli_common.c (manual review)'
-  candidates: 26
+    - 'openssl[[:space:]]+(genrsa|gendsa|genpkey|ecparam|dhparam|dsaparam|rsautl|pkeyutl|req)\b|-newkey|ssh-keygen|gpg (shell files: .sh/.bash/.zsh/.ksh and sh/bash shebang files; all scopes)'
+  candidates: 36
 decisions:
   - {id: d-free, match: '\b(DH|RSA|EC_KEY|DSA)_free\b', verdict: not-a-site, why: "lifecycle call"}
   - {id: d-get-pubkey, match: 'X509_get_pubkey', verdict: not-a-site, why: "accessor that extracts a key from a certificate, not a listed API"}
   - {id: d-pkey-type, match: 'EVP_PKEY \*', verdict: not-a-site, why: "type-only reference"}
+  - {id: d-sh-keygen, match: 'openssl genrsa|gendsa|dhparam|dsaparam|ecparam, genpkey -algorithm <literal>, req ... -newkey <alg>', verdict: site, why: "shell openssl CLI key or parameter generation names a public-key algorithm (v0.1.5 shell pack, B.3(a)); anchored at the openssl line"}
+  - {id: d-sh-existing-key, match: 'openssl req -new|-x509 with -key, x509 -req, ca, pkcs8, rehash, asn1parse, dgst', verdict: not-a-site, why: "uses an existing key or processes a certificate; no algorithm is chosen on that line (not in the v0.1.5 shell API list)"}
+  - {id: d-sh-variable-alg, match: 'openssl genpkey -algorithm "${var}"', verdict: not-a-site, why: "algorithm chosen at run time by a shell variable; the shell pack lists literal algorithms only (R25 is not extended to shell: the variable may hold a PQC algorithm)"}
+  - {id: d-sh-nonopenssl, match: 'ssh-keygen, gpg, openssl sha256/rand (hash and RNG)', verdict: not-a-site, why: "not the openssl public-key CLI"}
 sites:
   - {path: src/cli_common.c, line: 66, asset: "TLS-KEX-LIBRARY-DEFAULT", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_new, no groups configured in this file"}
   - {path: src/cli_common.c, line: 86, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "SSL_CTX_use_certificate_chain_file, operator-chosen client cert"}
@@ -42,6 +47,14 @@ sites:
   - {path: deps/libvalkey/src/tls.c, line: 300, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: vendored, heuristic: false, note: "d2i_X509 (Windows cert store)"}
   - {path: deps/libvalkey/src/tls.c, line: 329, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: vendored, heuristic: false, note: "SSL_CTX_use_certificate_chain_file"}
   - {path: deps/libvalkey/src/tls.c, line: 334, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: vendored, heuristic: false, note: "SSL_CTX_use_PrivateKey_file"}
+  - {path: deps/libvalkey/tests/test.sh, line: 43, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: vendored, heuristic: false, decision: d-sh-keygen, note: "openssl genrsa"}
+  - {path: deps/libvalkey/tests/test.sh, line: 50, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: vendored, heuristic: false, decision: d-sh-keygen, note: "openssl genrsa"}
+  - {path: utils/gen-test-certs.sh, line: 30, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-sh-keygen, note: "openssl genrsa (key file created when missing)"}
+  - {path: utils/gen-test-certs.sh, line: 48, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-sh-keygen, note: "openssl genrsa 4096 (CA key)"}
+  - {path: utils/gen-test-certs.sh, line: 75, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-sh-keygen, note: "openssl genrsa -aes256 (passworded key)"}
+  - {path: utils/gen-test-certs.sh, line: 76, asset: "EC, prime256v1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-sh-keygen, note: "openssl ecparam -name prime256v1 -genkey"}
+  - {path: utils/gen-test-certs.sh, line: 77, asset: "EC, prime256v1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-sh-keygen, note: "openssl ecparam -name prime256v1 -genkey (piped to openssl ec)"}
+  - {path: utils/gen-test-certs.sh, line: 147, asset: "DH", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-sh-keygen, note: "openssl dhparam 2048"}
 rejected:
   - {path: src/config.c, line: 3725, why: "tls-dh-params-file is a config-option declaration (Ruling R3); the gated DH site is tls.c SSL_CTX_set_tmp_dh"}
   - {path: src/tls.c, line: 814, why: "preprocessor feature test defined(SSL_CTX_set_ecdh_auto), not a call (the call is line 815)"}
@@ -51,4 +64,6 @@ rejected:
   - {path: src/tls.c, line: 663, why: "X509_get_pubkey accessor"}
   - {path: src/tls.c, line: 680, why: "X509_get_pubkey accessor"}
   - {path: src/tls.c, line: 617, why: "type-only EVP_PKEY reference"}
+  - {path: utils/gen-test-certs.sh, line: 102, why: "python subprocess list running openssl asn1parse inside the shell file; certificate parsing, d-sh-existing-key"}
+  - {path: utils/gen-test-certs.sh, line: 115, why: "python subprocess list running openssl dgst -sign inside the shell file; dgst is not in the v0.1.5 shell API list"}
 falsePositives: []

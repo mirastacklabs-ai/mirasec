@@ -2,7 +2,7 @@ name: grpc
 repo: grpc/grpc
 commit: 507a953784e9ea8e02b2bae95f0c0568eb1b6ac1
 license: Apache-2.0
-extensions: [.c, .cc, .cpp, .h, .hpp]
+extensions: [.c, .cc, .cpp, .h, .hpp, .sh]
 expect:
   exitCode: 1
 dirs:
@@ -16,13 +16,18 @@ method:
     - '\b(RSA_[a-z0-9_]+|EVP_PKEY_(RSA|RSA_PSS|EC|DH|DHX|DSA|ED25519|ED448|X25519|X448|SM2)\b|EVP_PKEY_CTX_new[a-z_]*|EVP_PKEY_keygen[a-z_]*|EVP_PKEY_derive[a-z_]*|EVP_(Digest)?(Sign|Verify)[A-Za-z_]*|EC_KEY_[a-z0-9_]+|NID_(X9_62_prime256v1|secp384r1|secp521r1|secp256k1|X25519|X448|ED25519|ED448)|ECDSA_[a-z_]+|ECDH_[a-z_]+|DH_[a-z0-9_]+|DSA_[a-z0-9_]+|PEM_(read|write)_(bio_)?(RSA|DH|EC|DSA|PrivateKey|PUBKEY|X509)[A-Za-z_]*|d2i_[A-Za-z_]*(RSA|EC|DSA|PrivateKey|PUBKEY|X509)[A-Za-z_]*|i2d_[A-Za-z_]*(RSA|EC|DSA|PrivateKey|PUBKEY|X509)[A-Za-z_]*|SSL_CTX_new|SSL_(CTX_)?set_tmp_(dh|ecdh)[a-z_]*|SSL_CTX_set_dh_auto|SSL_CTX_set_ecdh_auto|SSL_(CTX_)?set1_(groups|curves|group_ids|sigalgs|client_sigalgs)[a-z_]*|SSL_(CTX_)?use_(certificate|PrivateKey|RSAPrivateKey)[A-Za-z_]*|X509_(sign|verify|get_signature_[a-z_]+)|"[A-Za-z0-9?*_:-]*(X25519|P-256|prime256v1|MLKEM)[A-Za-z0-9?*_:-]*")'
     - 'EVP_PKEY_|X509_[a-z_]+\(|\bRSA|ECDSA|ED25519|\bX25519|secp|d2i_|i2d_|\bDH\b|EC_KEY|P-256|P-384|SSL_(CTX_)?set under src/ and include/ (manual review)'
     - '[A-Z0-9]_(RSA|ECDSA|ED25519|EDDSA|DSA|ELG|ELGAMAL|DH|ECDH|X25519)\b|\b(RSA|ECDSA|DSA|EDDSA|Ed25519|ED25519|ECDH|ElGamal)\b'
-  candidates: 155
+    - 'openssl[[:space:]]+(genrsa|gendsa|genpkey|ecparam|dhparam|dsaparam|rsautl|pkeyutl|req)\b|-newkey|ssh-keygen|gpg (shell files: .sh/.bash/.zsh/.ksh and sh/bash shebang files; all scopes)'
+  candidates: 175
 decisions:
   - {id: d-free, match: '\b(RSA|DH|EC_KEY|DSA|EVP_PKEY|ECDSA_SIG)_free\b', verdict: not-a-site, why: "lifecycle call"}
   - {id: d-ctx-in-groups-file, match: 'SSL_CTX_new in ssl_transport_security.cc', verdict: not-a-site, why: "file has groups sites, context creation is not a site"}
   - {id: d-one-site-per-mapping, match: 'case labels and returned literals of enum-to-name mappings', verdict: site, why: "One site per algorithm mapping, anchored where the algorithm is named to the library. GRPC_TLS_GROUP_* case labels map to group-name literals (which reach SSL_CTX_set1_groups_list): the mapping is counted once, at the returned literal (B.3 TLS rule), not at the case label. SSL_SIGN_* and GRPC_TLS_SIGNATURE_ALGORITHM_* case labels map to signature schemes whose returned IANA strings are config vocabulary (R23), so the mapping is counted once, at the case label. The inverse table rows pairing IANA strings with SSL_SIGN_* ids (ssl_transport_security_utils.cc:683-695) are the same mapping read backwards and are not separate sites. Enumerator definitions in headers are code points and are not sites."}
   - {id: d-accessors, match: 'X509_get_pubkey|EVP_PKEY_(cmp|eq|fromdata\w*)|ECDSA_SIG_get0|i2d_X509_NAME|X509_verify_cert\b', verdict: not-a-site, why: "accessors, comparisons, name encoding, chain validation and CRL parsing are not listed public-key APIs"}
   - {id: d-log-strings, match: 'LOG\(.*\) << ".*(EVP_|SSL_CTX_)\w+', verdict: not-a-site, why: "names inside log or error strings"}
+  - {id: d-sh-keygen, match: 'openssl genrsa|gendsa|dhparam|dsaparam|ecparam, genpkey -algorithm <literal>, req ... -newkey <alg>', verdict: site, why: "shell openssl CLI key or parameter generation names a public-key algorithm (v0.1.5 shell pack, B.3(a)); anchored at the openssl line"}
+  - {id: d-sh-existing-key, match: 'openssl req -new|-x509 with -key, x509 -req, ca, pkcs8, rehash, asn1parse, dgst', verdict: not-a-site, why: "uses an existing key or processes a certificate; no algorithm is chosen on that line (not in the v0.1.5 shell API list)"}
+  - {id: d-sh-variable-alg, match: 'openssl genpkey -algorithm "${var}"', verdict: not-a-site, why: "algorithm chosen at run time by a shell variable; the shell pack lists literal algorithms only (R25 is not extended to shell: the variable may hold a PQC algorithm)"}
+  - {id: d-sh-nonopenssl, match: 'ssh-keygen, gpg, openssl sha256/rand (hash and RNG)', verdict: not-a-site, why: "not the openssl public-key CLI"}
 sites:
   - {path: src/core/credentials/call/gdch_service_account/gdch_service_account_credentials.cc, line: 139, asset: "ECDSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "d2i_ECDSA_SIG decodes an ECDSA signature"}
   - {path: src/core/credentials/call/gdch_service_account/gdch_service_account_credentials.cc, line: 271, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "PEM_read_bio_PrivateKey"}
@@ -90,6 +95,20 @@ sites:
   - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 640, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label GRPC_TLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA384"}
   - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 642, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "case label GRPC_TLS_SIGNATURE_ALGORITHM_RSA_PSS_RSAE_SHA512"}
   - {path: src/core/credentials/transport/tls/grpc_tls_crl_provider.cc, line: 100, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "PEM_read_bio_X509_CRL: a CRL carries a signature like a CSR (R24)"}
+  - {path: src/core/tsi/test_creds/generate_sni.sh, line: 16, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: test, heuristic: false, decision: d-sh-keygen, note: "openssl genrsa"}
+  - {path: src/core/tsi/test_creds/generate_sni.sh, line: 25, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: test, heuristic: false, decision: d-sh-keygen, note: "openssl genrsa"}
+  - {path: src/core/tsi/test_creds/generate_sni.sh, line: 34, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: test, heuristic: false, decision: d-sh-keygen, note: "openssl genrsa"}
+  - {path: test/core/tsi/test_creds/crl_data/ca_with_akid_gen.sh, line: 24, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: test, heuristic: false, decision: d-sh-keygen, note: "openssl req -x509 -newkey rsa:2048"}
+  - {path: test/core/tsi/test_creds/crl_data/evil_ca_gen.sh, line: 26, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: test, heuristic: false, decision: d-sh-keygen, note: "openssl req -x509 -newkey rsa:2048"}
+  - {path: test/core/tsi/test_creds/crl_data/intermediate_gen.sh, line: 31, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: test, heuristic: false, decision: d-sh-keygen, note: "openssl genrsa"}
+  - {path: test/core/tsi/test_creds/crl_data/intermediate_gen.sh, line: 38, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: test, heuristic: false, decision: d-sh-keygen, note: "openssl genrsa"}
+  - {path: test/core/tsi/test_creds/spiffe_end2end/generate.sh, line: 17, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: test, heuristic: false, decision: d-sh-keygen, note: "openssl req -x509 -newkey rsa:4096"}
+  - {path: test/core/tsi/test_creds/spiffe_end2end/generate.sh, line: 23, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: test, heuristic: false, decision: d-sh-keygen, note: "openssl genrsa"}
+  - {path: test/core/tsi/test_creds/spiffe_end2end/generate.sh, line: 32, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: test, heuristic: false, decision: d-sh-keygen, note: "openssl genrsa"}
+  - {path: test/core/tsi/test_creds/spiffe_end2end/generate.sh, line: 41, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: test, heuristic: false, decision: d-sh-keygen, note: "openssl genrsa"}
+  - {path: test/core/tsi/test_creds/spiffe_end2end/generate.sh, line: 50, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: test, heuristic: false, decision: d-sh-keygen, note: "openssl genrsa"}
+  - {path: test/core/tsi/test_creds/spiffe_end2end/intermediate_gen.sh, line: 28, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: test, heuristic: false, decision: d-sh-keygen, note: "openssl genrsa"}
+  - {path: test/core/tsi/test_creds/spiffe_end2end/intermediate_gen.sh, line: 35, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: test, heuristic: false, decision: d-sh-keygen, note: "openssl genrsa"}
 rejected:
   - {path: src/core/tsi/ssl_transport_security.cc, line: 115, why: "comment"}
   - {path: src/core/tsi/ssl_transport_security.cc, line: 565, why: "comment"}
@@ -108,4 +127,10 @@ rejected:
   - {path: src/core/credentials/transport/tls/spiffe_utils.cc, line: 38, why: "R23: kty constant is option vocabulary, not a site"}
   - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 606, why: "text inside an error message string that names SSL_CTX_set1_groups_list, not a call"}
   - {path: src/core/tsi/ssl_transport_security_utils.cc, line: 614, why: "text inside an error message string that names SSL_CTX_set1_groups_list, not a call"}
+  - {path: test/core/tsi/test_creds/mldsa/generate_mldsa_creds.sh, line: 52, why: "openssl genpkey -algorithm with a shell variable (ML-DSA credential generator); d-sh-variable-alg"}
+  - {path: test/core/tsi/test_creds/mldsa/generate_mldsa_creds.sh, line: 61, why: "openssl genpkey -algorithm with a shell variable (ML-DSA credential generator); d-sh-variable-alg"}
+  - {path: test/core/tsi/test_creds/mldsa/generate_mldsa_creds.sh, line: 72, why: "openssl genpkey -algorithm with a shell variable (ML-DSA credential generator); d-sh-variable-alg"}
+  - {path: test/core/tsi/test_creds/mldsa/generate_mldsa_creds.sh, line: 90, why: "openssl genpkey -algorithm with a shell variable (ML-DSA credential generator); d-sh-variable-alg"}
+  - {path: test/core/tsi/test_creds/mldsa/generate_mldsa_creds.sh, line: 104, why: "openssl genpkey -algorithm with a shell variable (ML-DSA credential generator); d-sh-variable-alg"}
+  - {path: test/core/tsi/test_creds/mldsa/generate_mldsa_creds.sh, line: 119, why: "openssl genpkey -algorithm with a shell variable (ML-DSA credential generator); d-sh-variable-alg"}
 falsePositives: []
