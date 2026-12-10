@@ -40,12 +40,14 @@ flags (all scans):
   --force           overwrite --out if it exists
   --profile ID      show the deadline each finding has under a jurisdiction profile (%s)
   --timeout D       give up after D (default 30m)
+  --fail-on W       (source) any (default): exit 1 on a vulnerable finding in any scope; main: exit 1 only
+                    for findings in main scope (test and vendored findings are still reported)
   --exclude-dir N   (source) skip directories named N at any depth; repeatable, adds to config scan.excludeDirs
   --exclude-ext E   (source) skip files ending in E (".pb.go", "txt"); repeatable, adds to config scan.excludeExts
   --data-dir DIR    database directory
   --config FILE     config file
 
-exit codes: 0 no vulnerable findings and coverage complete, 1 vulnerable findings (any scope),
+exit codes: 0 no vulnerable findings and coverage complete, 1 vulnerable findings (any scope, or main with --fail-on main),
   2 usage error, failure or timeout, 3 no vulnerable findings but coverage incomplete
   (a language in the scan has no public-key rules, or matches were dropped: not a clean result)`
 
@@ -125,6 +127,7 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	timeout := fs.Duration("timeout", 30*time.Minute, "give up after this long")
 	branch := fs.String("branch", "", "git branch (source scans of a git URL)")
 	profID := fs.String("profile", "", "deadline profile id: "+strings.Join(profile.IDs(), ", "))
+	failOn := fs.String("fail-on", "any", "exit 1 on vulnerable findings in any scope (any) or in main scope only (main); source scans")
 	sni := fs.String("sni", "", "TLS server name (endpoint scans)")
 	fs.Var((*listFlag)(&cf.ExcludeDirs), "exclude-dir", "skip directories with this exact, case-sensitive name (source scans, repeatable)")
 	fs.Var((*listFlag)(&cf.ExcludeExts), "exclude-ext", "skip files with this extension (source scans, repeatable)")
@@ -142,6 +145,14 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	target := pos[0]
 	if *format != "cbom" && *format != "sarif" {
 		_, _ = fmt.Fprintf(stderr, "mirasec: unknown --format %q (want cbom or sarif)\n", *format)
+		return 2
+	}
+	if *failOn != "any" && *failOn != "main" {
+		_, _ = fmt.Fprintf(stderr, "mirasec: unknown --fail-on %q (want any or main)\n", *failOn)
+		return 2
+	}
+	if kind != "source" && *failOn == "main" {
+		_, _ = fmt.Fprintln(stderr, "mirasec: --fail-on main only applies to source scans (endpoint findings have no scope)")
 		return 2
 	}
 	if kind != "source" && (len(cf.ExcludeDirs) > 0 || len(cf.ExcludeExts) > 0) {
@@ -268,10 +279,27 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	writeSummaryProfile(stderr, sum, prof)
+	if *failOn == "main" && sum.ByScope["main"] == 0 && sum.Vulnerable > 0 {
+		_, _ = fmt.Fprintf(stderr, "--fail-on main: %d vulnerable finding(s) in test/vendored scope did not fail the gate\n", sum.Vulnerable)
+	}
+	return scanExitCode(sum, *failOn)
+}
+
+// scanExitCode maps a finished scan to the exit code. With failOn "main" only
+// vulnerable findings in main scope exit 1; the rest are reported, and the
+// result then follows coverage (3 when incomplete, else 0).
+func scanExitCode(sum *app.ScanSummary, failOn string) int {
+	vuln, result := sum.Vulnerable, sum.Result
+	if failOn == "main" {
+		vuln = sum.ByScope["main"]
+		if vuln == 0 && sum.Vulnerable > 0 {
+			result = scanner.Result(0, sum.Coverage)
+		}
+	}
 	switch {
-	case sum.Vulnerable > 0:
+	case vuln > 0:
 		return 1
-	case sum.Result == scanner.ResultIncomplete:
+	case result == scanner.ResultIncomplete:
 		return 3
 	}
 	return 0

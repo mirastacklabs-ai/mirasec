@@ -43,7 +43,7 @@ func vocabRows() []vocabRow {
 	add("algorithm", "signature", true, "P0", shor, profile.Signatures, "RSA", "RSASSA-PKCS1-v1_5", "RSA-PSS", "SHA256withRSA", "SHA384withRSA", "SHA256WithRSA", "ECDSAWithSHA256", "ECDSAWithSHA384")
 	add("algorithm", "key_exchange", true, "P0", shor, profile.KeyEstablishment, "RSA", "RSA-OAEP")
 	// signatures
-	add("algorithm", "signature", true, "P0", shor, profile.Signatures, "DSA", "ECDSA", "EdDSA", "Ed25519", "Ed448", "ECDSA_NISTP256_SHA256", "ECDSA_NISTP384_SHA384", "RSA_PKCS1_SHA256", "RSA_PKCS1_SHA384", "RSA_PSS_SHA256", "RSA_PSS_SHA384")
+	add("algorithm", "signature", true, "P0", shor, profile.Signatures, "DSA", "ECDSA", "SM2", "EdDSA", "Ed25519", "Ed448", "ECDSA_NISTP256_SHA256", "ECDSA_NISTP384_SHA384", "RSA_PKCS1_SHA256", "RSA_PKCS1_SHA384", "RSA_PSS_SHA256", "RSA_PSS_SHA384")
 	// key establishment
 	add("algorithm", "key_exchange", true, "P0", shor, profile.KeyEstablishment, "ECDH", "X25519", "X448", "DH", "ElGamal", "FFDHE2048", "FFDHE3072", "FFDHE4096", "FFDHE6144", "FFDHE8192")
 	// curves: by usage

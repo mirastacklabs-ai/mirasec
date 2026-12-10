@@ -38,6 +38,9 @@ type CodescanDetector struct {
 	// mirasec's own configuration, never read from the scanned tree.
 	IgnoreDirs []string
 	IgnoreExts []string
+	// ConfiguredLanguages is the scanning.source_code_languages list of mirasec's
+	// own config. It never excludes a loaded pack's language (a warning is logged).
+	ConfiguredLanguages []string
 	// WalkStats describes the last Detect walk.
 	WalkStats WalkStats
 	// Coverage says which languages the last Detect could and could not
@@ -92,33 +95,56 @@ type Detection struct {
 	Excerpt     string
 }
 
-// getSourceCodeLanguages returns the list of languages that should be considered
-// for source code scanning, reading from config with fallback to built-in defaults
-func getSourceCodeLanguages() []string {
-	// Try to load from config
-	cfg, err := config.Load("")
-	if err == nil && len(cfg.Scanning.SourceCodeLanguages) > 0 {
-		return cfg.Scanning.SourceCodeLanguages
+// missingConfiguredLanguages returns the (lowercase, sorted) languages of the
+// loaded signatures that a configured language list does not name. A nil or
+// empty configured list names nothing and is not an exclusion, so it yields nil.
+func missingConfiguredLanguages(sigs []store.Signature, configured []string) []string {
+	if len(configured) == 0 {
+		return nil
 	}
+	have := map[string]bool{}
+	for _, l := range configured {
+		have[strings.ToLower(strings.TrimSpace(l))] = true
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range sigs {
+		l := strings.ToLower(strings.TrimSpace(s.Language))
+		// only source-language packs count: endpoint signatures and data/markup languages never need a listing
+		if l == "" || l == "endpointscan" || !IsSourceLanguage(l) || have[l] || seen[l] {
+			continue
+		}
+		seen[l] = true
+		out = append(out, l)
+	}
+	sort.Strings(out)
+	return out
+}
 
-	// Fallback to built-in defaults
-	return []string{
-		"", // empty language (treat as generic/fallback)
-		"java",
-		"go",
-		"python",
-		"cpp",
-		"c",
-		"rust",
-		"generic",
-		"javascript",
-		"typescript",
-		"csharp",
-		"php",
-		"ruby",
-		"swift",
-		"kotlin",
+// shellInterpreter reports whether a shebang line names a POSIX-style shell: the
+// basename of the interpreter, or of the program after `env` (skipping its
+// options and VAR=value words), is sh, bash, zsh, ksh, dash or ash.
+func shellInterpreter(shebang string) bool {
+	f := strings.Fields(strings.TrimPrefix(strings.TrimSpace(shebang), "#!"))
+	if len(f) == 0 {
+		return false
 	}
+	prog := f[0]
+	if filepath.Base(prog) == "env" {
+		prog = ""
+		for _, w := range f[1:] {
+			if strings.HasPrefix(w, "-") || strings.Contains(w, "=") {
+				continue
+			}
+			prog = w
+			break
+		}
+	}
+	switch strings.ToLower(filepath.Base(prog)) {
+	case "sh", "bash", "zsh", "ksh", "dash", "ash":
+		return true
+	}
+	return false
 }
 
 // detectLanguageAdvanced attempts to identify a language using file content heuristics.
@@ -136,7 +162,7 @@ func detectLanguageAdvanced(path, content string) string {
 		if strings.Contains(fl, "node") || strings.Contains(fl, "nodejs") {
 			return "javascript"
 		}
-		if strings.Contains(fl, "bash") || strings.Contains(fl, "sh") {
+		if shellInterpreter(first) {
 			return "shell"
 		}
 	}
@@ -213,28 +239,13 @@ func (d *CodescanDetector) Detect(ctx context.Context, root string) ([]models.De
 		}
 	}
 
-	// Filter to only include signatures for source code languages
-	var sigs []store.Signature
-
-	// Load source code languages from config, with fallback to built-in defaults
-	sourceCodeLanguagesList := getSourceCodeLanguages()
-	sourceCodeLanguages := make(map[string]bool)
-	for _, lang := range sourceCodeLanguagesList {
-		sourceCodeLanguages[lang] = true
-	}
-
-	excludedCount := 0
-	for _, sig := range allSigs {
-		if sourceCodeLanguages[sig.Language] {
-			sigs = append(sigs, sig)
-		} else {
-			excludedCount++
-			logging.Logger.Debugw("excluding non-source-code signature", "signatureId", sig.ID, "language", sig.Language)
-		}
-	}
-
-	if excludedCount > 0 {
-		logging.Logger.Infow("filtered signatures for codescan detector", "total", len(allSigs), "included", len(sigs), "excluded", excludedCount)
+	// Every loaded signature runs: a language with a loaded pack is always
+	// scanned. The language list of mirasec's own config (ConfiguredLanguages)
+	// can only add to that, so a stale list never silently turns a pack off.
+	// No file in the cwd or the scanned tree is consulted.
+	sigs := allSigs
+	if miss := missingConfiguredLanguages(allSigs, d.ConfiguredLanguages); len(miss) > 0 {
+		logging.Logger.Warnw("scanning.source_code_languages omits languages with loaded rule packs; they are scanned anyway", "languages", miss)
 	}
 
 	// prepare compiled regex patterns per signature

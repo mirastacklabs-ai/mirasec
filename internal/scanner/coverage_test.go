@@ -76,7 +76,7 @@ func TestCoverageProbeAndScope(t *testing.T) {
 
 func TestCoverageIgnoresNonSourceLanguages(t *testing.T) {
 	c := newCoverageCounter()
-	for _, l := range []string{"", "json", "yaml", "toml", "xml", "shell"} {
+	for _, l := range []string{"", "json", "yaml", "toml", "xml"} {
 		c.add(l, ScopeMain, "openssl rsa")
 	}
 	if cov := buildCoverage(c.by, nil, 0); len(cov.Languages) != 0 || cov.Overall != CoverageComplete {
@@ -190,4 +190,21 @@ func (p *pagedStore) ListSignatures(_ context.Context, _ string, limit, offset i
 		return nil, nil
 	}
 	return p.sigs[offset:min(offset+limit, len(p.sigs))], nil
+}
+
+// shell became a coverage language in v0.1.5 (the openssl CLI pack): a script
+// that mentions openssl is crypto-relevant, and the shell pack covers it.
+func TestCoverageShellIsASourceLanguage(t *testing.T) {
+	if !IsSourceLanguage("shell") {
+		t.Fatal("shell must be a source language")
+	}
+	c := newCoverageCounter()
+	c.add("shell", ScopeMain, "openssl genrsa 2048")
+	if cov := buildCoverage(c.by, nil, 0); cov.Overall != CoverageIncomplete || len(cov.Languages) != 1 || cov.Languages[0].Language != "shell" {
+		t.Fatalf("no pack: %+v", cov)
+	}
+	sigs := []store.Signature{{ID: "shell-openssl-cli", Version: "0.1.5", Language: "shell", Tags: []string{"public-key"}}}
+	if cov := buildCoverage(c.by, sigs, 0); cov.Overall != CoverageComplete || !cov.Languages[0].PublicKeyRules {
+		t.Fatalf("with pack: %+v", cov)
+	}
 }

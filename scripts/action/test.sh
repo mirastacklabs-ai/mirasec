@@ -65,4 +65,34 @@ gate 1 P2 "$s3" || fail "P3 only must not trip P2"
 gate 1 bogus "$s13" && fail "bad fail-on must fail"
 printf '{ "note": "priority": "P0" }' > "$tmp/odd.sarif"
 gate 1 P0 "$tmp/odd.sarif" && fail "unparseable SARIF with exit 1 must fail closed"
+
+# --- fail-scope (4th argument): main counts only results whose properties.scope is main
+mks() { # priority:scope... -> sarif file
+  local f="$tmp/s$RANDOM.sarif" r="" e p sc
+  for e in "$@"; do p="${e%%:*}"; sc="${e#*:}"; r="${r:+$r,}{\"ruleId\":\"x\",\"properties\":{\"priority\":\"$p\",\"scope\":\"$sc\"}}"; done
+  printf '{"version":"2.1.0","runs":[{"results":[%s]}]}' "$r" > "$f"; echo "$f"
+}
+sm="$(mks P0:main P0:test)"; st="$(mks P0:test P0:vendored)"; sl="$(mks P3:main P0:test)"
+gate 1 P1 "$sm" any && fail "any: main finding must trip"
+gate 1 P1 "$st" any && fail "any: test finding must trip"
+gate 1 P1 "$sm" main && fail "main: main finding must trip"
+gate 1 P1 "$st" main || fail "main: test/vendored only must pass"
+gate 1 P1 "$sl" main || fail "main: P0 in test must not trip, P3 in main is below P1"
+gate 1 P1 "$sm" && fail "default scope is any: finding must trip"
+gate 1 P1 "$s13" main || fail "main: results without scope must not count"
+gate 1 P1 "$sm" bogus && fail "bad fail-scope must fail"
+gate 0 P1 "$sm" main || fail "exit 0 must pass under main"
+# whitespace and case in fail-scope; empty means any; the exit-0 note counts non-main results
+gate 1 P1 "$st" " MAIN " || fail "fail-scope ' MAIN ' must act as main"
+gate 1 P1 "$sm" "" && fail "empty fail-scope must act as any (main finding trips)"
+gate 1 P1 "$st" "" && fail "empty fail-scope must act as any (test finding trips)"
+"$here/gate.sh" 0 P1 "$st" main 2>&1 >/dev/null | grep -q "^--fail-on main: 2 vulnerable finding(s) in test/vendored scope did not fail the gate" || fail "exit 0 under main must say how many non-main findings did not fail the gate"
+"$here/gate.sh" 0 P1 "$st" any 2>&1 | grep -q "did not fail the gate" && fail "no note under any"
+"$here/gate.sh" 0 P1 "$tmp/none.sarif" main >/dev/null 2>&1 || fail "exit 0 must pass even when the SARIF is unreadable"
+[[ "$("$here/scope.sh")" == any ]] || fail "scope.sh: no argument must print any"
+[[ "$("$here/scope.sh" "")" == any ]] || fail "scope.sh: empty must print any"
+[[ "$("$here/scope.sh" "  Main
+")" == main ]] || fail "scope.sh: must trim and lowercase"
+[[ "$("$here/scope.sh" ANY)" == any ]] || fail "scope.sh: ANY"
+"$here/scope.sh" bogus >/dev/null 2>&1 && fail "scope.sh: bogus must fail"
 echo "OK: action scripts"

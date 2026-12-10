@@ -13,6 +13,7 @@ func TestLanguageOf(t *testing.T) {
 		"x.mjs": "javascript", "x.cjs": "javascript", "x.mts": "typescript", "x.cts": "typescript",
 		"x.pyi": "python", "x.pyw": "python", "x.m": "objective-c", "x.mm": "objective-cpp", "x.pl": "perl",
 		"x.dart": "dart", "x.exs": "elixir", "x.erl": "erlang", "x.lua": "lua", "x.hs": "haskell", "x.vb": "visualbasic", "x.fs": "fsharp",
+		"x.sh": "shell", "a/b.BASH": "shell", "x.zsh": "shell", "x.ksh": "shell",
 		"x.proto": "", "x.bzl": "", "x.json": "", "package.json": "javascript", "Cargo.toml": "rust", "X.CPP": "cpp",
 	}
 	for in, want := range cases {
@@ -66,5 +67,19 @@ func TestDetector_LanguageCases(t *testing.T) {
 	gen := byLang("generic")
 	if gen["p.proto"] != "generic" || gen["data.json"] != "generic" || len(gen) != 2 {
 		t.Errorf("generic rules reach unknown-language files only: %v", gen)
+	}
+}
+
+func TestDetectLanguageAdvanced_ShebangInterpreter(t *testing.T) {
+	for first, want := range map[string]string{
+		"#!/bin/sh": "shell", "#!/bin/bash -e": "shell", "#!/usr/bin/env bash": "shell", "#!/usr/bin/env -S bash -eu": "shell",
+		"#!/usr/bin/env FOO=1 zsh": "shell", "#!/usr/bin/ksh": "shell", "#!/bin/dash": "shell", "#!/usr/local/bin/ash": "shell",
+		"#!/usr/bin/env python3": "python", "#!/usr/bin/env node": "javascript",
+		"#!/usr/bin/env fish": "", "#!/usr/bin/pwsh": "", "#!/usr/bin/env pwsh": "", "#!/usr/bin/perl": "", "#!/usr/bin/ruby": "",
+		"#!/opt/shiny/run": "", "#!/usr/bin/env ssh-agent": "",
+	} {
+		if got := detectLanguageAdvanced("x", first+"\nxyz\n"); got != want {
+			t.Errorf("%q: %q, want %q", first, got, want)
+		}
 	}
 }

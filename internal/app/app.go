@@ -196,7 +196,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.Bus = bus.New(st.AppendEvent, 0)
 	memCache := cache.NewMemory(5*time.Minute, 10000)
 	a.Cache = memCache
-	a.eng = cbom.New(st, memCache, cfg.Quantum.PolicyPath, cbom.WithIgnores(cfg.Scan.ExcludeDirs, cfg.Scan.ExcludeExts), cbom.WithGitPolicy(a.gitPolicy))
+	a.eng = cbom.New(st, memCache, cfg.Quantum.PolicyPath, cbom.WithIgnores(cfg.Scan.ExcludeDirs, cfg.Scan.ExcludeExts), cbom.WithSourceLanguages(cfg.Scanning.SourceCodeLanguages), cbom.WithGitPolicy(a.gitPolicy))
 	a.PM = scan.NewProcessManager(a.eng, st, a.Bus, opts.Dispatch)
 	a.PM.SetLease(cfg.Storage.JobQueue.ClaimLease()) // every mode, so heartbeats match the lease
 	det := endpoint.NewEndpointDetector(st)
