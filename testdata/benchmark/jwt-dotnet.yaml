@@ -1,0 +1,101 @@
+name: jwt-dotnet
+repo: jwt-dotnet/jwt
+commit: b0b460062258181a48e9515f029034ee58c46971
+license: LicenseRef-PublicDomain
+extensions: [.cs]
+expect:
+  exitCode: 1
+dirs:
+  main: [src]
+  test: [tests]
+  vendored: []
+  generated: []
+method:
+  apiList: "v015-plan Task 3 C# list (RSA/ECDsa/DSA/ECDiffieHellman Create and providers, Import*, SignData/VerifyData, X509Certificate2 Get*Key, SslStream, BouncyCastle, SecurityAlgorithms, JWT alg literals) plus the library own JwtAlgorithmName enum"
+  greps:
+    - '\b(RSA|RSACryptoServiceProvider|RSACng|RSAOpenSsl|ECDsa|ECDsaCng|ECDsaOpenSsl|ECDiffieHellman\w*|DSA|DSACryptoServiceProvider|DSACng|X509Certificate2?|ECCurve|RsaSha\d+|EcdsaSha\d+|RsaSsaPss\w*)\b|[RPE]S(256|384|512)|SignData|VerifyData|ImportRSA|ImportFromPem|ImportSubjectPublicKeyInfo|GetRSA\w*Key|GetECDsa\w*Key|SslStream|SslProtocols|BouncyCastle|Org\.BouncyCastle|PrivateKey|PublicKey'
+    - 'JwtAlgorithmName\.(RS|ES|PS)|class (RS|ES|PS)[0-9]+Algorithm|"(RS|ES|PS)[0-9]+"'
+    - 'RSA\.Create|ECDsa\.Create|X509Certificate2\(|Pkcs1|Ssl'
+  candidates: 337
+decisions:
+  - id: d-jose-ref
+    match: 'JwtAlgorithmName.RSxxx / ESxxx in a case label or nameof(...)'
+    verdict: site
+    why: B.3(b), a reference to an algorithm constant that selects or compares an algorithm. RS1024, RS2048 and RS4096 are RSA key sizes, recorded as asset RSA
+  - id: d-case-throw
+    match: 'case JwtAlgorithmName.X: labels whose branch throws NotSupportedException (HMACSHAAlgorithmFactory RS/ES, ECDSAAlgorithmFactory RS, RSAlgorithmFactory ES)'
+    verdict: not-a-site
+    why: B.3(b) counts a reference that selects an algorithm; a branch that rejects the algorithm selects nothing and uses no key. Only labels that return an algorithm are sites
+  - id: d-signdata
+    match: '\.(SignData|VerifyData)\('
+    verdict: site
+    why: B.3(a), signing and verification calls on an RSA or ECDsa object whose static type is declared elsewhere; heuristic (name-matched)
+  - id: d-cert-key
+    match: 'cert.GetRSAPublicKey / GetRSAPrivateKey / GetECDsaPublicKey / GetECDsaPrivateKey'
+    verdict: site
+    why: R26, key load from a certificate
+  - id: d-types
+    match: 'RSA / ECDsa / X509Certificate2 / RSACryptoServiceProvider as a type, parameter, generic argument, field or cast; (RSA)cert.PublicKey.Key and (RSA)cert.PrivateKey casts'
+    verdict: not-a-site
+    why: type-only reference or type assertion (B.3); the cast lines are the legacy pre-GetRSAPublicKey branch of a #if and sit beside the recorded Get* sites
+  - id: d-class-def
+    match: 'class RS256Algorithm : RSAlgorithm and the other algorithm wrapper classes, constructors, new RS256Algorithm(...) and CreateRS256Algorithm() factory methods'
+    verdict: not-a-site
+    why: B.3(d) is read narrowly here, these are type declarations and instantiations of wrappers around the platform RSA and ECDsa classes; the algorithm is already anchored by the nameof and case sites and by the Get*Key and SignData calls
+  - id: d-enum-def
+    match: 'JwtAlgorithmName enum members (RS256, ES256, ...)'
+    verdict: not-a-site
+    why: definition of an enum of algorithm code points (B.3)
+  - id: d-doc
+    match: '/// doc comments, InternalsVisibleTo PublicKey strings, KeySize getters'
+    verdict: not-a-site
+    why: comment, assembly strong-name key (not a protocol key) and size getter (B.3)
+sites:
+  - {path: src/JWT/Algorithms/ECDSAAlgorithm.cs, line: 57, asset: ECDSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-cert-key, note: GetECDsaPublicKey loads the verification key from a certificate}
+  - {path: src/JWT/Algorithms/ECDSAAlgorithm.cs, line: 60, asset: ECDSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-cert-key, note: GetECDsaPrivateKey loads the signing key from a certificate}
+  - {path: src/JWT/Algorithms/ECDSAAlgorithm.cs, line: 64, asset: ECDSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, decision: d-signdata, note: ECDsa.SignData call}
+  - {path: src/JWT/Algorithms/ECDSAAlgorithm.cs, line: 67, asset: ECDSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, decision: d-signdata, note: ECDsa.VerifyData call}
+  - {path: src/JWT/Algorithms/RSAlgorithm.cs, line: 44, asset: RSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-cert-key, note: GetRSAPublicKey loads the verification key from a certificate}
+  - {path: src/JWT/Algorithms/RSAlgorithm.cs, line: 51, asset: RSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-cert-key, note: GetRSAPrivateKey loads the signing key from a certificate}
+  - {path: src/JWT/Algorithms/RSAlgorithm.cs, line: 58, asset: RSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, decision: d-signdata, note: RSACryptoServiceProvider SignData on the NET35/NET40 branch}
+  - {path: src/JWT/Algorithms/RSAlgorithm.cs, line: 60, asset: RSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, decision: d-signdata, note: RSA.SignData with PKCS1 padding}
+  - {path: src/JWT/Algorithms/RSAlgorithm.cs, line: 65, asset: RSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, decision: d-signdata, note: RSACryptoServiceProvider VerifyData on the NET35/NET40 branch}
+  - {path: src/JWT/Algorithms/RSAlgorithm.cs, line: 67, asset: RSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, decision: d-signdata, note: RSA.VerifyData with PKCS1 padding}
+  - {path: src/JWT/Algorithms/RS256Algorithm.cs, line: 43, asset: RS256, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: nameof(JwtAlgorithmName.X) names the algorithm the class implements}
+  - {path: src/JWT/Algorithms/RS384Algorithm.cs, line: 43, asset: RS384, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: nameof(JwtAlgorithmName.X) names the algorithm the class implements}
+  - {path: src/JWT/Algorithms/RS512Algorithm.cs, line: 43, asset: RS512, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: nameof(JwtAlgorithmName.X) names the algorithm the class implements}
+  - {path: src/JWT/Algorithms/RS1024Algorithm.cs, line: 43, asset: RSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: nameof(JwtAlgorithmName.X) names the algorithm the class implements}
+  - {path: src/JWT/Algorithms/RS2048Algorithm.cs, line: 43, asset: RSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: nameof(JwtAlgorithmName.X) names the algorithm the class implements}
+  - {path: src/JWT/Algorithms/RS4096Algorithm.cs, line: 43, asset: RSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: nameof(JwtAlgorithmName.X) names the algorithm the class implements}
+  - {path: src/JWT/Algorithms/ES256Algorithm.cs, line: 44, asset: ES256, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: nameof(JwtAlgorithmName.X) names the algorithm the class implements}
+  - {path: src/JWT/Algorithms/ES384Algorithm.cs, line: 44, asset: ES384, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: nameof(JwtAlgorithmName.X) names the algorithm the class implements}
+  - {path: src/JWT/Algorithms/ES512Algorithm.cs, line: 44, asset: ES512, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: nameof(JwtAlgorithmName.X) names the algorithm the class implements}
+  - {path: src/JWT/Algorithms/ECDSAAlgorithmFactory.cs, line: 51, asset: ES256, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
+  - {path: src/JWT/Algorithms/ECDSAAlgorithmFactory.cs, line: 53, asset: ES384, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
+  - {path: src/JWT/Algorithms/ECDSAAlgorithmFactory.cs, line: 55, asset: ES512, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
+  - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 41, asset: RS256, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
+  - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 43, asset: RS384, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
+  - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 45, asset: RS512, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
+  - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 47, asset: RSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
+  - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 49, asset: RSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
+  - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 51, asset: RSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
+rejected:
+  - {path: src/JWT/Algorithms/ECDSAAlgorithmFactory.cs, line: 61, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/ECDSAAlgorithmFactory.cs, line: 62, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/ECDSAAlgorithmFactory.cs, line: 63, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 18, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 19, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 20, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 22, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 23, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 24, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 57, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 58, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 59, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/RSAlgorithm.cs, line: 46, why: "(RSA)cert.PublicKey.Key cast, legacy #else branch of the recorded GetRSAPublicKey site (d-types)"}
+  - {path: src/JWT/Algorithms/RSAlgorithm.cs, line: 53, why: "(RSA)cert.PrivateKey cast, legacy #else branch of the recorded GetRSAPrivateKey site (d-types)"}
+  - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 48, why: "return CreateRS1024Algorithm(), factory method name (d-class-def)"}
+  - {path: src/JWT/Algorithms/RS256Algorithm.cs, line: 9, why: "class definition of a wrapper (d-class-def)"}
+  - {path: src/JWT/Algorithms/ECDSAAlgorithm.cs, line: 63, why: "override method definition named SignData, not a call"}
+  - {path: src/JWT/Algorithms/CertificateAlgorithm.cs, line: 54, why: "calls the abstract SignData of the same class, no key use"}
+falsePositives: []
