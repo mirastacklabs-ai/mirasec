@@ -1,10 +1,10 @@
 require 'openssl'
 
-def rsa_sign(key, data)
+def plain_sign(key, data)
   key.sign(OpenSSL::Digest.new('SHA256'), data) # mirasec:expect PUBLIC-KEY
 end
 
-def rsa_verify(key, sig, data)
+def plain_verify(key, sig, data)
   key.verify(OpenSSL::Digest::SHA256.new, sig, data) # mirasec:expect PUBLIC-KEY
 end
 
@@ -20,11 +20,11 @@ def pss_verify(key, sig, data)
   key.verify_pss('SHA256', sig, data, salt_length: :auto, mgf1_hash: 'SHA256') # mirasec:expect RSA-PSS
 end
 
-def ecdsa_sign(key, digest)
+def asn1_sign(key, digest)
   key.dsa_sign_asn1(digest) # mirasec:expect ECDSA
 end
 
-def ecdsa_verify(key, digest, sig)
+def asn1_verify(key, digest, sig)
   key.dsa_verify_asn1(digest, sig) # mirasec:expect ECDSA
 end
 

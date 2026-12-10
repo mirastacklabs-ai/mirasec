@@ -1,0 +1,34 @@
+signatureId: ruby-tls
+version: "0.1.5"
+language: ruby
+description: Ruby TLS contexts (OpenSSL::SSL::SSLContext), group and curve configuration, DH parameters
+tags: [public-key, tls, ruby]
+prefilter: [SSLContext, ecdh_curves, tmp_dh, "OpenSSL::SSL"]
+patterns:
+  - signatureId: rb-tls-sslcontext
+    type: regex
+    value: '\bOpenSSL::SSL::SSLContext\.new\b'
+    role: tls-context
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-tls-groups
+    type: regex
+    value: '\.(?:ecdh_curves|groups)\s*=\s*(["\x27][^"\x27\n]+["\x27]|[\w.:@$]+)'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-tls-tmp-dh
+    type: regex
+    value: '\.tmp_dh(?:_callback)?\s*=[^=~]'
+    name: DH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9

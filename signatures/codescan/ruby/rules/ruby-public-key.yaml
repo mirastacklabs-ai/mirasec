@@ -1,0 +1,247 @@
+signatureId: ruby-public-key
+version: "0.1.5"
+language: ruby
+description: Ruby public-key APIs (OpenSSL::PKey, OpenSSL::X509, RbNaCl, ed25519 gem); one site per line
+tags: [public-key, crypto, ruby]
+prefilter: [OpenSSL, RbNaCl, Ed25519, JWT::JWK, def rsa_, def ecdsa_, def ed25519_, def x25519_, _rsa, _ecdsa, _ed25519, _x25519]
+patterns:
+  - signatureId: rb-pkey-rsa-new
+    type: regex
+    value: '\bOpenSSL::PKey::RSA\.(?:new|generate)\b'
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-dsa-new
+    type: regex
+    value: '\bOpenSSL::PKey::DSA\.(?:new|generate)\b'
+    name: DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-dh-new
+    type: regex
+    value: '\bOpenSSL::PKey::DH\.(?:new|generate)\b'
+    name: DH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  # EC.new / EC.generate / EC::Group.new / EC::Point.new whose first argument is not a quoted
+  # curve name (a quoted curve is reported under the curve name by ruby-jose-names)
+  - signatureId: rb-pkey-ec-new
+    type: regex
+    value: '(?m)\bOpenSSL::PKey::EC(?:::(?:Point|Group))?\.(?:new|generate)\b(?:\s*\(\s*|\s+)?(?:[^\s"\x27(]|$)'
+    name: EC
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-generate-key-literal
+    type: regex
+    value: '\bOpenSSL::PKey\.generate_key\s*\(?\s*["\x27](RSA|EC|DSA|DH|X25519|X448|ED25519|ED448|Ed25519|Ed448)["\x27]'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-generate-key-dynamic
+    type: regex
+    value: '(?m)\bOpenSSL::PKey\.(?:generate_key|generate_parameters)\b(?:\s*\(\s*|\s+)?(?:[^\s"\x27(]|$)'
+    name: PUBLIC-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: rb-pkey-read
+    type: regex
+    value: '\bOpenSSL::PKey\.read\b'
+    name: PUBLIC-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: rb-pkey-sign-verify-digest
+    type: regex
+    value: '\.(?:sign|verify)\s*\(\s*(?:(?:::)?OpenSSL::Digest\b|["\x27](?:SHA|sha)-?\d+["\x27])'
+    name: PUBLIC-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: rb-pkey-pss
+    type: regex
+    value: '\.(?:sign_pss|verify_pss)\s*\('
+    name: RSA-PSS
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-ecdsa-asn1
+    type: regex
+    value: '\.(?:dsa_sign_asn1|dsa_verify_asn1)\s*\('
+    name: ECDSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-rsa-crypt
+    type: regex
+    value: '\.(?:public_encrypt|private_decrypt|private_encrypt|public_decrypt)\s*\('
+    name: RSA
+    usage: encryption
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: rb-pkey-dh-compute
+    type: regex
+    value: '\.dh_compute_key\s*\('
+    name: DH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-ec-compute
+    type: regex
+    value: '\.compute_key\s*\('
+    name: ECDH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: rb-x509-certificate
+    type: regex
+    value: '\bOpenSSL::X509::(?:Certificate|Request|CRL|StoreContext)\.new\b'
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-x509-sign
+    type: regex
+    value: '\.sign\s*\(\s*[\w@.:]+\s*,\s*(?:::)?OpenSSL::Digest\b'
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: rb-x509-store-add-cert
+    type: regex
+    value: '\.add_cert\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: rb-rbnacl-ed25519
+    type: regex
+    value: '\b(?:RbNaCl::Signatures::)?Ed25519::(?:SigningKey|VerifyKey)\.(?:new|generate)\b'
+    name: Ed25519
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-rbnacl-x25519
+    type: regex
+    value: '\bRbNaCl::(?:PrivateKey|PublicKey)\.(?:new|generate)\b|\bRbNaCl::(?:Box\.new|SimpleBox\.from_(?:keypair|public_key|secret_key))\b'
+    name: X25519
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-jwk-class-new
+    type: regex
+    value: '\bJWT::JWK::(RSA|EC)\.(?:new|import)\b'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  # heuristic tier: custom routines named after a public-key algorithm plus an operation verb
+  - signatureId: rb-heur-rsa-routine
+    type: regex
+    value: '\bdef\s+(?:self\.)?(?:rsa_(?:sign|verify|encrypt|decrypt|generate|keygen)\w*|(?:sign|verify|encrypt|decrypt|generate|keygen)_rsa\w*)'
+    name: RSA
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.5
+
+  - signatureId: rb-heur-ecdsa-routine
+    type: regex
+    value: '\bdef\s+(?:self\.)?(?:ecdsa_(?:sign|verify|generate|keygen)\w*|(?:sign|verify|generate|keygen)_ecdsa\w*)'
+    name: ECDSA
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.5
+
+  - signatureId: rb-heur-ed25519-routine
+    type: regex
+    value: '\bdef\s+(?:self\.)?(?:ed25519_(?:sign|verify|generate|keygen)\w*|(?:sign|verify|generate|keygen)_ed25519\w*)'
+    name: Ed25519
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.5
+
+  - signatureId: rb-heur-x25519-routine
+    type: regex
+    value: '\bdef\s+(?:self\.)?(?:x25519_(?:derive|generate|keygen|exchange)\w*|(?:derive|generate|keygen|exchange)_x25519\w*)'
+    name: X25519
+    usage: key_exchange
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.5

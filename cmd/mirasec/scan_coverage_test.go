@@ -17,8 +17,8 @@ func TestCLI_ScanSource_UncoveredExit3(t *testing.T) {
 	if !strings.Contains(errs, "result: incomplete") {
 		t.Fatalf("stderr lacks result: %s", errs)
 	}
-	if !strings.Contains(errs, "ruby: 1 crypto-relevant files, no public-key rules") {
-		t.Fatalf("stderr lacks the ruby reason: %s", errs)
+	if !strings.Contains(errs, "lua: 1 crypto-relevant files, no public-key rules") {
+		t.Fatalf("stderr lacks the lua reason: %s", errs)
 	}
 	if !strings.Contains(errs, "coverage: incomplete") {
 		t.Fatalf("stderr lacks coverage line: %s", errs)

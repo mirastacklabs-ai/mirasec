@@ -6,7 +6,7 @@ module Keys
     OpenSSL::PKey::RSA.new(bits) # mirasec:expect RSA
   end
 
-  def self.rsa_generate
+  def self.big_rsa
     OpenSSL::PKey::RSA.generate(4096) # mirasec:expect RSA
   end
 
