@@ -1,0 +1,112 @@
+name: ruby-jwt
+repo: jwt/ruby-jwt
+commit: 80719fef5efe8ae6a9f3aafe4a9e66a8f26dc8d7
+license: MIT
+extensions: [.rb]
+expect:
+  exitCode: 1
+dirs:
+  main: [lib]
+  test: [spec]
+  vendored: []
+  generated: []
+method:
+  apiList: "v0.1.5 Ruby list: OpenSSL::PKey::(RSA|EC|DSA|DH) new/generate, PKey.read/generate_key, sign/verify/sign_pss/verify_pss/dsa_sign_asn1/dsa_verify_asn1, X509 Certificate/Store/StoreContext, SSLContext + ecdh_curves/groups, RbNaCl Ed25519/X25519, curve-name and JOSE alg string literals (rule B.3(b))"
+  greps:
+    - 'OpenSSL::(PKey|X509|SSL|ASN1|BN)|\.(sign|verify|sign_pss|verify_pss|dsa_sign_asn1|dsa_verify_asn1|derive|dh_compute_key|public_encrypt|private_decrypt|private_encrypt|public_decrypt)\(|RbNaCl|Ed25519|X25519|\b(RS|PS|ES)(256|384|512)K?\b|prime256v1|secp[0-9]+[rk]1|P-(256|384|521)K?|id-ecPublicKey|add_cert|SSLContext|ecdh_curves|\bgroups=|dsa|DSA|ElGamal|\bDH\b'
+    - 'OpenSSL|RbNaCl|RS(256|384|512)|PS(256|384|512)|ES(256|384|512|256K)|EdDSA|Ed25519|ed25519|ECDSA|\bRSA\b|\bEC\b|\bDSA\b|prime256|secp|P-256|P-384|P-521|X25519|rsa|ecdsa|x509|X509|SSL|dh\b|DH\b|ecdh'
+    - 'pkey|verify_pss|sign_pss|\.sign\(|\.verify\(|x5c|x5t|public_key|private_key|\.to_pem|from_pem|certificate|ed25519|eddsa|rbnacl|\bkty\b|dh_compute|derive|ssl|generate_key|OpenSSL\.|\bRSA\b|\bEC\b|dsa|ecdh'
+  candidates: 510
+decisions:
+  - id: d-require
+    match: 'require / require_relative lines'
+    verdict: not-a-site
+    why: import lines are never sites (R15)
+  - id: d-type
+    match: 'is_a?(OpenSSL::PKey::RSA|EC), when OpenSSL::PKey::EC (type switch), all?(OpenSSL::X509::Certificate), KTYS = [...] lists, rescue OpenSSL::PKey::PKeyError, EC::Point::Error, X509::CertificateError'
+    verdict: not-a-site
+    why: type-only references and exception classes (B.3)
+  - id: d-message
+    match: 'error and warning message strings that mention RSA, EC, ECDSA, OpenSSL::PKey::*'
+    verdict: not-a-site
+    why: strings in log/error messages
+  - id: d-kty
+    match: 'KTY = EC / RSA / oct, key[:kty] comparisons, RSA_*_ELEMENTS and EC_*_ELEMENTS symbol lists'
+    verdict: not-a-site
+    why: R23, JWK vocabulary and identifier names, not an API call or an algorithm selection
+  - id: d-dispatch
+    match: 'jwa.sign / jwa.verify / signer.sign / SignatureVerifier#verify with keyword arguments'
+    verdict: not-a-site
+    why: the library own JWA dispatch, no OpenSSL call; the OpenSSL calls are the sites
+  - id: d-setters
+    match: 'rsa_key.set_key/set_factors/set_crt_params, rsa_key.n= e= d= ..., key.private_key=, key.public_key=, public_key/private? getters, n.num_bits'
+    verdict: not-a-site
+    why: setters, getters and size checks on a key object whose creation line is the site (size/length getters and lifecycle)
+  - id: d-asn1
+    match: 'OpenSSL::ASN1::Sequence/Integer/OctetString/BitString, OpenSSL::BN, OpenSSL::Digest, OpenSSL::HMAC, thumbprint digests'
+    verdict: not-a-site
+    why: DER and bignum encoding helpers, hashing and MAC; no public-key algorithm
+  - id: d-wrapper
+    match: 'verify_pss(...) call without receiver, def verify_pss, EC.to_openssl_curve, curve_by_name, create_public_key_from_point calls'
+    verdict: not-a-site
+    why: the library own wrappers; the OpenSSL calls inside them are the sites
+sites:
+  - {path: lib/jwt/jwa/ecdsa.rb, line: 21, asset: "ECDSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "dsa_sign_asn1 signs with the EC key"}
+  - {path: lib/jwt/jwa/ecdsa.rb, line: 34, asset: "ECDSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "dsa_verify_asn1 verifies with the EC key"}
+  - {path: lib/jwt/jwa/ecdsa.rb, line: 40, asset: "prime256v1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "NAMED_CURVES key, curve-name literal"}
+  - {path: lib/jwt/jwa/ecdsa.rb, line: 41, asset: "ES256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "JOSE algorithm literal tied to the curve"}
+  - {path: lib/jwt/jwa/ecdsa.rb, line: 44, asset: "secp256r1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "NAMED_CURVES key, curve-name literal"}
+  - {path: lib/jwt/jwa/ecdsa.rb, line: 45, asset: "ES256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "JOSE algorithm literal tied to the curve"}
+  - {path: lib/jwt/jwa/ecdsa.rb, line: 48, asset: "secp384r1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "NAMED_CURVES key, curve-name literal"}
+  - {path: lib/jwt/jwa/ecdsa.rb, line: 49, asset: "ES384", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "JOSE algorithm literal tied to the curve"}
+  - {path: lib/jwt/jwa/ecdsa.rb, line: 52, asset: "secp521r1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "NAMED_CURVES key, curve-name literal"}
+  - {path: lib/jwt/jwa/ecdsa.rb, line: 53, asset: "ES512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "JOSE algorithm literal tied to the curve"}
+  - {path: lib/jwt/jwa/ecdsa.rb, line: 56, asset: "secp256k1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "NAMED_CURVES key, curve-name literal"}
+  - {path: lib/jwt/jwa/ecdsa.rb, line: 57, asset: "ES256K", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "JOSE algorithm literal tied to the curve"}
+  - {path: lib/jwt/jwa/ecdsa.rb, line: 76, asset: "EC", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "id-ecPublicKey OID literal when building an EC public key"}
+  - {path: lib/jwt/jwa/ecdsa.rb, line: 79, asset: "EC", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "OpenSSL::PKey::EC.new from a DER sequence"}
+  - {path: lib/jwt/jwa/ecdsa.rb, line: 83, asset: "EC", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "OpenSSL::PKey::EC.new from a curve name (OpenSSL 1.x path)"}
+  - {path: lib/jwt/jwa/ps.rb, line: 22, asset: "RSA-PSS", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "sign_pss signs with the RSA key"}
+  - {path: lib/jwt/jwa/ps.rb, line: 37, asset: "PS256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "register_algorithm JOSE name literal"}
+  - {path: lib/jwt/jwa/ps.rb, line: 38, asset: "PS384", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "register_algorithm JOSE name literal"}
+  - {path: lib/jwt/jwa/ps.rb, line: 39, asset: "PS512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "register_algorithm JOSE name literal"}
+  - {path: lib/jwt/jwa/ps.rb, line: 46, asset: "RSA-PSS", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "verify_pss, salt length equal to the digest"}
+  - {path: lib/jwt/jwa/ps.rb, line: 47, asset: "RSA-PSS", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "verify_pss, auto salt length"}
+  - {path: lib/jwt/jwa/rsa.rb, line: 22, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "RSA key sign(OpenSSL::Digest, data)"}
+  - {path: lib/jwt/jwa/rsa.rb, line: 30, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "RSA key verify(OpenSSL::Digest, signature, data)"}
+  - {path: lib/jwt/jwa/rsa.rb, line: 37, asset: "RS256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "register_algorithm JOSE name literal"}
+  - {path: lib/jwt/jwa/rsa.rb, line: 38, asset: "RS384", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "register_algorithm JOSE name literal"}
+  - {path: lib/jwt/jwa/rsa.rb, line: 39, asset: "RS512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "register_algorithm JOSE name literal"}
+  - {path: lib/jwt/jwk/ec.rb, line: 110, asset: "prime256v1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "curve-name literal compared against group.curve_name"}
+  - {path: lib/jwt/jwk/ec.rb, line: 111, asset: "P-256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "JWK crv value literal naming the curve"}
+  - {path: lib/jwt/jwk/ec.rb, line: 113, asset: "secp256k1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "curve-name literal compared against group.curve_name"}
+  - {path: lib/jwt/jwk/ec.rb, line: 114, asset: "P-256K", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "JWK crv value literal naming the curve"}
+  - {path: lib/jwt/jwk/ec.rb, line: 116, asset: "secp384r1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "curve-name literal compared against group.curve_name"}
+  - {path: lib/jwt/jwk/ec.rb, line: 117, asset: "P-384", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "JWK crv value literal naming the curve"}
+  - {path: lib/jwt/jwk/ec.rb, line: 119, asset: "secp521r1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "curve-name literal compared against group.curve_name"}
+  - {path: lib/jwt/jwk/ec.rb, line: 120, asset: "P-521", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "JWK crv value literal naming the curve"}
+  - {path: lib/jwt/jwk/ec.rb, line: 159, asset: "EC", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "OpenSSL::PKey::EC::Point.new builds the public point"}
+  - {path: lib/jwt/jwk/ec.rb, line: 160, asset: "EC", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "OpenSSL::PKey::EC::Group.new(curve) selects the curve"}
+  - {path: lib/jwt/jwk/ec.rb, line: 187, asset: "EC", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "OpenSSL::PKey::EC.new from a DER ECPrivateKey"}
+  - {path: lib/jwt/jwk/ec.rb, line: 232, asset: "P-256, prime256v1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "JWK to OpenSSL curve name mapping"}
+  - {path: lib/jwt/jwk/ec.rb, line: 233, asset: "P-384, secp384r1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "JWK to OpenSSL curve name mapping"}
+  - {path: lib/jwt/jwk/ec.rb, line: 234, asset: "P-521, secp521r1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "JWK to OpenSSL curve name mapping"}
+  - {path: lib/jwt/jwk/ec.rb, line: 235, asset: "secp256k1, P-256K", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "JWK to OpenSSL curve name mapping"}
+  - {path: lib/jwt/jwk/rsa.rb, line: 156, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "OpenSSL::PKey::RSA.new from a DER RSAPrivateKey"}
+  - {path: lib/jwt/jwk/rsa.rb, line: 162, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "OpenSSL::PKey::RSA.new, then set_key (OpenSSL 2.x path)"}
+  - {path: lib/jwt/jwk/rsa.rb, line: 174, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "OpenSSL::PKey::RSA.new, then accessor assignment (old OpenSSL path)"}
+  - {path: lib/jwt/x5c_key_finder.rb, line: 17, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "OpenSSL::X509::StoreContext.new verifies the x5c certificate chain"}
+  - {path: lib/jwt/x5c_key_finder.rb, line: 37, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "store.add_cert loads a trusted root certificate (R26)"}
+  - {path: lib/jwt/x5c_key_finder.rb, line: 49, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "OpenSSL::X509::Certificate.new parses an x5c header certificate"}
+rejected:
+  - {path: lib/jwt/jwa/hmac.rb, line: 18, why: "regex of PEM banners used to refuse an asymmetric key as an HMAC secret; not an algorithm selection"}
+  - {path: lib/jwt/jwa/hmac.rb, line: 19, why: "regex of OpenSSH public key type names used to refuse an asymmetric key as an HMAC secret; not an algorithm selection"}
+  - {path: lib/jwt/jwk/ec.rb, line: 9, why: "KTY = 'EC' JWK key-type constant (R23)"}
+  - {path: lib/jwt/jwk/rsa.rb, line: 8, why: "KTY = 'RSA' JWK key-type constant (R23)"}
+  - {path: lib/jwt/jwk/rsa.rb, line: 198, why: "method_defined?(:set_key) feature probe, no key is created"}
+  - {path: lib/jwt/jwk/ec.rb, line: 184, why: "ObjectId(point.group.curve_name): non-literal curve, creation is the EC.new on line 187"}
+  - {path: lib/jwt/x5c_key_finder.rb, line: 34, why: "X509::Store.new without a certificate, lifecycle only"}
+  - {path: lib/jwt/x5c_key_finder.rb, line: 20, why: "signing_certificate.public_key getter"}
+  - {path: lib/jwt/jwa/ps.rb, line: 30, why: "call of the own verify_pss wrapper; the sites are lines 46-47"}
+  - {path: lib/jwt/jwa/ps.rb, line: 45, why: "definition of the own verify_pss wrapper"}
+falsePositives: []
