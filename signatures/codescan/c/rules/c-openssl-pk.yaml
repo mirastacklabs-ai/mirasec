@@ -4,7 +4,7 @@ skipInStrings: true
 language: c
 description: "OpenSSL, LibreSSL and BoringSSL public-key APIs (RSA, EC, DH, DSA, EdDSA, X25519, PEM/DER key and certificate IO)"
 tags: [crypto,c,cpp,public-key,openssl]
-prefilter: ["RSA_", "EVP_", "EC_", "DH_", "DSA_", "X509_", "PEM_", "d2i_", "i2d_", "ECDSA_", "ECDH_", "X25519", "ED25519", "NID_"]
+prefilter: ["RSA_", "EVP_", "EC_", "DH_", "DSA_", "X509_", "PEM_", "d2i_", "i2d_", "ECDSA_", "ECDH_", "X25519", "ED25519", "NID_", "SM2"]
 patterns:
   # RSA_new, DH_new and DH_check count as sites: plan section E lists them (B.3 rule (a)); this is why the generic *_new exclusion does not apply to them.
   - signatureId: openssl-pk-rsa-ops
@@ -520,6 +520,47 @@ patterns:
     type: regex
     value: '\bED25519_(?:sign|verify|keypair)\s*\('
     name: Ed25519
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  # SM2 (ECC-based Chinese national standard): classified like ECDSA (P0, signatures). OpenSSL, GmSSL, Tongsuo.
+  - signatureId: openssl-pk-sm2-evp
+    type: regex
+    value: '\bEVP_PKEY_SM2\b'
+    name: SM2
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-sm2-nid
+    type: regex
+    value: '\bNID_sm2\b'
+    name: SM2
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: openssl-pk-sm2-from-name
+    type: regex
+    value: '\bEVP_PKEY_(?:CTX_new_from_name|Q_keygen)\s*\([^,)]*,[^)]*"SM2"'
+    name: SM2
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: openssl-pk-sm2-api
+    type: regex
+    value: '\bSM2_(?:sign|verify|encrypt|decrypt|compute_message_digest|do_sign|do_verify)\s*\('
+    name: SM2
     usage: signature
     scope: file
     evidence:
