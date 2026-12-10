@@ -16,6 +16,9 @@ class Algs
         'P-521' => '1.3.132.0.35', // mirasec:expect P-521
     ];
 
+    public const SSH = ['nistp384' => 1]; // mirasec:expect P-384
+    public const OLD = ['secp224r1', 'x']; // mirasec:expect EC
+    public const OLD2 = ['prime192v1']; // mirasec:expect EC
     public const OKP = ['Ed25519' => true]; // mirasec:expect Ed25519
     public const KX = ['X25519', 'HS512']; // mirasec:expect X25519
 

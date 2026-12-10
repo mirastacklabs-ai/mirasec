@@ -93,7 +93,7 @@ sites:
   - {path: src/JWT.php, line: 811, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "phpseclib PublicKeyLoader::load through a variable class name (found by reading, the grep is case sensitive)"}
   - {path: src/JWT.php, line: 813, asset: "RSA-PSS", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "phpseclib RSA::SIGNATURE_PSS padding constant"}
   - {path: src/JWT.php, line: 840, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "openssl_x509_export of a certificate"}
-  - {path: src/JWT.php, line: 849, asset: "PUBLIC-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "phpseclib PublicKeyLoader::load through a variable class name (found by reading)"}
+  - {path: src/JWT.php, line: 849, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "phpseclib PublicKeyLoader::load through a variable class name (found by reading)"}
   - {path: src/JWT.php, line: 851, asset: "RSA-PSS", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "phpseclib RSA::SIGNATURE_PSS padding constant"}
 rejected:
   - {path: src/JWT.php, line: 733, why: "OpenSSLAsymmetricKey parameter type (d-type)"}
