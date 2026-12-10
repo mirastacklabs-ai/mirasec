@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.1.5
+
+### Added
+
+- **Ruby, PHP, C# and Swift public-key detection.** Each language has rule packs measured on a pinned benchmark repository with the v0.1.2 method (ground truth written first; recall ≥ 0.95, precision ≥ 0.90, no unlabelled false positives):
+
+  | Language | Benchmark repository | Main-scope sites | Recall | Precision |
+  |---|---|---|---|---|
+  | Ruby (OpenSSL, X.509, TLS groups, JOSE, RbNaCl) | `jwt/ruby-jwt` v3.4.0 | 47 | 1.000 | 1.000 |
+  | PHP (`openssl_*`, sodium, phpseclib, stream contexts, JOSE) | `firebase/php-jwt` v7.3.0 | 36 | 1.000 | 1.000 |
+  | C# (.NET `System.Security.Cryptography`, BouncyCastle, `SslStream`, `SecurityAlgorithms`, JOSE) | `jwt-dotnet/jwt` | 28 | 1.000 | 1.000 |
+  | Swift (CryptoKit / swift-crypto, Security framework, swift-certificates, JOSE) | `vapor/jwt-kit` 5.9.1 | 85 (2 post-quantum) | 1.000 | 1.000 |
+
+  Post-quantum types are reported as post-quantum, not vulnerable: .NET `MLDsa`, `SlhDsa`, `MLKem`, `CompositeMLDsa`; CryptoKit `MLKEM768`/`MLKEM1024`, `XWingMLKEM768X25519`, `MLDSA65`/`MLDSA87`.
+- **Shell scripts:** `openssl` key and parameter generation (`genrsa`, `genpkey -algorithm`, `ecparam -name`, `req -newkey`, `dhparam`, `dsaparam`), signing keys (`req -x509 -key`, `x509 -signkey`), `rsautl`, and `ssh-keygen -t`, also when the command is `$OPENSSL`. `pkeyutl`, `dgst -sign` and `ssh-keygen` without `-t` are heuristics. Shell files are `.sh`, `.bash`, `.zsh`, `.ksh` and scripts with a shell shebang.
+- **SM2** in C and C++ (OpenSSL `EVP_PKEY_SM2`/`NID_sm2`, Tongsuo and GmSSL 2 `SM2_*`, GmSSL 3 `sm2_*`), classed like ECDSA (quantum-vulnerable, P0).
+- **`--fail-on main`** for `mirasec scan source`: exit 1 only when a vulnerable finding is in main (production) scope. Test and vendored findings are still reported, and the CLI says how many did not fail the gate. An incomplete result still exits 3. The GitHub Action input is `fail-scope: main` (default `any`), because `fail-on` already sets the priority threshold; the Action passes the flag only for `main`, so a pinned older `version:` keeps working.
+
+### Changed
+
+- **Every language that has a rule pack is always scanned.** The `source_code_languages` list used to be read from a `config.yaml` in the current directory, so a scanned repository's own `config.yaml` could switch languages off (in the GitHub Action, the current directory is the scanned repository). The list is now read only from mirasec's own config, can only add languages, and a list that omits a covered language logs a warning.
+- **Test scope** also recognises `.`-separated project directories (`Foo.Tests/`, `Foo.UnitTests/`), directories ending in `Tests` (`FuzzTests/`, `JWTKitTests/`) and a top-level `Snippets/`. The `test` directory prefix now matches only whole test names (`test`, `tests`, `testing`, `testdata`, `testutils`, ...), so `Testimonials/` and `testssl/` are main again. When a path is ambiguous it stays main, so `--fail-on main` never hides production code.
+- PHP `#` comment lines are no longer scanned (`#[...]` attributes still are).
+- Benchmark ground truth gained shell-script sites in certbot, grpc and valkey (valkey's main-scope count goes from 17 to 24: `utils/gen-test-certs.sh` generates RSA keys). All 12 benchmark repositories pass every gate.
+
+### Known limits
+
+- `.SignData`/`.VerifyData`/`Import*` on .NET `MLDsa`, `SlhDsa` and `MLKem` objects, and `openssl pkeyutl` with an ML-DSA key, are also reported as heuristic classical public-key sites. mirasec prefers this over-report to a file-level exclusion that could hide real RSA calls in mixed migration code.
+- Not covered yet: Ruby `=begin`/`=end` blocks and files without `.rb` (`Rakefile`, `.gemspec`), PHP `.phtml`/`.inc`, .NET TLS through `HttpClientHandler`/Kestrel, Swift TLS configuration. See the roadmap.
+
 ## v0.1.4
 
 ### Security
