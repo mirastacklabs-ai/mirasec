@@ -1,3 +1,4 @@
+# Lines that list a classical curve next to a hybrid group carry the curve site too (R10); the hybrid-only list is on the `groups` line below.
 require 'openssl'
 
 def classical
@@ -20,13 +21,13 @@ end
 
 def hybrid_array
   ctx = OpenSSL::SSL::SSLContext.new
-  ctx.groups = ['X25519MLKEM768', 'X25519'] # mirasec:safe TLS-KEX-HYBRID-MLKEM
+  ctx.groups = ['X25519MLKEM768', 'X25519'] # mirasec:expect X25519
   ctx
 end
 
 def classical_array
   context = OpenSSL::SSL::SSLContext.new
-  context.ecdh_curves = ["X25519", "P-256"] # mirasec:expect TLS-KEX-CLASSICAL
+  context.ecdh_curves = ["X25519", "P-256"] # mirasec:expect TLS-KEX-CLASSICAL,X25519,P-256
   context
 end
 
@@ -57,7 +58,7 @@ def dh_params(ctx, params)
 end
 
 def hybrid_with_curve_name
-  ctx.groups = ['X25519MLKEM768', 'prime256v1'] # mirasec:safe TLS-KEX-HYBRID-MLKEM
+  ctx.groups = ['X25519MLKEM768', 'prime256v1'] # mirasec:expect PRIME256V1
 end
 
 def lowercase_words
@@ -65,11 +66,11 @@ def lowercase_words
 end
 
 def no_guard_for_ecdh_curves
-  @listener.ecdh_curves = ['X25519MLKEM768', 'X25519'] # mirasec:safe TLS-KEX-HYBRID-MLKEM
+  @listener.ecdh_curves = ['X25519MLKEM768', 'X25519'] # mirasec:expect X25519
 end
 
 def options_hash
-  { ssl: { ecdh_curves: ['X25519MLKEM768', 'X25519'] } } # mirasec:safe TLS-KEX-HYBRID-MLKEM
+  { ssl: { ecdh_curves: ['X25519MLKEM768', 'X25519'] } } # mirasec:expect X25519
 end
 
 def options_classical
@@ -81,5 +82,5 @@ def options_rocket(curves)
 end
 
 def classical_curve_list
-  ctx.ecdh_curves = ['prime256v1', 'secp384r1'] # mirasec:expect TLS-KEX-CLASSICAL
+  ctx.ecdh_curves = ['prime256v1', 'secp384r1'] # mirasec:expect TLS-KEX-CLASSICAL,PRIME256V1,SECP384R1
 end
