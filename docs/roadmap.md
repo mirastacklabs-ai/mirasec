@@ -15,9 +15,8 @@ Plans, not promises.
 ### After v0.1.2
 
 - Rule packs for languages without public-key rules: Ruby, PHP, C#, Swift and any other language outside C, C++, Go, Java/JVM, Python, JavaScript/TypeScript and Rust. Coverage reports them as `not-covered` and the result is `incomplete`.
-- SM2 detection (`EVP_PKEY_SM2` and related APIs).
 - TLS cipher-suite strings in source (`SSL_CTX_set_cipher_list`, Go `tls.TLS_*` constants, cipher strings in config) are not detected today; only key-exchange groups, contexts and certificate/key loads are. Live endpoints still report their negotiated cipher suites.
-- Shell scripts that call the `openssl` CLI (shell is not a coverage language yet).
+- Shell `openssl` CLI calls beyond key generation: `dgst -sign|-verify`, `$OPENSSL` variables, `genpkey -algorithm "$var"`.
 - Algorithms chosen at runtime from configuration, and data flow across files.
 - A flag to gate on main-scope findings only (exit 1 counts vulnerable findings in every scope).
 - Engine context for multi-line constructs RE2 can't see: a multi-line Rust `use a::{ kx_groups }` list, TypeScript multi-line unions and interfaces naming JWT algorithms, struct-field type declarations in Rust (all reported today, on the safe side).

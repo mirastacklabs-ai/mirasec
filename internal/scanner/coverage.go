@@ -49,8 +49,8 @@ func NotRecorded() Coverage {
 }
 
 // nonSourceLanguages are data and markup languages: they never need rules.
-// Shell scripts are a roadmap item (ruling R11).
-var nonSourceLanguages = map[string]bool{"": true, "json": true, "yaml": true, "toml": true, "xml": true, "shell": true, "generic": true}
+// Shell scripts left this list in v0.1.5, when the openssl CLI pack arrived (it supersedes ruling R11).
+var nonSourceLanguages = map[string]bool{"": true, "json": true, "yaml": true, "toml": true, "xml": true, "generic": true}
 
 // IsSourceLanguage reports whether lang counts for coverage.
 func IsSourceLanguage(lang string) bool { return !nonSourceLanguages[strings.ToLower(lang)] }

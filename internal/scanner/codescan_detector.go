@@ -118,6 +118,7 @@ func getSourceCodeLanguages() []string {
 		"ruby",
 		"swift",
 		"kotlin",
+		"shell",
 	}
 }
 

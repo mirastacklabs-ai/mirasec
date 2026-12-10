@@ -50,7 +50,7 @@ Files are classified by extension. A file with an unknown extension gets only `g
 
 ### Coverage
 
-After a source scan mirasec reports, per language, the number of files, the crypto-relevant files, whether public-key rules exist (a loaded signature tagged `public-key` for that language), and the rule packs (`signatureId@version`). `overall` is `incomplete` when a language without public-key rules has crypto-relevant files in main or vendored code, or when matches were dropped at the scan caps; shell scripts are not a coverage language yet. The result is then `incomplete` instead of `no-vulnerable-findings` (CLI exit 3). Endpoint scans carry no coverage section.
+After a source scan mirasec reports, per language, the number of files, the crypto-relevant files, whether public-key rules exist (a loaded signature tagged `public-key` for that language), and the rule packs (`signatureId@version`). `overall` is `incomplete` when a language without public-key rules has crypto-relevant files in main or vendored code, or when matches were dropped at the scan caps; shell scripts (`.sh`, `.bash`, `.zsh`, `.ksh` and extension-less files with a shell shebang) are a coverage language since v0.1.5, covered by the `shell-openssl-cli` pack. The result is then `incomplete` instead of `no-vulnerable-findings` (CLI exit 3). Endpoint scans carry no coverage section.
 
 ### What a match reports
 

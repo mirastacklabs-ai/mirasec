@@ -1,0 +1,31 @@
+signatureId: shell-openssl-cli
+version: "0.1.5"
+language: shell
+description: "openssl command-line public-key calls in shell scripts: key and parameter generation (genrsa, gendsa, dsaparam, dhparam, ecparam, genpkey, req -newkey), rsautl and pkeyutl"
+tags: [public-key, crypto, shell, openssl]
+prefilter: ["openssl"]
+# Anchored at the `openssl` word; a call split over lines with a trailing backslash is one site at its first line.
+# genpkey -algorithm counts only a literal public-key algorithm (a shell variable may hold a PQC one).
+# Not sites: req/x509/ca/pkcs8 on an existing key, dgst, s_client, hashes and RNG.
+patterns:
+  - {signatureId: shell-openssl-genrsa, type: regex, value: '\bopenssl\s+genrsa\b', name: RSA, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-rsautl, type: regex, value: '\bopenssl\s+rsautl\b', name: RSA, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-gendsa, type: regex, value: '\bopenssl\s+(?:gendsa|dsaparam)\b', name: DSA, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-dhparam, type: regex, value: '\bopenssl\s+dhparam\b', name: DH, usage: key_exchange, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-ecparam, type: regex, value: '\bopenssl\s+ecparam\b', name: EC, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-ecparam-curve, type: regex, value: '\bopenssl\s+ecparam\b(?:\\\n|[^\n|;&])*?-name[\s=]+["'']?(prime256v1|secp(?:256k1|256r1|384r1|521r1)|brainpoolP(?:256|384|512)r1)\b', confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-genpkey-rsa, type: regex, value: '\bopenssl\s+genpkey\b(?:\\\n|[^\n|;&])*?-algorithm[\s=]+["'']?(?i:(RSA-PSS|RSA)\b)', confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-genpkey-ec, type: regex, value: '\bopenssl\s+genpkey\b(?:\\\n|[^\n|;&])*?-algorithm[\s=]+["'']?(?i:(EC)\b)', confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-genpkey-sig, type: regex, value: '\bopenssl\s+genpkey\b(?:\\\n|[^\n|;&])*?-algorithm[\s=]+["'']?(?i:(ED25519|ED448|DSA|SM2)\b)', usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-genpkey-kex, type: regex, value: '\bopenssl\s+genpkey\b(?:\\\n|[^\n|;&])*?-algorithm[\s=]+["'']?(?i:(X25519|X448|DHX|DH)\b)', usage: key_exchange, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-req-newkey-rsa, type: regex, value: '\bopenssl\s+req\b(?:\\\n|[^\n|;&])*?-newkey[\s=]+["'']?rsa\b', name: RSA, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-req-newkey-ec, type: regex, value: '\bopenssl\s+req\b(?:\\\n|[^\n|;&])*?-newkey[\s=]+["'']?ec\b', name: EC, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-req-newkey-ed, type: regex, value: '\bopenssl\s+req\b(?:\\\n|[^\n|;&])*?-newkey[\s=]+["'']?(?i:(ed25519|ed448))\b', usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-req-newkey-dsa, type: regex, value: '\bopenssl\s+req\b(?:\\\n|[^\n|;&])*?-newkey[\s=]+["'']?dsa\b', name: DSA, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-pkeyutl-derive, type: regex, value: '\bopenssl\s+pkeyutl\b(?:\\\n|[^\n|;&])*?-derive\b', name: PRIVATE-KEY, assetType: key, usage: key_exchange, confidence: 0.85, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-pkeyutl-private, type: regex, value: '\bopenssl\s+pkeyutl\b(?:\\\n|[^\n|;&])*?-(?:sign|decrypt)\b', name: PRIVATE-KEY, assetType: key, usage: signature, confidence: 0.85, evidence: {snippetLines: 2}}
+  - {signatureId: shell-openssl-pkeyutl-public, type: regex, value: '\bopenssl\s+pkeyutl\b(?:\\\n|[^\n|;&])*?-(?:verify|verifyrecover|encrypt)\b', name: PUBLIC-KEY, assetType: key, usage: signature, confidence: 0.85, evidence: {snippetLines: 2}}
+componentMapping:
+  type: library
+  nameTemplate: "OpenSSL CLI"
+  versionSource: none

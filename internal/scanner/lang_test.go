@@ -13,6 +13,7 @@ func TestLanguageOf(t *testing.T) {
 		"x.mjs": "javascript", "x.cjs": "javascript", "x.mts": "typescript", "x.cts": "typescript",
 		"x.pyi": "python", "x.pyw": "python", "x.m": "objective-c", "x.mm": "objective-cpp", "x.pl": "perl",
 		"x.dart": "dart", "x.exs": "elixir", "x.erl": "erlang", "x.lua": "lua", "x.hs": "haskell", "x.vb": "visualbasic", "x.fs": "fsharp",
+		"x.sh": "shell", "a/b.BASH": "shell", "x.zsh": "shell", "x.ksh": "shell",
 		"x.proto": "", "x.bzl": "", "x.json": "", "package.json": "javascript", "Cargo.toml": "rust", "X.CPP": "cpp",
 	}
 	for in, want := range cases {
