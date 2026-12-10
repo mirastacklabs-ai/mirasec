@@ -7,7 +7,7 @@ prefilter: [OpenSSL, RbNaCl, Ed25519, JWT::JWK, def rsa_, def ecdsa_, def ed2551
 patterns:
   - signatureId: rb-pkey-rsa-new
     type: regex
-    value: '\bOpenSSL::PKey::RSA\.(?:new|generate)\b'
+    value: '\b(?:OpenSSL::)?PKey::RSA\.(?:new|generate)\b'
     name: RSA
     usage: signature
     scope: file
@@ -17,7 +17,7 @@ patterns:
 
   - signatureId: rb-pkey-dsa-new
     type: regex
-    value: '\bOpenSSL::PKey::DSA\.(?:new|generate)\b'
+    value: '\b(?:OpenSSL::)?PKey::DSA\.(?:new|generate)\b'
     name: DSA
     usage: signature
     scope: file
@@ -27,7 +27,7 @@ patterns:
 
   - signatureId: rb-pkey-dh-new
     type: regex
-    value: '\bOpenSSL::PKey::DH\.(?:new|generate)\b'
+    value: '\b(?:OpenSSL::)?PKey::DH\.(?:new|generate)\b'
     name: DH
     usage: key_exchange
     scope: file
@@ -39,7 +39,7 @@ patterns:
   # curve name (a quoted curve is reported under the curve name by ruby-jose-names)
   - signatureId: rb-pkey-ec-new
     type: regex
-    value: '(?m)\bOpenSSL::PKey::EC(?:::(?:Point|Group))?\.(?:new|generate)\b(?:[ \t]*\([ \t]*|[ \t]+)?(?:[^\s"\x27(]|$)'
+    value: '(?m)\b(?:OpenSSL::)?PKey::EC(?:::(?:Point|Group))?\.(?:new|generate)\b(?:[ \t]*\([ \t]*|[ \t]+)?(?:[^\s"\x27(]|$)'
     name: EC
     usage: signature
     scope: file
@@ -47,9 +47,80 @@ patterns:
       snippetLines: 2
     confidence: 0.9
 
-  - signatureId: rb-pkey-generate-key-literal
+  - signatureId: rb-pkey-generate-key-rsa
     type: regex
-    value: '\bOpenSSL::PKey\.generate_key\s*\(?\s*["\x27](RSA|EC|DSA|DH|X25519|X448|ED25519|ED448|Ed25519|Ed448)["\x27]'
+    value: '\b(?:OpenSSL::)?PKey\.generate_key\s*\(?\s*["\x27](?i:rsa)["\x27]'
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-generate-key-ec
+    type: regex
+    value: '\b(?:OpenSSL::)?PKey\.generate_key\s*\(?\s*["\x27](?i:ec)["\x27]'
+    name: EC
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-generate-key-dsa
+    type: regex
+    value: '\b(?:OpenSSL::)?PKey\.generate_key\s*\(?\s*["\x27](?i:dsa)["\x27]'
+    name: DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-generate-key-dh
+    type: regex
+    value: '\b(?:OpenSSL::)?PKey\.generate_key\s*\(?\s*["\x27](?i:dh)["\x27]'
+    name: DH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-generate-key-x25519
+    type: regex
+    value: '\b(?:OpenSSL::)?PKey\.generate_key\s*\(?\s*["\x27](?i:x25519)["\x27]'
+    name: X25519
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-generate-key-x448
+    type: regex
+    value: '\b(?:OpenSSL::)?PKey\.generate_key\s*\(?\s*["\x27](?i:x448)["\x27]'
+    name: X448
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-generate-key-ed25519
+    type: regex
+    value: '\b(?:OpenSSL::)?PKey\.generate_key\s*\(?\s*["\x27](?i:ed25519)["\x27]'
+    name: Ed25519
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-generate-key-ed448
+    type: regex
+    value: '\b(?:OpenSSL::)?PKey\.generate_key\s*\(?\s*["\x27](?i:ed448)["\x27]'
+    name: Ed448
     usage: signature
     scope: file
     evidence:
@@ -84,6 +155,7 @@ patterns:
     name: PUBLIC-KEY
     assetType: key
     usage: signature
+    heuristic: true
     scope: file
     evidence:
       snippetLines: 2
@@ -122,7 +194,7 @@ patterns:
   - signatureId: rb-pkey-dh-compute
     type: regex
     value: '\.dh_compute_key\s*\('
-    name: DH
+    name: ECDH
     usage: key_exchange
     scope: file
     evidence:
@@ -132,7 +204,7 @@ patterns:
   - signatureId: rb-pkey-ec-compute
     type: regex
     value: '\.compute_key\s*\('
-    name: ECDH
+    name: DH
     usage: key_exchange
     scope: file
     evidence:
@@ -175,6 +247,16 @@ patterns:
   - signatureId: rb-rbnacl-ed25519
     type: regex
     value: '\b(?:RbNaCl::Signatures::)?Ed25519::(?:SigningKey|VerifyKey)\.(?:new|generate)\b'
+    name: Ed25519
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-rbnacl-ed25519-top
+    type: regex
+    value: '\bRbNaCl::(?:SigningKey|VerifyKey)\.(?:new|generate)\b'
     name: Ed25519
     usage: signature
     scope: file

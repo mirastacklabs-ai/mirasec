@@ -54,6 +54,18 @@ module Keys
     OpenSSL::PKey.generate_key("EC", ec_paramgen_curve: "P-256") # mirasec:expect EC,P-256
   end
 
+  def self.lower_case_name
+    OpenSSL::PKey.generate_key("rsa", rsa_keygen_bits: 2048) # mirasec:expect RSA
+  end
+
+  def self.unprefixed
+    PKey::RSA.new(2048) # mirasec:expect RSA
+  end
+
+  def self.unprefixed_ec(der)
+    PKey::EC.new(der) # mirasec:expect EC
+  end
+
   def self.load(path)
     OpenSSL::PKey.read(File.read(path)) # mirasec:expect PUBLIC-KEY
   end

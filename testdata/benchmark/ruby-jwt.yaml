@@ -72,8 +72,8 @@ sites:
   - {path: lib/jwt/jwa/ps.rb, line: 39, asset: "PS512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "register_algorithm JOSE name literal"}
   - {path: lib/jwt/jwa/ps.rb, line: 46, asset: "RSA-PSS", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "verify_pss, salt length equal to the digest"}
   - {path: lib/jwt/jwa/ps.rb, line: 47, asset: "RSA-PSS", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "verify_pss, auto salt length"}
-  - {path: lib/jwt/jwa/rsa.rb, line: 22, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "RSA key sign(OpenSSL::Digest, data)"}
-  - {path: lib/jwt/jwa/rsa.rb, line: 30, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "RSA key verify(OpenSSL::Digest, signature, data)"}
+  - {path: lib/jwt/jwa/rsa.rb, line: 22, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA key sign(OpenSSL::Digest, data)"}
+  - {path: lib/jwt/jwa/rsa.rb, line: 30, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "RSA key verify(OpenSSL::Digest, signature, data)"}
   - {path: lib/jwt/jwa/rsa.rb, line: 37, asset: "RS256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "register_algorithm JOSE name literal"}
   - {path: lib/jwt/jwa/rsa.rb, line: 38, asset: "RS384", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "register_algorithm JOSE name literal"}
   - {path: lib/jwt/jwa/rsa.rb, line: 39, asset: "RS512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "register_algorithm JOSE name literal"}

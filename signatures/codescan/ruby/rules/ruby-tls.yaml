@@ -14,9 +14,54 @@ patterns:
       snippetLines: 2
     confidence: 0.9
 
-  - signatureId: rb-tls-groups
+  - signatureId: rb-tls-groups-assign-scalar
     type: regex
-    value: '\.(?:ecdh_curves|groups)\s*=\s*(["\x27][^"\x27\n]+["\x27]|[\w.:@$]+)'
+    value: '\b\w*(?:[cC][tT][xX]|[cC]ontext)\w*\.(?:ecdh_curves|groups)\s*=\s*(["\x27][^"\x27\n]+["\x27]|[\w.:@$]+)'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-tls-groups-assign-array
+    type: regex
+    value: '\b\w*(?:[cC][tT][xX]|[cC]ontext)\w*\.(?:ecdh_curves|groups)\s*=\s*(\[[^\]]*\])'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-tls-groups-assign-words
+    type: regex
+    value: '\b\w*(?:[cC][tT][xX]|[cC]ontext)\w*\.(?:ecdh_curves|groups)\s*=\s*(%[wWiI][\[({][^\])}]*[\])}])'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-tls-groups-params-scalar
+    type: regex
+    value: '\.set_params\s*\([^)\n]*\becdh_curves:\s*(["\x27][^"\x27\n]+["\x27]|[\w.:@$]+)'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-tls-groups-params-array
+    type: regex
+    value: '\.set_params\s*\([^)\n]*\becdh_curves:\s*(\[[^\]]*\])'
+    role: tls-groups
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-tls-groups-params-words
+    type: regex
+    value: '\.set_params\s*\([^)\n]*\becdh_curves:\s*(%[wWiI][\[({][^\])}]*[\])}])'
     role: tls-groups
     scope: file
     evidence:

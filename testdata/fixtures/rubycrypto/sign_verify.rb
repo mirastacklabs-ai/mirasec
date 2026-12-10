@@ -1,15 +1,15 @@
 require 'openssl'
 
 def plain_sign(key, data)
-  key.sign(OpenSSL::Digest.new('SHA256'), data) # mirasec:expect PUBLIC-KEY
+  key.sign(OpenSSL::Digest.new('SHA256'), data) # mirasec:expect PUBLIC-KEY heuristic
 end
 
 def plain_verify(key, sig, data)
-  key.verify(OpenSSL::Digest::SHA256.new, sig, data) # mirasec:expect PUBLIC-KEY
+  key.verify(OpenSSL::Digest::SHA256.new, sig, data) # mirasec:expect PUBLIC-KEY heuristic
 end
 
 def string_digest(key, data)
-  key.sign('SHA256', data) # mirasec:expect PUBLIC-KEY
+  key.sign('SHA256', data) # mirasec:expect PUBLIC-KEY heuristic
 end
 
 def pss_sign(key, data)
@@ -37,9 +37,9 @@ def decrypt(key, blob)
 end
 
 def agree(key, peer)
-  key.dh_compute_key(peer) # mirasec:expect DH
+  key.dh_compute_key(peer) # mirasec:expect ECDH
 end
 
 def agree_ec(key, peer)
-  key.compute_key(peer.public_key) # mirasec:expect ECDH
+  key.compute_key(peer.public_key) # mirasec:expect DH
 end
