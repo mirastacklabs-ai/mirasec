@@ -42,6 +42,7 @@ scanning:
     - "ruby"
     - "swift"
     - "kotlin"
+    - "shell"
 
 scanner:
   chunkPrefixForLargeCidrs: 24
