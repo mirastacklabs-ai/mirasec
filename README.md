@@ -266,11 +266,13 @@ Excluded files are not scanned and do not count towards coverage. A user exclusi
 | Code | Meaning |
 |---|---|
 | 0 | Complete scan, no quantum-vulnerable findings |
-| 1 | Quantum-vulnerable findings (any scope: main, test or vendored) |
+| 1 | Quantum-vulnerable findings (any scope: main, test or vendored; with `--fail-on main`, main scope only) |
 | 2 | Usage error, failed scan or timeout |
 | 3 | `incomplete`: no vulnerable findings, but a language with crypto-relevant files has no public-key rules, or matches were dropped at the scan caps |
 
 The second line of the summary on stderr is `result: vulnerable | incomplete | no-vulnerable-findings` and lists coverage per language, so a clean exit code is never reported when mirasec had no rules for your code. Treat exit 3 as "not checked", not as "clean". See [Limitations](#limitations).
+
+`--fail-on main` (source scans; default `any`) makes only vulnerable findings in main scope exit 1. Findings in test and vendored paths are still reported in the output; with none in main scope the exit is 0, or 3 if coverage is incomplete. Endpoint findings have no scope, so `scan endpoint` rejects `--fail-on main`.
 
 That makes it usable as a CI gate:
 

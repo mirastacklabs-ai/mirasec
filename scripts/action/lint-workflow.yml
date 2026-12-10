@@ -13,5 +13,6 @@ jobs:
         with:
           path: .
           fail-on: P1
+          fail-scope: main
           upload-sarif: "true"
       - run: echo "${{ steps.mirasec.outputs.sarif-file }} ${{ steps.mirasec.outputs.exit-code }}"

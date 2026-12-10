@@ -15,6 +15,9 @@ inputs:
   fail-on:
     description: "Fail the step when a finding at this priority or higher exists: P0, P1, P2 or none. A scan error always fails."
     default: "P1"
+  fail-scope:
+    description: "Which findings can fail the step: any (default, every scope) or main (only findings in main code; test and vendored findings are still uploaded and reported). Passed to mirasec as --fail-on."
+    default: "any"
   sarif-file:
     description: "Where to write the SARIF file. Default: mirasec.sarif under the runner temp directory, so the file never lands inside the scanned tree."
     default: ""
@@ -30,7 +33,7 @@ outputs:
     description: "Path of the SARIF file."
     value: ${{ steps.scan.outputs.sarif-file }}
   exit-code:
-    description: "mirasec exit code: 0 no vulnerable findings and coverage complete, 1 vulnerable findings, 2 failure, 3 no vulnerable findings but coverage incomplete (the step passes with a warning)."
+    description: "mirasec exit code: 0 no vulnerable findings and coverage complete, 1 vulnerable findings (main scope only with fail-scope: main), 2 failure, 3 no vulnerable findings but coverage incomplete (the step passes with a warning)."
     value: ${{ steps.scan.outputs.exit-code }}
 
 runs:
@@ -52,11 +55,12 @@ runs:
       env:
         MIRASEC_BIN: ${{ steps.install.outputs.bin }}
         SCAN_PATH: ${{ inputs.path }}
+        FAIL_SCOPE: ${{ inputs.fail-scope }}
         SARIF_FILE: ${{ inputs.sarif-file != '' && inputs.sarif-file || format('{0}/mirasec.sarif', runner.temp) }}
         DATA_DIR: ${{ runner.temp }}/mirasec-data
       run: |
         set +e
-        "$MIRASEC_BIN" scan source "$SCAN_PATH" --format sarif --out "$SARIF_FILE" --force --data-dir "$DATA_DIR"
+        "$MIRASEC_BIN" scan source "$SCAN_PATH" --format sarif --out "$SARIF_FILE" --force --data-dir "$DATA_DIR" --fail-on "$FAIL_SCOPE"
         code=$?
         set -e
         echo "exit-code=${code}" >> "$GITHUB_OUTPUT"
@@ -76,5 +80,6 @@ runs:
       env:
         EXIT_CODE: ${{ steps.scan.outputs.exit-code }}
         FAIL_ON: ${{ inputs.fail-on }}
+        FAIL_SCOPE: ${{ inputs.fail-scope }}
         SARIF_FILE: ${{ steps.scan.outputs.sarif-file }}
-      run: '"${GITHUB_ACTION_PATH}/scripts/action/gate.sh" "$EXIT_CODE" "$FAIL_ON" "$SARIF_FILE"'
+      run: '"${GITHUB_ACTION_PATH}/scripts/action/gate.sh" "$EXIT_CODE" "$FAIL_ON" "$SARIF_FILE" "$FAIL_SCOPE"'
