@@ -1,0 +1,28 @@
+signatureId: swift-x509
+version: "0.1.5"
+language: swift
+description: swift-certificates X.509 loads (Certificate(pemEncoded:), Certificate(derEncoded:), X509.CertificateStore). The prefilter requires an `import X509` in the file (also matches `public import X509`), so an unrelated Certificate type in a file without that import is not reported.
+tags: [crypto, swift, public-key]
+prefilter: ["import X509"]
+patterns:
+  - signatureId: swift-x509-certificate-load
+    type: regex
+    value: '\b(?:X509\.)?Certificate\s*\(\s*(?:pemEncoded|derEncoded)\b'
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: swift-x509-certificate-store
+    type: regex
+    value: '\bX509\.CertificateStore\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85

@@ -1,7 +1,7 @@
 signatureId: swift-security
 version: "0.1.5"
 language: swift
-description: Apple Security framework public-key APIs. The key-type attributes (kSecAttrKeyTypeRSA, kSecAttrKeyTypeECSECPrimeRandom), the SecKeyAlgorithm selectors (.rsaSignature*, .ecdsaSignature*, .rsaEncryption*, .ecdhKeyExchange*), SecKeyCreateRandomKey and SecCertificateCreateWithData.
+description: Apple Security framework public-key APIs. The key-type attributes (kSecAttrKeyTypeRSA, kSecAttrKeyTypeECSECPrimeRandom), the SecKeyAlgorithm selectors (.rsaSignature*, .ecdsaSignature*, .rsaEncryption*, .ecdhKeyExchange*) and SecCertificateCreateWithData. SecKeyCreateRandomKey alone names no algorithm and is not a site.
 tags: [crypto, swift, public-key]
 prefilter: ["kSecAttrKeyType", "SecKey", "SecCertificate", "rsaSignature", "rsaEncryption", "ecdsaSignature", "ecdhKeyExchange"]
 patterns:
@@ -24,17 +24,6 @@ patterns:
     evidence:
       snippetLines: 2
     confidence: 0.9
-
-  - signatureId: swift-sec-create-random-key
-    type: regex
-    value: '\bSecKeyCreateRandomKey\s*\('
-    name: PRIVATE-KEY
-    assetType: key
-    usage: signature
-    scope: file
-    evidence:
-      snippetLines: 2
-    confidence: 0.85
 
   - signatureId: swift-sec-alg-rsa-signature
     type: regex

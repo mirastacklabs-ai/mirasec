@@ -23,7 +23,7 @@ method:
 decisions:
   - {id: d-cryptokit-ctor, match: '(P(256|384|521)\.Signing\.ECDSASignature|Curve25519\.Signing\.(Private|Public)Key|_RSA\.Signing\.(Private|Public)Key)\s*[(.]', verdict: site, why: "call of a CryptoKit or swift-crypto public-key constructor (rule a)"}
   - {id: d-wrapper, match: '(Insecure\.RSA|EdDSA)\.(Private|Public)Key\(|ES(256|384|512)(Private|Public)Key\(|(RSA|ECDSA|EdDSA)Signer\(|\.add\(\s*(rsa|pss|ecdsa|eddsa):', verdict: site, why: "call of a jwt-kit wrapper named after the algorithm; each has >= 3 main-scope sites (B.2 wrapper rule); heuristic tier"}
-  - {id: d-literal, match: '"((RS|PS|ES)(256|384|512)K?|EdDSA|Ed25519|RSA-OAEP|P-(256|384|521))"', verdict: site, why: "string literal naming a JOSE algorithm or NIST curve selects or compares an algorithm (rule b), also as a String raw value and inside embedded JWKS text; one site per line"}
+  - {id: d-literal, match: '"((RS|PS|ES)(256|384|512)K?|EdDSA|Ed25519|RSA-OAEP|P-(256|384|521))"', verdict: site, why: "string literal naming a JOSE algorithm or NIST curve selects or compares an algorithm (rule b), also as a String raw value and inside embedded JWKS text; one site per line. Ruling R8: a String raw value that is a JOSE/JWA wire identifier is a site because the literal is what the code accepts or emits; integer code-point enum definitions stay non-sites"}
   - {id: d-x509, match: '(X509\.)?Certificate(Store)?\(\s*(pemEncoded|derEncoded|rootCertificates)?', verdict: site, why: "certificate or trust-store load = X.509 (R26)"}
   - {id: d-pqc-literal, match: '"ML-DSA-(44|65|87)"', verdict: site, why: "PQC algorithm name literal; PQC-ready"}
   - {id: d-pqc-ctor, match: 'MLDSA(65|87)(Private|Public)Key\(', verdict: site, why: "ML-DSA key constructor; PQC-ready"}
@@ -52,7 +52,7 @@ sites:
   - {path: Sources/JWTKit/JWK/JWK.swift, line: 160, asset: "ES384", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-literal, note: "String raw value naming a JOSE algorithm (alg lookup)"}
   - {path: Sources/JWTKit/JWK/JWK.swift, line: 161, asset: "ES512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-literal, note: "String raw value naming a JOSE algorithm (alg lookup)"}
   - {path: Sources/JWTKit/JWK/JWK.swift, line: 162, asset: "EdDSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-literal, note: "String raw value naming a JOSE algorithm (alg lookup)"}
-  - {path: Sources/JWTKit/JWK/JWK.swift, line: 163, asset: "RSA-OAEP", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-literal, note: "String raw value naming a JOSE algorithm (alg lookup)"}
+  - {path: Sources/JWTKit/JWK/JWK.swift, line: 163, asset: "RSA-OAEP", class: pke, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-literal, note: "String raw value naming a JOSE algorithm (alg lookup)"}
   - {path: Sources/JWTKit/JWK/JWKSigner.swift, line: 49, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, decision: d-wrapper, note: "Insecure.RSA key constructor"}
   - {path: Sources/JWTKit/JWK/JWKSigner.swift, line: 57, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, decision: d-wrapper, note: "Insecure.RSA key constructor"}
   - {path: Sources/JWTKit/JWK/JWKSigner.swift, line: 64, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, decision: d-wrapper, note: "Insecure.RSA key constructor"}
@@ -144,7 +144,7 @@ sites:
   - {path: Snippets/JWTKitExamples.swift, line: 82, asset: "EdDSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, decision: d-wrapper, note: "key-collection add(ecdsa:/eddsa:/rsa:/pss:) call"}
   - {path: Snippets/JWTKitExamples.swift, line: 107, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, decision: d-wrapper, note: "key-collection add(ecdsa:/eddsa:/rsa:/pss:) call"}
   - {path: Snippets/JWTKitExamples.swift, line: 110, asset: "RSA-PSS", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, decision: d-wrapper, note: "key-collection add(ecdsa:/eddsa:/rsa:/pss:) call"}
-  - {path: Snippets/JWTKitExamples.swift, line: 119, asset: "ML-DSA-87", class: signature, quantumVulnerable: false, pqcReady: true, scope: main, heuristic: true, decision: d-pqc-ctor, note: "MLDSA87PrivateKey constructor (PQC-ready)"}
+  - {path: Snippets/JWTKitExamples.swift, line: 119, asset: "ML-DSA-87", class: signature, quantumVulnerable: false, pqcReady: true, scope: main, heuristic: false, decision: d-pqc-ctor, note: "MLDSA87PrivateKey constructor (PQC-ready)"}
   - {path: scripts/generateTokens.swift, line: 73, asset: "ES256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-literal, note: "alg literal in a JWT header dictionary"}
 rejected:
   - {path: Sources/JWTKit/JWK/JWK.swift, line: 88, why: "kty vocabulary raw value RSA (R23)"}

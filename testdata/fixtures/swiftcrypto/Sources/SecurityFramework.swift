@@ -9,7 +9,7 @@ func securityKeys(data: Data, der: Data, pub: SecKey) {
     ]
     let ecAttrs: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom] // mirasec:expect EC
     var error: Unmanaged<CFError>?
-    let priv = SecKeyCreateRandomKey(rsaAttrs as CFDictionary, &error) // mirasec:expect PRIVATE-KEY
+    let priv = SecKeyCreateRandomKey(rsaAttrs as CFDictionary, &error) // the key-type constant above is the site, the call alone is not
     _ = SecKeyCreateSignature(priv!, .rsaSignatureMessagePKCS1v15SHA256, data as CFData, &error) // mirasec:expect RSA
     _ = SecKeyCreateSignature(priv!, .ecdsaSignatureMessageX962SHA256, data as CFData, &error) // mirasec:expect ECDSA
     _ = SecKeyVerifySignature(pub, .rsaSignatureDigestPSSSHA384, data as CFData, data as CFData, &error) // mirasec:expect RSA
