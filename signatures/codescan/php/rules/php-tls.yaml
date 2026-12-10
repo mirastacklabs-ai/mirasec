@@ -7,7 +7,7 @@ prefilter: [ssl, SSL, ecdh_curve, local_cert, local_pk, stream_socket_enable_cry
 patterns:
   - signatureId: php-tls-stream-context
     type: regex
-    value: '\bstream_context_create\s*\(\s*(?:\[|array\s*\()[^;]*?["\x27]ssl["\x27]\s*=>'
+    value: '\bstream_context_create\s*\(\s*(?:\[|array\s*\()(?:"[^"]*"|\x27[^\x27]*\x27|[^;"\x27\])]|\]+\s*[^\s)"\x27\]]|\)\s*[^\s)"\x27])*?["\x27]ssl["\x27]\s*=>'
     role: tls-context
     scope: file
     evidence:

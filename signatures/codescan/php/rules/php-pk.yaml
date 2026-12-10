@@ -214,19 +214,7 @@ patterns:
 
   - signatureId: php-phpseclib-loader-var
     type: regex
-    value: '\$\w*(?:Key|key)Loader\s*::\s*load(?:PrivateKey)?\s*\('
-    name: PRIVATE-KEY
-    assetType: key
-    usage: signature
-    heuristic: true
-    scope: file
-    evidence:
-      snippetLines: 2
-    confidence: 0.55
-
-  - signatureId: php-phpseclib-loader-var-public
-    type: regex
-    value: '\$\w*(?:Key|key)Loader\s*::\s*loadPublicKey\s*\('
+    value: '\$\w*(?:Key|key)Loader\s*::\s*load(?:PrivateKey|PublicKey)?\s*\('
     name: PUBLIC-KEY
     assetType: key
     usage: signature
