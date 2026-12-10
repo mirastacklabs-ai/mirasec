@@ -1,0 +1,124 @@
+signatureId: csharp-pk-jwt
+version: "0.1.5"
+language: csharp
+description: C# JOSE/JWT public-key algorithm names - Microsoft.IdentityModel SecurityAlgorithms constants, the JwtAlgorithmName enum of jwt-dotnet (case labels and nameof) and quoted RS/PS/ES literals. JOSE names rank P1 (v0.1.1 ruling). Enum member definitions are not sites.
+tags: [crypto, csharp, public-key, jose, jwt]
+prefilter: ["SecurityAlgorithms", "JwtAlgorithmName", "\"RS", "\"PS", "\"ES"]
+patterns:
+  - signatureId: cs-secalg-rs256
+    type: regex
+    value: '\bSecurityAlgorithms\.RsaSha256(?:Signature)?\b'
+    name: RS256
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-secalg-rs384
+    type: regex
+    value: '\bSecurityAlgorithms\.RsaSha384(?:Signature)?\b'
+    name: RS384
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-secalg-rs512
+    type: regex
+    value: '\bSecurityAlgorithms\.RsaSha512(?:Signature)?\b'
+    name: RS512
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-secalg-ps256
+    type: regex
+    value: '\bSecurityAlgorithms\.RsaSsaPssSha256\b'
+    name: PS256
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-secalg-ps384
+    type: regex
+    value: '\bSecurityAlgorithms\.RsaSsaPssSha384\b'
+    name: PS384
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-secalg-ps512
+    type: regex
+    value: '\bSecurityAlgorithms\.RsaSsaPssSha512\b'
+    name: PS512
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-secalg-es256
+    type: regex
+    value: '\bSecurityAlgorithms\.EcdsaSha256(?:Signature)?\b'
+    name: ES256
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-secalg-es384
+    type: regex
+    value: '\bSecurityAlgorithms\.EcdsaSha384(?:Signature)?\b'
+    name: ES384
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-secalg-es512
+    type: regex
+    value: '\bSecurityAlgorithms\.EcdsaSha512(?:Signature)?\b'
+    name: ES512
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-jwtalg-enum-jose
+    type: regex
+    value: '\bJwtAlgorithmName\.((?:RS|PS|ES)(?:256|384|512))\b'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-jwtalg-enum-rsa-size
+    type: regex
+    value: '\bJwtAlgorithmName\.RS(?:1024|2048|4096)\b'
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-jose-alg-literal
+    type: regex
+    value: '"((?:RS|PS|ES)(?:256|384|512))"'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6

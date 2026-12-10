@@ -1,0 +1,285 @@
+signatureId: csharp-pk-platform
+version: "0.1.5"
+language: csharp
+description: C# public-key cryptography from System.Security.Cryptography - RSA, ECDsa, ECDiffieHellman and DSA creation and providers, named curves, key import, SignData/VerifyData and padding, and key access on X509Certificate2. Type-only mentions, lifecycle calls and exports are not sites.
+tags: [crypto, csharp, public-key]
+prefilter: ["RSA", "ECDsa", "ECDiffieHellman", "DSA", "ECCurve", "Import", "SignData", "VerifyData", "SignHash", "VerifyHash", "GetRSA", "GetECDsa", "GetDSA", "X509Certificate", "CopyWithPrivateKey", "DeriveKeyMaterial", "Padding", "GenerateKey"]
+patterns:
+  - signatureId: cs-rsa-create
+    type: regex
+    value: '\bRSA\.Create\s*\('
+    name: RSA
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-rsa-provider-new
+    type: regex
+    value: '\bnew\s+(?:[\w.]+\.)?(?:RSACryptoServiceProvider|RSACng|RSAOpenSsl|RSAImplementation)\s*[({]'
+    name: RSA
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-ecdsa-create
+    type: regex
+    value: '\bECDsa\.Create\s*\('
+    name: ECDSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-ecdsa-provider-new
+    type: regex
+    value: '\bnew\s+(?:[\w.]+\.)?(?:ECDsaCng|ECDsaOpenSsl)\s*[({]'
+    name: ECDSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-ecdh-create
+    type: regex
+    value: '\bECDiffieHellman\.Create\s*\('
+    name: ECDH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-ecdh-provider-new
+    type: regex
+    value: '\bnew\s+(?:[\w.]+\.)?(?:ECDiffieHellmanCng|ECDiffieHellmanOpenSsl)\s*[({]'
+    name: ECDH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-dsa-create
+    type: regex
+    value: '\bDSA\.Create\s*\('
+    name: DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-dsa-provider-new
+    type: regex
+    value: '\bnew\s+(?:[\w.]+\.)?(?:DSACryptoServiceProvider|DSACng|DSAOpenSsl)\s*[({]'
+    name: DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-curve-nistp256
+    type: regex
+    value: '\bECCurve\.NamedCurves\.nistP256\b'
+    name: P-256
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-curve-nistp384
+    type: regex
+    value: '\bECCurve\.NamedCurves\.nistP384\b'
+    name: P-384
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-curve-nistp521
+    type: regex
+    value: '\bECCurve\.NamedCurves\.nistP521\b'
+    name: P-521
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-curve-brainpool
+    type: regex
+    value: '\bECCurve\.NamedCurves\.(brainpoolP(?:160|192|224|256|320|384|512)[rt]1)\b'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-curve-from-name
+    type: regex
+    value: '\bECCurve\.CreateFrom(?:FriendlyName|Oid|Value)\s*\('
+    name: EC
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-import-private
+    type: regex
+    value: '\.\s*(?:ImportRSAPrivateKey|ImportPkcs8PrivateKey|ImportEncryptedPkcs8PrivateKey|ImportECPrivateKey|ImportFromEncryptedPem)\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-import-public
+    type: regex
+    value: '\.\s*(?:ImportRSAPublicKey|ImportSubjectPublicKeyInfo|ImportFromPem|ImportParameters)\s*\('
+    name: PUBLIC-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: cs-signdata-verifydata
+    type: regex
+    value: '\.\s*(?:SignData|VerifyData|SignHash|VerifyHash)\s*\('
+    name: PUBLIC-KEY
+    assetType: key
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: cs-signature-padding-pkcs1
+    type: regex
+    value: '\bRSASignaturePadding\.Pkcs1\b'
+    name: RSASSA-PKCS1-v1_5
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-signature-padding-pss
+    type: regex
+    value: '\bRSASignaturePadding\.Pss\b'
+    name: RSA-PSS
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-encryption-padding-oaep
+    type: regex
+    value: '\bRSAEncryptionPadding\.Oaep\w+\b'
+    name: RSA-OAEP
+    usage: encryption
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-encryption-padding-pkcs1
+    type: regex
+    value: '\bRSAEncryptionPadding\.Pkcs1\b'
+    name: RSA
+    usage: encryption
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-cert-rsa-key
+    type: regex
+    value: '\.\s*GetRSA(?:Public|Private)Key\s*\('
+    name: RSA
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-cert-ecdsa-key
+    type: regex
+    value: '\.\s*GetECDsa(?:Public|Private)Key\s*\('
+    name: ECDSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-cert-dsa-key
+    type: regex
+    value: '\.\s*GetDSA(?:Public|Private)Key\s*\('
+    name: DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-cert-ecdh-key
+    type: regex
+    value: '\.\s*GetECDiffieHellman(?:Public|Private)Key\s*\('
+    name: ECDH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-cert-copy-with-private-key
+    type: regex
+    value: '\.\s*CopyWithPrivateKey\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-x509-load
+    type: regex
+    value: '\bnew\s+(?:[\w.]+\.)?X509Certificate2?\s*\(|\bX509Certificate2\.CreateFrom(?:Pem|PemFile|EncryptedPem|EncryptedPemFile)\s*\(|\bX509CertificateLoader\.Load\w+\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-certificate-request
+    type: regex
+    value: '\bnew\s+(?:[\w.]+\.)?CertificateRequest\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-derive-key-material
+    type: regex
+    value: '\.\s*(?:DeriveKeyMaterial|DeriveRawSecretAgreement)\s*\('
+    name: ECDH
+    usage: key_exchange
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6

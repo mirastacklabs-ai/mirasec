@@ -1,0 +1,24 @@
+signatureId: csharp-pk-tls
+version: "0.1.5"
+language: csharp
+description: C# TLS context creation (SslStream, SslClientAuthenticationOptions, SslServerAuthenticationOptions). .NET exposes no key-exchange group setting, so every context is a library-default site (decision 7, section D.4).
+tags: [crypto, csharp, public-key, tls]
+prefilter: ["SslStream", "SslClientAuthenticationOptions", "SslServerAuthenticationOptions"]
+patterns:
+  - signatureId: cs-sslstream-new
+    type: regex
+    value: '\bnew\s+(?:[\w.]+\.)?SslStream\s*\('
+    role: tls-context
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-ssl-options-new
+    type: regex
+    value: '\bnew\s+(?:[\w.]+\.)?Ssl(?:Client|Server)AuthenticationOptions\b'
+    role: tls-context
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
