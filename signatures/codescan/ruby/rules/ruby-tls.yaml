@@ -3,7 +3,7 @@ version: "0.1.5"
 language: ruby
 description: Ruby TLS contexts (OpenSSL::SSL::SSLContext), group and curve configuration, DH parameters
 tags: [public-key, tls, ruby]
-prefilter: [SSLContext, ecdh_curves, tmp_dh, "OpenSSL::SSL"]
+prefilter: [SSLContext, ecdh_curves, tmp_dh, "OpenSSL::SSL", groups]
 patterns:
   - signatureId: rb-tls-sslcontext
     type: regex
@@ -14,9 +14,10 @@ patterns:
       snippetLines: 2
     confidence: 0.9
 
+  # ecdh_curves is unambiguous; generic groups= needs a ctx/context receiver. kwargs and hash keys: ecdh_curves: / :ecdh_curves =>
   - signatureId: rb-tls-groups-assign-scalar
     type: regex
-    value: '\b\w*(?:[cC][tT][xX]|[cC]ontext)\w*\.(?:ecdh_curves|groups)\s*=\s*(["\x27][^"\x27\n]+["\x27]|[\w.:@$]+)'
+    value: '(?:\.ecdh_curves|\b\w*(?:[cC][tT][xX]|[cC]ontext)\w*\.groups)\s*=\s*(["\x27][^"\x27\n]+["\x27]|[\w.:@$]+)'
     role: tls-groups
     scope: file
     evidence:
@@ -25,7 +26,7 @@ patterns:
 
   - signatureId: rb-tls-groups-assign-array
     type: regex
-    value: '\b\w*(?:[cC][tT][xX]|[cC]ontext)\w*\.(?:ecdh_curves|groups)\s*=\s*(\[[^\]]*\])'
+    value: '(?:\.ecdh_curves|\b\w*(?:[cC][tT][xX]|[cC]ontext)\w*\.groups)\s*=\s*(\[[^\]]*\])'
     role: tls-groups
     scope: file
     evidence:
@@ -34,34 +35,34 @@ patterns:
 
   - signatureId: rb-tls-groups-assign-words
     type: regex
-    value: '\b\w*(?:[cC][tT][xX]|[cC]ontext)\w*\.(?:ecdh_curves|groups)\s*=\s*(%[wWiI][\[({][^\])}]*[\])}])'
+    value: '(?:\.ecdh_curves|\b\w*(?:[cC][tT][xX]|[cC]ontext)\w*\.groups)\s*=\s*(%[wWiI][\[({][^\])}]*[\])}])'
     role: tls-groups
     scope: file
     evidence:
       snippetLines: 2
     confidence: 0.9
 
-  - signatureId: rb-tls-groups-params-scalar
+  - signatureId: rb-tls-groups-keyword-scalar
     type: regex
-    value: '\.set_params\s*\([^)\n]*\becdh_curves:\s*(["\x27][^"\x27\n]+["\x27]|[\w.:@$]+)'
+    value: '(?:\becdh_curves:|:?["\x27]?ecdh_curves["\x27]?\s*=>)\s*(["\x27][^"\x27\n]+["\x27]|[\w.:@$]+)'
     role: tls-groups
     scope: file
     evidence:
       snippetLines: 2
     confidence: 0.9
 
-  - signatureId: rb-tls-groups-params-array
+  - signatureId: rb-tls-groups-keyword-array
     type: regex
-    value: '\.set_params\s*\([^)\n]*\becdh_curves:\s*(\[[^\]]*\])'
+    value: '(?:\becdh_curves:|:?["\x27]?ecdh_curves["\x27]?\s*=>)\s*(\[[^\]]*\])'
     role: tls-groups
     scope: file
     evidence:
       snippetLines: 2
     confidence: 0.9
 
-  - signatureId: rb-tls-groups-params-words
+  - signatureId: rb-tls-groups-keyword-words
     type: regex
-    value: '\.set_params\s*\([^)\n]*\becdh_curves:\s*(%[wWiI][\[({][^\])}]*[\])}])'
+    value: '(?:\becdh_curves:|:?["\x27]?ecdh_curves["\x27]?\s*=>)\s*(%[wWiI][\[({][^\])}]*[\])}])'
     role: tls-groups
     scope: file
     evidence:

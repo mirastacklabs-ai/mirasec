@@ -161,6 +161,58 @@ patterns:
       snippetLines: 2
     confidence: 0.6
 
+  - signatureId: rb-pkey-new-raw-x25519
+    type: regex
+    value: '\b(?:OpenSSL::)?PKey\.new_raw_(?:private|public)_key\s*\(\s*["\x27](?i:x25519)["\x27]'
+    name: X25519
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-new-raw-x448
+    type: regex
+    value: '\b(?:OpenSSL::)?PKey\.new_raw_(?:private|public)_key\s*\(\s*["\x27](?i:x448)["\x27]'
+    name: X448
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-new-raw-ed25519
+    type: regex
+    value: '\b(?:OpenSSL::)?PKey\.new_raw_(?:private|public)_key\s*\(\s*["\x27](?i:ed25519)["\x27]'
+    name: Ed25519
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-new-raw-ed448
+    type: regex
+    value: '\b(?:OpenSSL::)?PKey\.new_raw_(?:private|public)_key\s*\(\s*["\x27](?i:ed448)["\x27]'
+    name: Ed448
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: rb-pkey-derive
+    type: regex
+    value: '\b\w*[kK]ey\w*\.derive\s*\(\s*\w*(?:peer|pub|other|remote)\w*'
+    name: PUBLIC-KEY
+    assetType: key
+    usage: key_exchange
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.5
+
   - signatureId: rb-pkey-pss
     type: regex
     value: '\.(?:sign_pss|verify_pss)\s*\('
