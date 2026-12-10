@@ -37,7 +37,7 @@ patterns:
 
   - signatureId: cs-secalg-ps256
     type: regex
-    value: '\bSecurityAlgorithms\.RsaSsaPssSha256\b'
+    value: '\bSecurityAlgorithms\.RsaSsaPssSha256(?:Signature)?\b'
     name: PS256
     usage: signature
     scope: file
@@ -47,7 +47,7 @@ patterns:
 
   - signatureId: cs-secalg-ps384
     type: regex
-    value: '\bSecurityAlgorithms\.RsaSsaPssSha384\b'
+    value: '\bSecurityAlgorithms\.RsaSsaPssSha384(?:Signature)?\b'
     name: PS384
     usage: signature
     scope: file
@@ -57,7 +57,7 @@ patterns:
 
   - signatureId: cs-secalg-ps512
     type: regex
-    value: '\bSecurityAlgorithms\.RsaSsaPssSha512\b'
+    value: '\bSecurityAlgorithms\.RsaSsaPssSha512(?:Signature)?\b'
     name: PS512
     usage: signature
     scope: file
@@ -95,9 +95,51 @@ patterns:
       snippetLines: 2
     confidence: 0.9
 
+  - signatureId: cs-secalg-rsa-oaep
+    type: regex
+    value: '\bSecurityAlgorithms\.(?:RsaOAEP|RsaOaepKeyWrap)\b'
+    name: RSA-OAEP
+    usage: encryption
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-secalg-rsa-pkcs1
+    type: regex
+    value: '\bSecurityAlgorithms\.(?:RsaPKCS1|RsaV15KeyWrap)\b'
+    name: RSA
+    usage: encryption
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-secalg-ecdh-es
+    type: regex
+    value: '\bSecurityAlgorithms\.EcdhEs\w*'
+    name: ECDH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  # jwt-dotnet JwtAlgorithmName: a use as an argument, initializer or nameof(...) is a site; a
+  # case label is a site only when its branch returns (a branch that throws NotSupportedException
+  # selects nothing). RE2 has no lookahead, so the label must be followed by the return itself.
   - signatureId: cs-jwtalg-enum-jose
     type: regex
-    value: '\bJwtAlgorithmName\.((?:RS|PS|ES)(?:256|384|512))\b'
+    value: '[(,=]\s*JwtAlgorithmName\.((?:RS|PS|ES)(?:256|384|512))\b'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-jwtalg-case-jose
+    type: regex
+    value: '\bcase\s+JwtAlgorithmName\.((?:RS|PS|ES)(?:256|384|512))\s*:\s*(?://[^\n]*\n\s*)*return\b'
     usage: signature
     scope: file
     evidence:
@@ -106,7 +148,17 @@ patterns:
 
   - signatureId: cs-jwtalg-enum-rsa-size
     type: regex
-    value: '\bJwtAlgorithmName\.RS(?:1024|2048|4096)\b'
+    value: '[(,=]\s*JwtAlgorithmName\.RS(?:1024|2048|4096)\b'
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: cs-jwtalg-case-rsa-size
+    type: regex
+    value: '\bcase\s+JwtAlgorithmName\.RS(?:1024|2048|4096)\s*:\s*(?://[^\n]*\n\s*)*return\b'
     name: RSA
     usage: signature
     scope: file
@@ -118,6 +170,7 @@ patterns:
     type: regex
     value: '"((?:RS|PS|ES)(?:256|384|512))"'
     usage: signature
+    heuristic: true
     scope: file
     evidence:
       snippetLines: 2

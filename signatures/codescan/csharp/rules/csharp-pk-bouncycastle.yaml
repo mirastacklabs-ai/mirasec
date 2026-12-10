@@ -3,7 +3,7 @@ version: "0.1.5"
 language: csharp
 description: BouncyCastle for .NET public-key APIs - key pair generators, signer and cipher lookups by algorithm string, agreement and signer classes, and certificate parsing. Namespace imports are not sites.
 tags: [crypto, csharp, public-key, bouncycastle]
-prefilter: ["KeyPairGenerator", "SignerUtilities", "CipherUtilities", "ECDHBasicAgreement", "ECDHCBasicAgreement", "ECDsaSigner", "DsaSigner", "X509CertificateParser", "Pkcs10CertificationRequest", "X509V3CertificateGenerator", "RsaEngine", "OaepEncoding"]
+prefilter: ["KeyPairGenerator", "SignerUtilities", "ObjectIdentifiers", "CipherUtilities", "ECDHBasicAgreement", "ECDHCBasicAgreement", "ECDsaSigner", "DsaSigner", "X509CertificateParser", "Pkcs10CertificationRequest", "X509V3CertificateGenerator", "RsaEngine", "OaepEncoding"]
 patterns:
   - signatureId: cs-bc-rsa-keygen
     type: regex
@@ -73,7 +73,7 @@ patterns:
 
   - signatureId: cs-bc-get-signer
     type: regex
-    value: '\bSignerUtilities\.GetSigner\s*\(\s*"((?:[A-Za-z0-9-]+)with(?:RSA|ECDSA|DSA|PLAIN-ECDSA|RSAandMGF1|ECNR|CVC-ECDSA)|Ed25519|Ed448)"'
+    value: '(?i)\bSignerUtilities\.GetSigner\s*\(\s*"((?:[a-z0-9-]+)with(?:RSA|ECDSA|DSA|PLAIN-ECDSA|RSAandMGF1|ECNR|CVC-ECDSA)|Ed25519|Ed448)"'
     usage: signature
     scope: file
     evidence:
@@ -149,3 +149,53 @@ patterns:
     evidence:
       snippetLines: 2
     confidence: 0.8
+
+  # OID constants name the signature algorithm (SHA256withRSA == Sha256WithRsaEncryption).
+  - signatureId: cs-bc-oid-rsa-pkcs1
+    type: regex
+    value: '\b(?:Pkcs|Teletrust|Nist)ObjectIdentifiers\.(?:Sha(?:1|224|256|384|512)|MD5|Md5|Md2|Md4|Sha512_224|Sha512_256)WithRsaEncryption\b'
+    name: RSASSA-PKCS1-v1_5
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-bc-oid-rsa
+    type: regex
+    value: '\bPkcsObjectIdentifiers\.RsaEncryption\b'
+    name: RSA
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-bc-oid-rsa-pss
+    type: regex
+    value: '\bPkcsObjectIdentifiers\.IdRsassaPss\b'
+    name: RSA-PSS
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-bc-oid-ecdsa
+    type: regex
+    value: '\bX9ObjectIdentifiers\.(?:ECDsaWithSha\d+|IdECPublicKey)\b'
+    name: ECDSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-bc-oid-ed25519
+    type: regex
+    value: '\bEdECObjectIdentifiers\.id_Ed25519\b'
+    name: Ed25519
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9

@@ -3,7 +3,7 @@ version: "0.1.5"
 language: csharp
 description: C# public-key cryptography from System.Security.Cryptography - RSA, ECDsa, ECDiffieHellman and DSA creation and providers, named curves, key import, SignData/VerifyData and padding, and key access on X509Certificate2. Type-only mentions, lifecycle calls and exports are not sites.
 tags: [crypto, csharp, public-key]
-prefilter: ["RSA", "ECDsa", "ECDiffieHellman", "DSA", "ECCurve", "Import", "SignData", "VerifyData", "SignHash", "VerifyHash", "GetRSA", "GetECDsa", "GetDSA", "X509Certificate", "CopyWithPrivateKey", "DeriveKeyMaterial", "Padding", "GenerateKey"]
+prefilter: ["RSA", "ECDsa", "ECDiffieHellman", "DSA", "ECCurve", "Import", "SignData", "VerifyData", "SignHash", "VerifyHash", "GetRSA", "GetECDsa", "GetDSA", "X509Certificate", "CopyWithPrivateKey", "DeriveKeyMaterial", "Padding", "GenerateKey", "MLDsa", "SlhDsa", "MLKem"]
 patterns:
   - signatureId: cs-rsa-create
     type: regex
@@ -118,9 +118,45 @@ patterns:
       snippetLines: 2
     confidence: 0.9
 
+  - signatureId: cs-curve-friendly-p256
+    type: regex
+    value: '\bECCurve\.CreateFromFriendlyName\s*\(\s*"(?:nistP256|ECDSA_P256|ECDH_P256|secp256r1)"'
+    name: P-256
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-curve-friendly-p384
+    type: regex
+    value: '\bECCurve\.CreateFromFriendlyName\s*\(\s*"(?:nistP384|ECDSA_P384|ECDH_P384|secp384r1)"'
+    name: P-384
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-curve-friendly-p521
+    type: regex
+    value: '\bECCurve\.CreateFromFriendlyName\s*\(\s*"(?:nistP521|ECDSA_P521|ECDH_P521|secp521r1)"'
+    name: P-521
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-curve-friendly-brainpool
+    type: regex
+    value: '\bECCurve\.CreateFromFriendlyName\s*\(\s*"(brainpoolP(?:160|192|224|256|320|384|512)[rt]1)"'
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  # A curve chosen by a variable or an OID: the call is the site, the curve is unknown.
   - signatureId: cs-curve-from-name
     type: regex
-    value: '\bECCurve\.CreateFrom(?:FriendlyName|Oid|Value)\s*\('
+    value: '\bECCurve\.CreateFrom(?:FriendlyName\s*\(\s*[^"\s)]|Oid|Value)'
     name: EC
     scope: file
     evidence:
@@ -129,7 +165,7 @@ patterns:
 
   - signatureId: cs-import-private
     type: regex
-    value: '\.\s*(?:ImportRSAPrivateKey|ImportPkcs8PrivateKey|ImportEncryptedPkcs8PrivateKey|ImportECPrivateKey|ImportFromEncryptedPem)\s*\('
+    value: '\.\s*(?:ImportRSAPrivateKey|ImportPkcs8PrivateKey|ImportEncryptedPkcs8PrivateKey|ImportECPrivateKey|ImportFromEncryptedPem|ImportFromPem|ImportParameters)\s*\('
     name: PRIVATE-KEY
     assetType: key
     usage: signature
@@ -140,14 +176,14 @@ patterns:
 
   - signatureId: cs-import-public
     type: regex
-    value: '\.\s*(?:ImportRSAPublicKey|ImportSubjectPublicKeyInfo|ImportFromPem|ImportParameters)\s*\('
+    value: '\.\s*(?:ImportRSAPublicKey|ImportSubjectPublicKeyInfo)\s*\('
     name: PUBLIC-KEY
     assetType: key
     usage: signature
     scope: file
     evidence:
       snippetLines: 2
-    confidence: 0.7
+    confidence: 0.8
 
   - signatureId: cs-signdata-verifydata
     type: regex
@@ -283,3 +319,34 @@ patterns:
     evidence:
       snippetLines: 2
     confidence: 0.6
+
+  # .NET 10 post-quantum types: PQC-ready. The SignData/VerifyData heuristic above also fires on these receivers.
+  - signatureId: cs-mldsa-call
+    type: regex
+    value: '\b(?:Composite)?MLDsa\.(?:GenerateKey|Import\w+)\s*\('
+    name: ML-DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-slhdsa-call
+    type: regex
+    value: '\bSlhDsa\.(?:GenerateKey|Import\w+)\s*\('
+    name: SLH-DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: cs-mlkem-call
+    type: regex
+    value: '\bMLKem\.(?:GenerateKey|Import\w+)\s*\('
+    name: ML-KEM
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9

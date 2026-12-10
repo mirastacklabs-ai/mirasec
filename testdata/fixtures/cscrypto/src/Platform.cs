@@ -5,7 +5,7 @@ namespace Fixture
 {
     public class Platform
     {
-        public void Generate()
+        public void Generate(string curveName)
         {
             using var rsa = RSA.Create(2048); // mirasec:expect RSA
             var legacy = new RSACryptoServiceProvider(2048); // mirasec:expect RSA
@@ -16,7 +16,12 @@ namespace Fixture
             var ec521 = new ECDsaCng(ECCurve.NamedCurves.nistP521); // mirasec:expect ECDSA,P-521
             var bp = ECDsa.Create(ECCurve.NamedCurves.brainpoolP256r1); // mirasec:expect ECDSA,brainpoolP256r1
             var plain = ECDsa.Create(); // mirasec:expect ECDSA
-            var named = ECCurve.CreateFromFriendlyName("nistP256"); // mirasec:expect EC
+            var named = ECCurve.CreateFromFriendlyName("nistP256"); // mirasec:expect P-256
+            var dynamic = ECCurve.CreateFromFriendlyName(curveName); // mirasec:expect EC
+            var split = ECDsa.Create( // mirasec:expect ECDSA
+                ECCurve.NamedCurves.nistP256); // mirasec:expect P-256
+            var splitDh = ECDiffieHellman.Create( // mirasec:expect ECDH
+                ECCurve.NamedCurves.nistP384); // mirasec:expect P-384
             var dh = ECDiffieHellman.Create(); // mirasec:expect ECDH
             var dhCng = new ECDiffieHellmanCng(256); // mirasec:expect ECDH
             var dsa = DSA.Create(2048); // mirasec:expect DSA
@@ -29,9 +34,9 @@ namespace Fixture
             target.ImportPkcs8PrivateKey(pkcs8, out _); // mirasec:expect PRIVATE-KEY
             target.ImportSubjectPublicKeyInfo(spki, out _); // mirasec:expect PUBLIC-KEY
             target.ImportRSAPublicKey(pkcs1, out _); // mirasec:expect PUBLIC-KEY
-            target.ImportFromPem(pem); // mirasec:expect PUBLIC-KEY
+            target.ImportFromPem(pem); // mirasec:expect PRIVATE-KEY
             ecTarget.ImportECPrivateKey(pkcs8, out _); // mirasec:expect PRIVATE-KEY
-            target.ImportParameters(new RSAParameters()); // mirasec:expect PUBLIC-KEY
+            target.ImportParameters(new RSAParameters()); // mirasec:expect PRIVATE-KEY
         }
 
         public void SignAndEncrypt(RSA rsa, ECDsa ec, byte[] data, byte[] sig)

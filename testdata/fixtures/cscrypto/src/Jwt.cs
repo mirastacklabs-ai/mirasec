@@ -1,3 +1,4 @@
+using System;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Fixture
@@ -16,21 +17,32 @@ namespace Fixture
             var literal = "RS256"; // mirasec:expect RS256
             var literalEs = "ES384"; // mirasec:expect ES384
             var literalPs = "PS512"; // mirasec:expect PS512
+            var pss = SecurityAlgorithms.RsaSsaPssSha384Signature; // mirasec:expect PS384
+            var oaep = SecurityAlgorithms.RsaOAEP; // mirasec:expect RSA-OAEP
+            var oaepWrap = SecurityAlgorithms.RsaOaepKeyWrap; // mirasec:expect RSA-OAEP
+            var pkcs1 = SecurityAlgorithms.RsaPKCS1; // mirasec:expect RSA
+            var v15 = SecurityAlgorithms.RsaV15KeyWrap; // mirasec:expect RSA
+            var ecdhEs = SecurityAlgorithms.EcdhEsA256kw; // mirasec:expect ECDH
+            var ecdhEsPlain = SecurityAlgorithms.EcdhEs; // mirasec:expect ECDH
         }
 
-        public bool Selects(JwtAlgorithmName algorithm)
+        public object Selects(JwtAlgorithmName algorithm)
         {
             switch (algorithm)
             {
                 case JwtAlgorithmName.RS256: // mirasec:expect RS256
-                case JwtAlgorithmName.ES512: // mirasec:expect ES512
-                    return true;
+                    return Create();
                 case JwtAlgorithmName.RS2048: // mirasec:expect RSA
-                    return true;
+                    return Create();
+                case JwtAlgorithmName.ES384:
+                case JwtAlgorithmName.ES512:
+                    throw new NotSupportedException("use the ECDSA factory");
                 default:
-                    return false;
+                    return null;
             }
         }
+
+        public object Build() => Make(JwtAlgorithmName.PS256); // mirasec:expect PS256
 
         public string Name() => nameof(JwtAlgorithmName.PS384); // mirasec:expect PS384
     }
