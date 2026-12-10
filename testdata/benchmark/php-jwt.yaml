@@ -1,0 +1,109 @@
+name: php-jwt
+repo: firebase/php-jwt
+commit: 80013d089d8de1b69c8cf4b495d44c11738d8ef3
+license: BSD-3-Clause
+extensions: [.php]
+expect:
+  exitCode: 1
+dirs:
+  main: [src]
+  test: [tests]
+  vendored: []
+  generated: []
+method:
+  apiList: "plan v0.1.5 task 2 PHP list: openssl_* key/sign/verify/x509 functions, sodium_crypto_sign_*, phpseclib RSA/PublicKeyLoader, JOSE alg and curve literals (rule B.3(b))"
+  greps:
+    - '\bopenssl_[a-z0-9_]+|\bsodium_crypto_(sign|box|kx|scalarmult)[a-z0-9_]*|OPENSSL_(KEYTYPE|ALGO)_[A-Z0-9_]+'
+    - '[''"](RS|PS|ES)(256|384|512|256K)[''"]|[''"]EdDSA[''"]|[''"](P-(256|384|521)|secp256k1|Ed25519|Ed448|X25519|X448)[''"]'
+    - 'phpseclib|PublicKeyLoader|SIGNATURE_PSS|SIGNATURE_PKCS1|ENCRYPTION_OAEP|::createKey|OpenSSL(Asymmetric|Certificate)'
+  candidates: 84
+decisions:
+  - id: d-alg-literal
+    match: '[''"](RS|PS|ES)(256|384|512|256K)[''"]|[''"]EdDSA[''"]'
+    verdict: site
+    why: JOSE algorithm name literal that selects or compares an algorithm (B.3(b)); one site per line
+  - id: d-curve-literal
+    match: '[''"](P-(256|384|521)|secp256k1|Ed25519|Ed448|X25519|X448)[''"]'
+    verdict: site
+    why: curve or OKP subtype literal that selects or compares a curve (B.3(b)), including the lists of unsupported curves
+  - id: d-docblock
+    match: 'docblock and // comment lines that name RS256, ES256, OpenSSL or openssl_ functions'
+    verdict: not-a-site
+    why: comments are not sites
+  - id: d-type
+    match: 'OpenSSLAsymmetricKey, OpenSSLCertificate in use, parameter, return and instanceof positions'
+    verdict: not-a-site
+    why: type-only references (B.3)
+  - id: d-kty
+    match: 'case RSA, EC, OKP in the JWK kty switch'
+    verdict: not-a-site
+    why: R23, kty selector vocabulary on a loaded JWK; the API calls it leads to are sites
+  - id: d-introspection
+    match: 'openssl_pkey_get_details'
+    verdict: not-a-site
+    why: key introspection getter (bit length or public key PEM), like RSA_size; not a keygen, load or sign call
+  - id: d-class-name
+    match: 'phpseclib class-name strings and class_exists probes'
+    verdict: not-a-site
+    why: strings that build a namespace, no algorithm is selected until the call or constant
+  - id: d-feature-probe
+    match: 'function_exists of sodium_crypto_sign_verify_detached'
+    verdict: not-a-site
+    why: feature probe string, not a call
+  - id: d-oid
+    match: 'dotted OID strings and hex DER fragments for EC and RSA in JWK.php'
+    verdict: not-a-site
+    why: encoding constants, no algorithm name or API
+  - id: d-prefix
+    match: 'str_starts_with of RS or ES, str_replace of ES'
+    verdict: not-a-site
+    why: prefix checks, no complete algorithm literal
+sites:
+  - {path: src/JWK.php, line: 28, asset: "P-256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-curve-literal, note: "JOSE curve name literal in a curve table"}
+  - {path: src/JWK.php, line: 29, asset: "secp256k1", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-curve-literal, note: "JOSE curve name literal in a curve table"}
+  - {path: src/JWK.php, line: 30, asset: "P-384", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-curve-literal, note: "JOSE curve name literal in a curve table"}
+  - {path: src/JWK.php, line: 36, asset: "P-521", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-curve-literal, note: "JOSE curve name literal in a curve table"}
+  - {path: src/JWK.php, line: 37, asset: "Ed25519", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-curve-literal, note: "JOSE OKP curve literal (listed as unsupported, compared by in_array)"}
+  - {path: src/JWK.php, line: 38, asset: "Ed448", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-curve-literal, note: "JOSE OKP curve literal (listed as unsupported, compared by in_array)"}
+  - {path: src/JWK.php, line: 39, asset: "X25519", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-curve-literal, note: "JOSE OKP curve literal (listed as unsupported, compared by in_array)"}
+  - {path: src/JWK.php, line: 40, asset: "X448", class: key-establishment, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-curve-literal, note: "JOSE OKP curve literal (listed as unsupported, compared by in_array)"}
+  - {path: src/JWK.php, line: 46, asset: "Ed25519", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-curve-literal, note: "OKP subtype literal accepted by the library"}
+  - {path: src/JWK.php, line: 136, asset: "PUBLIC-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "openssl_pkey_get_public loads the JWK RSA public key"}
+  - {path: src/JWT.php, line: 58, asset: "ES384", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-alg-literal, note: "supported_algs table entry"}
+  - {path: src/JWT.php, line: 59, asset: "ES256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-alg-literal, note: "supported_algs table entry"}
+  - {path: src/JWT.php, line: 60, asset: "ES256K", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-alg-literal, note: "supported_algs table entry"}
+  - {path: src/JWT.php, line: 64, asset: "RS256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-alg-literal, note: "supported_algs table entry"}
+  - {path: src/JWT.php, line: 65, asset: "RS384", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-alg-literal, note: "supported_algs table entry"}
+  - {path: src/JWT.php, line: 66, asset: "RS512", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-alg-literal, note: "supported_algs table entry"}
+  - {path: src/JWT.php, line: 67, asset: "PS256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-alg-literal, note: "supported_algs table entry"}
+  - {path: src/JWT.php, line: 68, asset: "EdDSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-alg-literal, note: "supported_algs table entry"}
+  - {path: src/JWT.php, line: 172, asset: "ES256, ES256K", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-alg-literal, note: "match arm on the alg literals"}
+  - {path: src/JWT.php, line: 173, asset: "ES384", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-alg-literal, note: "match arm on the alg literal"}
+  - {path: src/JWT.php, line: 298, asset: "PS256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-alg-literal, note: "alg compared with the PS256 literal (sign)"}
+  - {path: src/JWT.php, line: 302, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "openssl_pkey_get_private loads the signing key"}
+  - {path: src/JWT.php, line: 310, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "openssl_sign"}
+  - {path: src/JWT.php, line: 314, asset: "ES256, ES256K", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-alg-literal, note: "alg compared with the ES literals"}
+  - {path: src/JWT.php, line: 316, asset: "ES384", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-alg-literal, note: "alg compared with the ES384 literal"}
+  - {path: src/JWT.php, line: 322, asset: "Ed25519", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "sodium_crypto_sign_detached"}
+  - {path: src/JWT.php, line: 358, asset: "PS256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-alg-literal, note: "alg compared with the PS256 literal (verify)"}
+  - {path: src/JWT.php, line: 361, asset: "PUBLIC-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "openssl_pkey_get_public loads the verification key"}
+  - {path: src/JWT.php, line: 369, asset: "PUBLIC-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "openssl_verify"}
+  - {path: src/JWT.php, line: 386, asset: "Ed25519", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "sodium_crypto_sign_verify_detached"}
+  - {path: src/JWT.php, line: 802, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "openssl_pkey_export of the signing key"}
+  - {path: src/JWT.php, line: 811, asset: "PRIVATE-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "phpseclib PublicKeyLoader::load through a variable class name (found by reading, the grep is case sensitive)"}
+  - {path: src/JWT.php, line: 813, asset: "RSA-PSS", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "phpseclib RSA::SIGNATURE_PSS padding constant"}
+  - {path: src/JWT.php, line: 840, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "openssl_x509_export of a certificate"}
+  - {path: src/JWT.php, line: 849, asset: "PUBLIC-KEY", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: true, note: "phpseclib PublicKeyLoader::load through a variable class name (found by reading)"}
+  - {path: src/JWT.php, line: 851, asset: "RSA-PSS", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "phpseclib RSA::SIGNATURE_PSS padding constant"}
+rejected:
+  - {path: src/JWT.php, line: 733, why: "OpenSSLAsymmetricKey parameter type (d-type)"}
+  - {path: src/JWT.php, line: 735, why: "openssl_pkey_get_details bit-length check (d-introspection)"}
+  - {path: src/JWT.php, line: 754, why: "openssl_pkey_get_details bit-length check (d-introspection)"}
+  - {path: src/JWT.php, line: 834, why: "openssl_pkey_get_details public key extraction (d-introspection)"}
+  - {path: src/JWT.php, line: 769, why: "function_exists string (d-feature-probe)"}
+  - {path: src/JWT.php, line: 809, why: "phpseclib RSA class-name string (d-class-name)"}
+  - {path: src/JWT.php, line: 865, why: "class_exists probe (d-class-name)"}
+  - {path: src/JWK.php, line: 127, why: "kty case RSA (d-kty)"}
+  - {path: src/JWK.php, line: 143, why: "kty case EC (d-kty)"}
+  - {path: src/JWK.php, line: 23, why: "EC public key OID constant (d-oid)"}
+falsePositives: []
