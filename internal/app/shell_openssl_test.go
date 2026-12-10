@@ -63,3 +63,31 @@ func TestApp_ScanSource_ShellOpensslCRLFAndFlush(t *testing.T) {
 		}
 	}
 }
+
+// ssh-keygen -N without -t is the default-type heuristic, but not when a
+// continuation line carries -t (then only the typed pattern fires).
+func TestApp_ScanSource_ShellSSHKeygenContinuation(t *testing.T) {
+	dir := t.TempDir()
+	script := "#!/bin/sh\n" +
+		"ssh-keygen -N '' \\\n" + // 2
+		"  -t rsa -f id\n" +
+		"ssh-keygen -N '' \\\n" + // 4
+		"  -f id2\n" +
+		"ssh-keygen -N '' -f id3 \\\n" + // 6
+		"  -t ed25519\n"
+	if err := os.WriteFile(filepath.Join(dir, "ssh.sh"), []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sites := scanFixtureSites(t, dir)
+	want := map[string]bool{"RSA ssh.sh:2": true, "PUBLIC-KEY ssh.sh:4": true, "ED25519 ssh.sh:6": true}
+	for k := range want {
+		if _, ok := sites[k]; !ok {
+			t.Errorf("missing %s; got %v", k, sites)
+		}
+	}
+	for k := range sites {
+		if !want[k] {
+			t.Errorf("unexpected %s", k)
+		}
+	}
+}

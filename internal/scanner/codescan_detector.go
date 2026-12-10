@@ -110,7 +110,8 @@ func missingConfiguredLanguages(sigs []store.Signature, configured []string) []s
 	var out []string
 	for _, s := range sigs {
 		l := strings.ToLower(strings.TrimSpace(s.Language))
-		if l == "" || have[l] || seen[l] {
+		// only source-language packs count: endpoint signatures and data/markup languages never need a listing
+		if l == "" || l == "endpointscan" || !IsSourceLanguage(l) || have[l] || seen[l] {
 			continue
 		}
 		seen[l] = true

@@ -69,4 +69,9 @@ openssl rand -hex 16
 ssh-keygen -R example.org
 ssh-keygen -l -f id_rsa.pub
 ssh-keygen -y -f id_rsa
+ssh-keygen -p -N 'newpass' -f id_rsa
+ssh-keygen -p -f id_rsa -N ''
+# ssh-keygen -t rsa -b 4096 -f commented
+# openssl genrsa -out commented.key 2048
+    # openssl req -x509 -newkey rsa:2048 -out commented.pem
 echo "run openssl_wrapper genrsa later"

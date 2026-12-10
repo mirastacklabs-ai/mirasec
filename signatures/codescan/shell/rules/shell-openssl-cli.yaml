@@ -10,7 +10,7 @@ prefilter: ["openssl", "OPENSSL", "ssh-keygen"]
 # genpkey -algorithm counts only a literal public-key algorithm (a shell variable may hold a PQC one).
 # ecparam counts only with -genkey or -name (not -list_curves or -in reads); dhparam and dsaparam only with a bit count.
 # Heuristic (confidence <= 0.6): pkeyutl and dgst -sign (the key's algorithm is unknown: an ML-DSA or other PQC key is reported
-# as a vulnerable PUBLIC-KEY/PRIVATE-KEY, an over-report), and ssh-keygen with -N but no -t (default key type).
+# as a vulnerable PUBLIC-KEY/PRIVATE-KEY, an over-report), and ssh-keygen with -N but no -t or -p anywhere in the (continued) command (default key type).
 # Not sites: req -new / x509 -req / ca / pkcs8 on an existing key, s_client, hashes and RNG.
 patterns:
   - {signatureId: shell-openssl-genrsa, type: regex, value: '(?:\bopenssl|"?\$\{?OPENSSL\}?"?)\s+genrsa\b', name: RSA, confidence: 0.9, evidence: {snippetLines: 2}}
@@ -37,7 +37,7 @@ patterns:
   - {signatureId: shell-ssh-keygen-dsa, type: regex, value: '\bssh-keygen\b(?:\\\r?\n|[^\n|;&])*?-t[\s=]*["'']?(?i:dsa)\b', name: DSA, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
   - {signatureId: shell-ssh-keygen-ecdsa, type: regex, value: '\bssh-keygen\b(?:\\\r?\n|[^\n|;&])*?-t[\s=]*["'']?(?i:ecdsa)(?:-sk)?\b', name: ECDSA, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
   - {signatureId: shell-ssh-keygen-ed25519, type: regex, value: '\bssh-keygen\b(?:\\\r?\n|[^\n|;&])*?-t[\s=]*["'']?(?i:ed25519)(?:-sk)?\b', name: Ed25519, usage: signature, confidence: 0.9, evidence: {snippetLines: 2}}
-  - {signatureId: shell-ssh-keygen-default, type: regex, value: '(?m)\bssh-keygen\b(?:[^\n|;&-]|-(?:[^t\n|;&]|t[^\s=\n|;&]))*(?m:^|\s)-N\b(?:[^\n|;&-]|-(?:[^t\n|;&]|t[^\s=\n|;&]))*$', name: PUBLIC-KEY, assetType: key, usage: signature, heuristic: true, confidence: 0.5, evidence: {snippetLines: 2}}
+  - {signatureId: shell-ssh-keygen-default, type: regex, value: '(?m)\bssh-keygen\b(?:\\\r?\n|\\[^\r\n]|[^\n|;&\\-]|-(?:[^tp\n|;&]|[tp][^\s=\n|;&]))*(?m:^|\s)-N\b(?:\\\r?\n|\\[^\r\n]|[^\n|;&\\-]|-(?:[^tp\n|;&]|[tp][^\s=\n|;&]))*$', name: PUBLIC-KEY, assetType: key, usage: signature, heuristic: true, confidence: 0.5, evidence: {snippetLines: 2}}
 componentMapping:
   type: library
   nameTemplate: "OpenSSL CLI"
