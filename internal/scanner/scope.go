@@ -19,7 +19,7 @@ var testDirs = setOf("__tests__", "__mocks__", "mocks", "mock", "spec", "specs",
 	"fixtures", "fixture", "e2e", "bogo", "conformance", "ci")
 
 var testTokens = setOf("test", "tests", "testing", "bench", "benches", "benchmark", "benchmarks",
-	"fuzz", "fuzzing", "example", "examples", "sample", "samples", "mock", "mocks", "ci")
+	"fuzz", "fuzzing", "example", "examples", "snippet", "snippets", "sample", "samples", "mock", "mocks", "ci")
 
 func setOf(v ...string) map[string]bool {
 	m := make(map[string]bool, len(v))
@@ -43,7 +43,7 @@ func Scope(rel string) string {
 		}
 	}
 	for _, d := range dirs {
-		if isTestDir(strings.ToLower(d)) {
+		if isTestDir(d) {
 			return ScopeTest
 		}
 	}
@@ -53,11 +53,16 @@ func Scope(rel string) string {
 	return ScopeMain
 }
 
-func isTestDir(d string) bool {
+func isTestDir(orig string) bool {
+	d := strings.ToLower(orig)
+	// FuzzTests, UnitTest: capitalised suffix; "latest", "contest", "Attest" do not match.
+	if len(orig) > 4 && (strings.HasSuffix(orig, "Tests") || strings.HasSuffix(orig, "Test")) {
+		return true
+	}
 	if strings.HasPrefix(d, "test") || testDirs[d] {
 		return true
 	}
-	for _, tok := range strings.FieldsFunc(d, func(r rune) bool { return r == '-' || r == '_' }) {
+	for _, tok := range strings.FieldsFunc(d, func(r rune) bool { return r == '-' || r == '_' || r == '.' }) {
 		if testTokens[tok] {
 			return true
 		}
@@ -71,6 +76,9 @@ func isTestFile(base string) bool {
 		if strings.HasSuffix(base, s) {
 			return true
 		}
+	}
+	if strings.HasSuffix(base, "Tests.cs") || strings.HasSuffix(base, "Test.cs") {
+		return true
 	}
 	b := strings.ToLower(base)
 	ext := strings.TrimPrefix(path.Ext(b), ".")
@@ -91,6 +99,9 @@ func isTestFile(base string) bool {
 		// test.rs / tests.rs are the bodies of `#[cfg(test)] mod test;` modules
 		return stem == "test" || stem == "tests" || strings.HasPrefix(stem, "test_") ||
 			strings.HasSuffix(stem, "_test") || strings.HasSuffix(stem, "_tests")
+	case "rb":
+		return strings.HasSuffix(stem, "_spec") || strings.HasSuffix(stem, "_test") ||
+			strings.HasPrefix(stem, "test_")
 	case "js", "jsx", "ts", "tsx", "mjs", "cjs":
 		if strings.HasSuffix(stem, ".test") || strings.HasSuffix(stem, ".spec") {
 			return true

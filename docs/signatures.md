@@ -46,7 +46,7 @@ Authoring rules: anchor each regex at the API identifier (the reported line is w
 
 ### Language detection
 
-Files are classified by extension. A file with an unknown extension gets only `generic` rules; content-based guessing applies only to files with no extension. `vendor/` directories are scanned and their findings tagged `vendored` (`node_modules`, virtualenvs and build outputs are still skipped). Test, example, benchmark and fuzz code is tagged `test`; everything else is `main`.
+Files are classified by extension. A file with an unknown extension gets only `generic` rules; content-based guessing applies only to files with no extension. `vendor/` directories are scanned and their findings tagged `vendored` (`node_modules`, virtualenvs and build outputs are still skipped). Test, example, snippet, benchmark and fuzz code is tagged `test`; everything else is `main`. Directories count as test when the name starts with `test`, ends in `Test`/`Tests` (`FuzzTests`, `UnitTest`), or has a `test`, `bench`, `fuzz`, `example`, `snippet`, `sample` or `mock` token after splitting on `-`, `_` and `.` (`Foo.Tests`); files count as test for patterns such as `*_test.go`, `*Tests.cs`, `*Test.cs`, `*_spec.rb`, `*_test.rb` and `test_*.rb`. Names that only happen to end in "test" (`latest`, `contest`) stay `main`, and so does `scripts/`.
 
 ### Coverage
 
