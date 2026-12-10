@@ -808,6 +808,8 @@ func TestIsCommentLine_PHPHash(t *testing.T) {
 		{"php", "#[Attr] openssl_sign($a);", false},
 		{"php", "$k = openssl_sign($a); # tail", false},
 		{"php", "// openssl_sign($a);", true},
+		{"php", "#", true},
+		{"php", "#!/usr/bin/env php", true},
 		{"go", "# openssl_sign($a);", false},
 	}
 	for _, c := range cases {

@@ -82,5 +82,5 @@ function dynamic_loader(string $ns, string $pem)
 {
     $publicKeyLoader = $ns . '\\Crypt\\PublicKeyLoader';
     $pub = $publicKeyLoader::loadPublicKey($pem); // mirasec:expect PUBLIC-KEY heuristic
-    return $publicKeyLoader::load($pem) ?: $pub; // mirasec:expect PRIVATE-KEY heuristic
+    return $publicKeyLoader::load($pem) ?: $pub; // mirasec:expect PUBLIC-KEY heuristic
 }
