@@ -1,7 +1,7 @@
 name: jwt-dotnet
 repo: jwt-dotnet/jwt
 commit: b0b460062258181a48e9515f029034ee58c46971
-license: CC0-1.0
+license: LicenseRef-PublicDomain
 extensions: [.cs]
 expect:
   exitCode: 1
@@ -22,6 +22,10 @@ decisions:
     match: 'JwtAlgorithmName.RSxxx / ESxxx in a case label or nameof(...)'
     verdict: site
     why: B.3(b), a reference to an algorithm constant that selects or compares an algorithm. RS1024, RS2048 and RS4096 are RSA key sizes, recorded as asset RSA
+  - id: d-case-throw
+    match: 'case JwtAlgorithmName.X: labels whose branch throws NotSupportedException (HMACSHAAlgorithmFactory RS/ES, ECDSAAlgorithmFactory RS, RSAlgorithmFactory ES)'
+    verdict: not-a-site
+    why: B.3(b) counts a reference that selects an algorithm; a branch that rejects the algorithm selects nothing and uses no key. Only labels that return an algorithm are sites
   - id: d-signdata
     match: '\.(SignData|VerifyData)\('
     verdict: site
@@ -69,25 +73,25 @@ sites:
   - {path: src/JWT/Algorithms/ECDSAAlgorithmFactory.cs, line: 51, asset: ES256, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
   - {path: src/JWT/Algorithms/ECDSAAlgorithmFactory.cs, line: 53, asset: ES384, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
   - {path: src/JWT/Algorithms/ECDSAAlgorithmFactory.cs, line: 55, asset: ES512, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
-  - {path: src/JWT/Algorithms/ECDSAAlgorithmFactory.cs, line: 61, asset: RS256, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
-  - {path: src/JWT/Algorithms/ECDSAAlgorithmFactory.cs, line: 62, asset: RS384, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
-  - {path: src/JWT/Algorithms/ECDSAAlgorithmFactory.cs, line: 63, asset: RS512, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
-  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 18, asset: RS256, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
-  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 19, asset: RS384, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
-  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 20, asset: RS512, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
-  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 22, asset: ES256, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
-  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 23, asset: ES384, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
-  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 24, asset: ES512, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
   - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 41, asset: RS256, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
   - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 43, asset: RS384, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
   - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 45, asset: RS512, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
   - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 47, asset: RSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
   - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 49, asset: RSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
   - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 51, asset: RSA, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
-  - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 57, asset: ES256, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
-  - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 58, asset: ES384, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
-  - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 59, asset: ES512, class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, decision: d-jose-ref, note: case label compares the algorithm enum value}
 rejected:
+  - {path: src/JWT/Algorithms/ECDSAAlgorithmFactory.cs, line: 61, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/ECDSAAlgorithmFactory.cs, line: 62, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/ECDSAAlgorithmFactory.cs, line: 63, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 18, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 19, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 20, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 22, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 23, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/HMACSHAAlgorithmFactory.cs, line: 24, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 57, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 58, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
+  - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 59, why: "case label whose branch throws NotSupportedException (d-case-throw)"}
   - {path: src/JWT/Algorithms/RSAlgorithm.cs, line: 46, why: "(RSA)cert.PublicKey.Key cast, legacy #else branch of the recorded GetRSAPublicKey site (d-types)"}
   - {path: src/JWT/Algorithms/RSAlgorithm.cs, line: 53, why: "(RSA)cert.PrivateKey cast, legacy #else branch of the recorded GetRSAPrivateKey site (d-types)"}
   - {path: src/JWT/Algorithms/RSAlgorithmFactory.cs, line: 48, why: "return CreateRS1024Algorithm(), factory method name (d-class-def)"}
