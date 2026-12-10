@@ -55,7 +55,7 @@ falsePositives:                     # findings judged wrong, filled after the fi
 ## B.2 Method (every lane, per repo)
 
 1. **Clone** in a named volume: `docker volume create mirasec-bench-<name>`; fetch `--depth 1` at the pinned SHA inside
-   `golang:1.26.11`; verify `git rev-parse HEAD`. Remove the volume when the lane finishes.
+   `golang:1.27.4`; verify `git rev-parse HEAD`. Remove the volume when the lane finishes.
 2. **Broad grep, BEFORE writing any rule**: run the §E API regexes for the language over the whole clone (all scopes),
    `grep -rnE --include=<ext>`; also grep for repo-specific wrappers you discover while reading (e.g. smallstep
    `keyutil\.Generate`, pgcrypto `PGP_PUB_(RSA|ELG|DSA)`); a wrapper that accounts for ≥ 3 main-scope sites gets a

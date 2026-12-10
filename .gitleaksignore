@@ -1,0 +1,3 @@
+# Reviewed gitleaks false positives (fingerprint: commit:file:rule:line).
+# Swift fixture line 24 is a CryptoKit type alias for a P-256 signing key type: no secret.
+52e666c554f2959d2d7378f3e9b4f74538ea3ac2:testdata/fixtures/swiftcrypto/Sources/CryptoKitKeys.swift:generic-api-key:24

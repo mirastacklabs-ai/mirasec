@@ -14,7 +14,7 @@ Modules marked (MPL) are under the Mozilla Public License 2.0. mirasec uses them
 | github.com/cespare/xxhash/v2 | v2.3.0 | MIT | https://github.com/cespare/xxhash |
 | github.com/cloudflare/circl | v1.6.3 | BSD-3-Clause | https://github.com/cloudflare/circl |
 | github.com/cyphar/filepath-securejoin | v0.6.1 | BSD-3-Clause AND MPL-2.0 (MPL) | https://github.com/cyphar/filepath-securejoin |
-| github.com/dustin/go-humanize | v1.0.1 | MIT | https://github.com/dustin/go-humanize |
+| github.com/dustin/go-humanize | v1.1.0 | MIT | https://github.com/dustin/go-humanize |
 | github.com/emirpasic/gods | v1.18.1 | BSD-2-Clause | https://github.com/emirpasic/gods |
 | github.com/go-git/gcfg | v1.5.1-0.20230307220236-3a3c6141e376 | BSD-3-Clause | https://github.com/go-git/gcfg |
 | github.com/go-git/go-billy/v5 | v5.9.2 | Apache-2.0 | https://github.com/go-git/go-billy |
@@ -23,7 +23,7 @@ Modules marked (MPL) are under the Mozilla Public License 2.0. mirasec uses them
 | github.com/go-openapi/jsonreference | v0.21.0 | Apache-2.0 | https://github.com/go-openapi/jsonreference |
 | github.com/go-openapi/spec | v0.21.0 | Apache-2.0 | https://github.com/go-openapi/spec |
 | github.com/go-openapi/swag | v0.23.0 | Apache-2.0 | https://github.com/go-openapi/swag |
-| github.com/go-sql-driver/mysql | v1.10.0 | MPL-2.0 (MPL) | https://github.com/go-sql-driver/mysql |
+| github.com/go-sql-driver/mysql | v1.11.0 | MPL-2.0 (MPL) | https://github.com/go-sql-driver/mysql |
 | github.com/gofrs/uuid/v5 | v5.1.0 | MIT | https://github.com/gofrs/uuid |
 | github.com/golang/groupcache | v0.0.0-20241129210726-2c02b8208cf8 | Apache-2.0 | https://github.com/golang/groupcache |
 | github.com/google/uuid | v1.6.0 | BSD-3-Clause | https://github.com/google/uuid |
@@ -31,14 +31,13 @@ Modules marked (MPL) are under the Mozilla Public License 2.0. mirasec uses them
 | github.com/jbenet/go-context | v0.0.0-20150711004518-d14ea06fba99 | MIT | https://github.com/jbenet/go-context |
 | github.com/josharian/intern | v1.0.0 | MIT | https://github.com/josharian/intern |
 | github.com/kevinburke/ssh_config | v1.2.0 | MIT | https://github.com/kevinburke/ssh_config |
-| github.com/klauspost/compress | v1.20.5 | BSD-3-Clause, Apache-2.0, MIT (per subpackage) | https://github.com/klauspost/compress |
 | github.com/mailru/easyjson | v0.7.7 | MIT | https://github.com/mailru/easyjson |
 | github.com/munnerz/goautoneg | v0.0.0-20191010083416-a7dc8b61c822 | BSD-3-Clause | https://github.com/munnerz/goautoneg |
 | github.com/pjbgf/sha1cd | v0.8.0 | Apache-2.0 | https://github.com/pjbgf/sha1cd |
-| github.com/prometheus/client_golang | v1.20.5 | Apache-2.0 | https://github.com/prometheus/client_golang |
-| github.com/prometheus/client_model | v0.6.2 | Apache-2.0 | https://github.com/prometheus/client_model |
-| github.com/prometheus/common | v0.65.0 | Apache-2.0 | https://github.com/prometheus/common |
-| github.com/prometheus/procfs | v0.15.1 | Apache-2.0 | https://github.com/prometheus/procfs |
+| github.com/prometheus/client_golang | v1.25.0 | Apache-2.0 | https://github.com/prometheus/client_golang |
+| github.com/prometheus/client_model | v0.6.3 | Apache-2.0 | https://github.com/prometheus/client_model |
+| github.com/prometheus/common | v0.72.0 | Apache-2.0 | https://github.com/prometheus/common |
+| github.com/prometheus/procfs | v0.22.0 | Apache-2.0 | https://github.com/prometheus/procfs |
 | github.com/remyoudompheng/bigfft | v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause | https://github.com/remyoudompheng/bigfft |
 | github.com/sergi/go-diff | v1.4.0 | MIT | https://github.com/sergi/go-diff |
 | github.com/skeema/knownhosts | v1.3.1 | Apache-2.0 | https://github.com/skeema/knownhosts |
@@ -50,19 +49,19 @@ Modules marked (MPL) are under the Mozilla Public License 2.0. mirasec uses them
 | github.com/xeipuuv/gojsonreference | v0.0.0-20180127040603-bd5ef7bd5415 | Apache-2.0 | https://github.com/xeipuuv/gojsonreference |
 | github.com/xeipuuv/gojsonschema | v1.2.0 | Apache-2.0 | https://github.com/xeipuuv/gojsonschema |
 | go.uber.org/multierr | v1.10.0 | MIT | https://pkg.go.dev/go.uber.org/multierr |
-| go.uber.org/zap | v1.27.1 | MIT | https://pkg.go.dev/go.uber.org/zap |
+| go.uber.org/zap | v1.28.0 | MIT | https://pkg.go.dev/go.uber.org/zap |
 | golang.org/x/crypto | v0.60.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/crypto |
 | golang.org/x/mod | v0.42.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/mod |
 | golang.org/x/net | v0.63.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/net |
 | golang.org/x/sync | v0.25.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/sync |
 | golang.org/x/sys | v0.50.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/sys |
 | golang.org/x/tools | v0.52.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/tools |
-| google.golang.org/protobuf | v1.36.10 | BSD-3-Clause | https://pkg.go.dev/google.golang.org/protobuf |
+| google.golang.org/protobuf | v1.36.12 | BSD-3-Clause | https://pkg.go.dev/google.golang.org/protobuf |
 | gopkg.in/warnings.v0 | v0.1.2 | BSD-2-Clause | https://pkg.go.dev/gopkg.in/warnings.v0 |
 | gopkg.in/yaml.v3 | v3.0.1 | MIT AND Apache-2.0 | https://pkg.go.dev/gopkg.in/yaml.v3 |
-| modernc.org/libc | v1.74.4 | BSD-3-Clause | https://pkg.go.dev/modernc.org/libc |
+| modernc.org/libc | v1.80.1 | BSD-3-Clause | https://pkg.go.dev/modernc.org/libc |
 | modernc.org/mathutil | v1.7.1 | BSD-3-Clause | https://pkg.go.dev/modernc.org/mathutil |
-| modernc.org/memory | v1.11.0 | BSD-3-Clause | https://pkg.go.dev/modernc.org/memory |
-| modernc.org/sqlite | v1.57.0 | BSD-3-Clause | https://pkg.go.dev/modernc.org/sqlite |
+| modernc.org/memory | v1.12.1 | BSD-3-Clause | https://pkg.go.dev/modernc.org/memory |
+| modernc.org/sqlite | v1.64.0 | BSD-3-Clause | https://pkg.go.dev/modernc.org/sqlite |
 
 Generated from `go list -deps ./cmd/mirasec` at the versions in go.mod. Regenerate when dependencies change.
