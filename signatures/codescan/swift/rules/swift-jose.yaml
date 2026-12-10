@@ -1,0 +1,42 @@
+signatureId: swift-jose
+version: "0.1.5"
+language: swift
+description: String literals naming a JOSE signature or key-encryption algorithm (RS/PS/ES 256-512, ES256K, EdDSA, RSA-OAEP), the Ed25519 curve and the NIST curves P-256, P-384, P-521. Includes String raw values and literals inside embedded JWKS text; the quotes make the match exact (HS256, lowercase names and near misses do not match).
+tags: [crypto, swift, public-key]
+prefilter: ["\"RS", "\"PS", "\"ES", "\"EdDSA\"", "\"Ed25519\"", "\"RSA-OAEP", "\"P-"]
+patterns:
+  - signatureId: swift-jose-rsa-ec-alg
+    type: regex
+    value: '"((?:RS|PS|ES)(?:256|384|512)|ES256K)"'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: swift-jose-eddsa-alg
+    type: regex
+    value: '"(EdDSA|Ed25519)"'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: swift-jose-rsa-oaep
+    type: regex
+    value: '"(RSA-OAEP)(?:-256)?"'
+    usage: encryption
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: swift-jose-nist-curve
+    type: regex
+    value: '"(P-(?:256|384|521))"'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8

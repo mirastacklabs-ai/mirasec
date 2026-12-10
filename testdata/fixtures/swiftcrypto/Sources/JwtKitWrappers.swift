@@ -10,6 +10,7 @@ func wrappers(pem: String, certPEM: String, der: [UInt8], roots: [Certificate]) 
     let ec = try ES256PublicKey(pem: pem) // mirasec:expect ECDSA heuristic
     let ecPriv = ES384PrivateKey() // mirasec:expect ECDSA heuristic
     let ecSigner = ECDSASigner(key: ec) // mirasec:expect ECDSA heuristic
+    let both = try ECDSASigner(key: ES256PublicKey(pem: pem)) // mirasec:expect ECDSA heuristic
     let ed = try EdDSA.PrivateKey() // mirasec:expect EdDSA heuristic
     let edSigner = EdDSASigner(key: ed) // mirasec:expect EdDSA heuristic
     await keys.add(ecdsa: ec) // mirasec:expect ECDSA heuristic

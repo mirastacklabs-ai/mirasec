@@ -1,0 +1,88 @@
+signatureId: swift-security
+version: "0.1.5"
+language: swift
+description: Apple Security framework public-key APIs. The key-type attributes (kSecAttrKeyTypeRSA, kSecAttrKeyTypeECSECPrimeRandom), the SecKeyAlgorithm selectors (.rsaSignature*, .ecdsaSignature*, .rsaEncryption*, .ecdhKeyExchange*), SecKeyCreateRandomKey and SecCertificateCreateWithData.
+tags: [crypto, swift, public-key]
+prefilter: ["kSecAttrKeyType", "SecKey", "SecCertificate", "rsaSignature", "rsaEncryption", "ecdsaSignature", "ecdhKeyExchange"]
+patterns:
+  - signatureId: swift-sec-keytype-rsa
+    type: regex
+    value: '\bkSecAttrKeyTypeRSA\b'
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: swift-sec-keytype-ec
+    type: regex
+    value: '\bkSecAttrKeyType(?:ECSECPrimeRandom|EC)\b'
+    name: EC
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: swift-sec-create-random-key
+    type: regex
+    value: '\bSecKeyCreateRandomKey\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: swift-sec-alg-rsa-signature
+    type: regex
+    value: '(?:\.rsaSignature|\bkSecKeyAlgorithmRSASignature)[A-Za-z0-9]+\b'
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: swift-sec-alg-rsa-encryption
+    type: regex
+    value: '(?:\.rsaEncryption|\bkSecKeyAlgorithmRSAEncryption)[A-Za-z0-9]+\b'
+    name: RSA
+    usage: encryption
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: swift-sec-alg-ecdsa-signature
+    type: regex
+    value: '(?:\.ecdsaSignature|\bkSecKeyAlgorithmECDSASignature)[A-Za-z0-9]+\b'
+    name: ECDSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: swift-sec-alg-ecdh
+    type: regex
+    value: '(?:\.ecdhKeyExchange|\bkSecKeyAlgorithmECDHKeyExchange)[A-Za-z0-9]+\b'
+    name: ECDH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: swift-sec-certificate-load
+    type: regex
+    value: '\bSecCertificateCreateWithData\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9

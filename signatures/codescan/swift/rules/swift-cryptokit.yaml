@@ -1,0 +1,56 @@
+signatureId: swift-cryptokit
+version: "0.1.5"
+language: swift
+description: Public-key key and signature constructors of CryptoKit and swift-crypto (P256/P384/P521 Signing and KeyAgreement, Curve25519, _RSA). Constructor calls only; type-only references, conformances and aliases are not sites.
+tags: [crypto, swift, public-key]
+prefilter: ["P256", "P384", "P521", "Curve25519", "_RSA"]
+patterns:
+  - signatureId: swift-ecdsa-key
+    type: regex
+    value: '\b(?:P256|P384|P521)\.Signing\.(?:PrivateKey|PublicKey|ECDSASignature)\s*\('
+    name: ECDSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: swift-ecdh-key
+    type: regex
+    value: '\b(?:P256|P384|P521)\.KeyAgreement\.(?:PrivateKey|PublicKey)\s*\('
+    name: ECDH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: swift-ed25519-key
+    type: regex
+    value: '\bCurve25519\.Signing\.(?:PrivateKey|PublicKey)\s*\('
+    name: Ed25519
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: swift-x25519-key
+    type: regex
+    value: '\bCurve25519\.KeyAgreement\.(?:PrivateKey|PublicKey)\s*\('
+    name: X25519
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: swift-rsa-key
+    type: regex
+    value: '\b_RSA\.(?:Signing|Encryption)\.(?:PrivateKey|PublicKey)(?:\s*\(|\._?[a-zA-Z]\w*\s*\()'
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
