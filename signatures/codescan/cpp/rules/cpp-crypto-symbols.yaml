@@ -1,5 +1,6 @@
 signatureId: cpp-crypto-symbols
 version: 1.0.0
+skipInStrings: true
 language: cpp
 description: Hints for C++ crypto libraries (Crypto++, Botan, OpenSSL); public-key sites come from the c-* packs, which apply to C++ files
 tags: [crypto,cpp,include,symbol]

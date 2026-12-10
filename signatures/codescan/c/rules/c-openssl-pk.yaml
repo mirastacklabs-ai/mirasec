@@ -1,5 +1,6 @@
 signatureId: c-openssl-pk
 version: "0.1.2"
+skipInStrings: true
 language: c
 description: "OpenSSL, LibreSSL and BoringSSL public-key APIs (RSA, EC, DH, DSA, EdDSA, X25519, PEM/DER key and certificate IO)"
 tags: [crypto,c,cpp,public-key,openssl]
