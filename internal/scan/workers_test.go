@@ -19,7 +19,7 @@ func TestRunScanWorkers_ClaimsAllScanTypes(t *testing.T) {
 	st := newSQLite(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	pm := NewProcessManager(&fakeEngine{}, st, bus.New(st.AppendEvent, 0), DispatchQueue)
+	pm := newWorkerPM(t, st, DispatchQueue)
 
 	var mu sync.Mutex
 	ran := map[string]int{}
@@ -64,6 +64,27 @@ func TestRunScanWorkers_ClaimsAllScanTypes(t *testing.T) {
 	}
 }
 
+// newWorkerPM builds a ProcessManager whose cleanup waits for every inline job
+// goroutine (Stop joins them). A job's terminal event is written after its
+// status flips to completed, so a test that returns on the status alone races
+// the store close and the TempDir removal. Cleanups run last-in first-out, so
+// this one, registered after newSQLite, runs before the store closes.
+func newWorkerPM(t *testing.T, st interface {
+	store.Store
+	store.ScanJobQueue
+}, d Dispatch) *ProcessManager {
+	t.Helper()
+	pm := NewProcessManager(&fakeEngine{}, st, bus.New(st.AppendEvent, 0), d)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := pm.Stop(ctx); err != nil {
+			t.Errorf("ProcessManager.Stop: %v", err)
+		}
+	})
+	return pm
+}
+
 func startWorkers(ctx context.Context, st interface {
 	store.Store
 	store.ScanJobQueue
@@ -77,7 +98,7 @@ func TestRunScanWorkers_HeartbeatKeepsLongQueueJobFromRequeue(t *testing.T) {
 	st := newSQLite(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	pm := NewProcessManager(&fakeEngine{}, st, bus.New(st.AppendEvent, 0), DispatchQueue)
+	pm := newWorkerPM(t, st, DispatchQueue)
 	var runs atomic.Int32
 	pm.SetRunner(ScanTypeSourceCode, func(ctx context.Context, job models.ScanJob) error {
 		runs.Add(1)
@@ -110,7 +131,7 @@ func TestRunScanWorkers_LiveInlineJobSurvivesStart(t *testing.T) {
 	st := newSQLite(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	pm := NewProcessManager(&fakeEngine{}, st, bus.New(st.AppendEvent, 0), DispatchInline)
+	pm := newWorkerPM(t, st, DispatchInline)
 	release := make(chan struct{})
 	started := make(chan struct{})
 	pm.SetRunner(ScanTypeSourceCode, func(ctx context.Context, job models.ScanJob) error {
@@ -139,7 +160,7 @@ func TestRunScanWorkers_ExpiredInlineJobIsFailedInterrupted(t *testing.T) {
 	st := newSQLite(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	pm := NewProcessManager(&fakeEngine{}, st, bus.New(st.AppendEvent, 0), DispatchQueue)
+	pm := newWorkerPM(t, st, DispatchQueue)
 	old := time.Now().UTC().Add(-2 * time.Hour)
 	id := uuid.NewV5(models.NamespaceUUID, "dead-inline")
 	if err := st.CreateScanJob(ctx, models.ScanJob{ID: id, ProjectIdentifier: "p", Status: models.ScanStatusPending, CreatedAt: old, Metadata: map[string]any{"executor": "inline"}}); err != nil {
@@ -174,7 +195,7 @@ func TestRunScanWorkers_PanicDoesNotKillWorker(t *testing.T) {
 	st := newSQLite(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	pm := NewProcessManager(&fakeEngine{}, st, bus.New(st.AppendEvent, 0), DispatchQueue)
+	pm := newWorkerPM(t, st, DispatchQueue)
 	pm.SetRunner("boom", func(ctx context.Context, job models.ScanJob) error { panic("kaboom") })
 	pm.SetRunner("ok", func(ctx context.Context, job models.ScanJob) error { return nil })
 	mk := func(ty string) uuid.UUID {
