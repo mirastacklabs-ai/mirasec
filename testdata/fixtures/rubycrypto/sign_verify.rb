@@ -43,3 +43,11 @@ end
 def agree_ec(key, peer)
   key.compute_key(peer.public_key) # mirasec:expect DH
 end
+
+def derive_secret(pkey, peer)
+  pkey.derive(peer) # mirasec:expect PUBLIC-KEY heuristic
+end
+
+def stretch(kdf, password)
+  kdf.derive(password)
+end

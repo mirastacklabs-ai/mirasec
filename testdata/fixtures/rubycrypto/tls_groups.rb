@@ -55,3 +55,31 @@ end
 def dh_params(ctx, params)
   ctx.tmp_dh = params # mirasec:expect DH
 end
+
+def hybrid_with_curve_name
+  ctx.groups = ['X25519MLKEM768', 'prime256v1'] # mirasec:safe TLS-KEX-HYBRID-MLKEM
+end
+
+def lowercase_words
+  ctx.ecdh_curves = %w[x25519 prime256v1] # mirasec:expect TLS-KEX-CLASSICAL
+end
+
+def no_guard_for_ecdh_curves
+  @listener.ecdh_curves = ['X25519MLKEM768', 'X25519'] # mirasec:safe TLS-KEX-HYBRID-MLKEM
+end
+
+def options_hash
+  { ssl: { ecdh_curves: ['X25519MLKEM768', 'X25519'] } } # mirasec:safe TLS-KEX-HYBRID-MLKEM
+end
+
+def options_classical
+  { ssl: { ecdh_curves: 'X25519:P-256' } } # mirasec:expect TLS-KEX-CLASSICAL
+end
+
+def options_rocket(curves)
+  { :ecdh_curves => curves } # mirasec:expect TLS-KEX-CONFIGURABLE
+end
+
+def classical_curve_list
+  ctx.ecdh_curves = ['prime256v1', 'secp384r1'] # mirasec:expect TLS-KEX-CLASSICAL
+end
