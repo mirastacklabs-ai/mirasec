@@ -93,7 +93,7 @@ func TestClone_RestrictivePolicyRefusesBeforeAnyNetwork(t *testing.T) {
 	for _, u := range []string{
 		"ssh://git@" + ssh.Addr().String() + "/r.git",
 		"git@" + ssh.Addr().(*net.TCPAddr).IP.String() + ":r.git",
-		"file://" + bare,
+		fileURL(bare),
 		bare,
 		"git://" + ssh.Addr().String() + "/r.git",
 		"http://" + ssh.Addr().String() + "/r.git",
@@ -117,7 +117,7 @@ func TestClone_RestrictivePolicyRefusesBeforeAnyNetwork(t *testing.T) {
 
 func TestClone_ZeroPolicyKeepsTodaysBehaviour(t *testing.T) {
 	bare := simpleBare(t)
-	if _, err := New().Clone(context.Background(), "file://"+bare, nil, t.TempDir()+"/c", CloneOptions{}); err != nil {
+	if _, err := New().Clone(context.Background(), fileURL(bare), nil, t.TempDir()+"/c", CloneOptions{}); err != nil {
 		t.Fatalf("unrestricted file clone: %v", err)
 	}
 }
@@ -130,7 +130,7 @@ func TestInstallRestrictedTransports_RefusesEveryOtherProtocolAndRestores(t *tes
 	cp := &countingPolicy{}
 	restore := InstallRestrictedTransports(cp.policy())
 	// Plain go-git clones (no Check): the transports alone must refuse.
-	for _, u := range []string{"file://" + bare, bare, "ssh://git@127.0.0.1:1/r.git", "git://127.0.0.1:1/r.git", "http://127.0.0.1:1/r.git"} {
+	for _, u := range []string{fileURL(bare), bare, "ssh://git@127.0.0.1:1/r.git", "git://127.0.0.1:1/r.git", "http://127.0.0.1:1/r.git"} {
 		_, err := gg.PlainCloneContext(context.Background(), t.TempDir(), false, &gg.CloneOptions{URL: u})
 		if !errors.Is(err, errTransportRefused) {
 			t.Errorf("%s: err = %v, want transport refusal", u, err)
@@ -144,7 +144,7 @@ func TestInstallRestrictedTransports_RefusesEveryOtherProtocolAndRestores(t *tes
 		t.Fatal("guard dialled a blocked address")
 	}
 	restore()
-	if _, err := gg.PlainCloneContext(context.Background(), t.TempDir(), false, &gg.CloneOptions{URL: "file://" + bare}); err != nil {
+	if _, err := gg.PlainCloneContext(context.Background(), t.TempDir(), false, &gg.CloneOptions{URL: fileURL(bare)}); err != nil {
 		t.Fatalf("file clone after restore: %v", err)
 	}
 }
@@ -202,4 +202,14 @@ func TestGuard_IgnoresProxyEnv(t *testing.T) {
 	if len(dialed) != 1 || dialed[0] != "93.184.216.34:443" {
 		t.Fatalf("dialed %v, want only the vetted target", dialed)
 	}
+}
+
+// fileURL builds a well-formed file URL from a local path; on Windows the drive
+// letter gets a leading slash (file:///C:/dir), which go-git's file transport accepts.
+func fileURL(p string) string {
+	p = filepath.ToSlash(p)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String()
 }

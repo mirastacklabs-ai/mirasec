@@ -1,5 +1,5 @@
 # All tooling runs in containers; nothing is installed on the host.
-GO_IMAGE       ?= golang:1.26.11
+GO_IMAGE       ?= golang:1.27.4
 LINT_IMAGE     ?= golangci/golangci-lint:v2.15.0
 GITLEAKS_IMAGE ?= ghcr.io/gitleaks/gitleaks:v8.30.1
 TEST_IMAGE     ?= mirasec-test:local

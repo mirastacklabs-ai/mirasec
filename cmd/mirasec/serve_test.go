@@ -145,7 +145,8 @@ func TestRunServe_DefaultAddrHonoursMirasecPort(t *testing.T) {
 	go func() { done <- runServe(ctx, []string{"--data-dir", t.TempDir()}, &out, &errb) }()
 	var resp *http.Response
 	var err error
-	for i := 0; i < 50; i++ {
+	// Startup seeds every signature pack first; slow Windows runners need well over 5s.
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); {
 		resp, err = http.Get("http://127.0.0.1:" + port + "/api")
 		if err == nil {
 			break
