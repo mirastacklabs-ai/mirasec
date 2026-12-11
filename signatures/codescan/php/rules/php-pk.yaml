@@ -1,0 +1,311 @@
+signatureId: php-public-key
+version: "0.1.5"
+language: php
+description: PHP public-key APIs (openssl_*, sodium, phpseclib) and JOSE algorithm and curve literals; one site per line
+tags: [public-key, crypto, php]
+prefilter: [nistp, openssl_, OPENSSL_, sodium_crypto, RSA::, EC::, DSA::, DH::, SIGNATURE_, ENCRYPTION_, PublicKeyLoader, KeyLoader, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, EdDSA, P-256, P-384, P-521, secp, prime256v1, brainpool, Ed25519, Ed448, X25519, X448]
+# use lines are never sites (R15); type-only OpenSSLAsymmetricKey / OpenSSLCertificate are not matched
+patterns:
+
+  - signatureId: php-openssl-keytype
+    type: regex
+    value: '\bOPENSSL_KEYTYPE_(RSA|EC|DSA)\b'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-openssl-keytype-dh
+    type: regex
+    value: '\bOPENSSL_KEYTYPE_(DH)\b'
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-openssl-sign
+    type: regex
+    value: '\bopenssl_sign\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: php-openssl-verify
+    type: regex
+    value: '\bopenssl_verify\s*\('
+    name: PUBLIC-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.8
+
+  - signatureId: php-openssl-rsa-crypt
+    type: regex
+    value: '\bopenssl_(?:(?:public|private)_(?:encrypt|decrypt)|seal|open)\s*\('
+    name: RSA
+    usage: encryption
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-openssl-private-key
+    type: regex
+    value: '\bopenssl_(?:pkey_get_private|get_privatekey|pkey_export(?:_to_file)?|pkcs12_(?:read|export(?:_to_file)?))\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-openssl-public-key
+    type: regex
+    value: '\bopenssl_(?:pkey_get_public|get_publickey)\s*\('
+    name: PUBLIC-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-openssl-x509
+    type: regex
+    value: '\bopenssl_(?:x509_(?:read|parse|export(?:_to_file)?|verify|check_private_key|checkpurpose|fingerprint)|csr_(?:new|sign|export(?:_to_file)?)|pkcs7_(?:sign|verify|encrypt|decrypt)|cms_(?:sign|verify|encrypt|decrypt))\s*\('
+    name: X.509
+    assetType: certificate
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-openssl-dh
+    type: regex
+    value: '\bopenssl_dh_compute_key\s*\('
+    name: DH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-sodium-sign
+    type: regex
+    value: '\bsodium_crypto_sign(?:_[a-z0-9_]+)?\s*\('
+    name: Ed25519
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-sodium-x25519
+    type: regex
+    value: '\bsodium_crypto_(?:(?:box|kx)(?:_[a-z0-9_]+)?|scalarmult(?:_base)?)\s*\('
+    name: X25519
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-phpseclib-rsa
+    type: regex
+    value: '\bRSA::(?:createKey|load(?:PrivateKey|PublicKey)?)\s*\('
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-phpseclib-ec
+    type: regex
+    value: '\bEC::(?:createKey|load(?:PrivateKey|PublicKey)?)\s*\('
+    name: EC
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-phpseclib-dsa
+    type: regex
+    value: '\bDSA::(?:createKey|createParameters|load(?:PrivateKey|PublicKey)?)\s*\('
+    name: DSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-phpseclib-dh
+    type: regex
+    value: '\bDH::(?:createKey|createParameters|load(?:PrivateKey|PublicKey)?)\s*\('
+    name: DH
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-phpseclib-pss
+    type: regex
+    value: '::SIGNATURE_PSS\b'
+    name: RSA-PSS
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-phpseclib-oaep
+    type: regex
+    value: '::ENCRYPTION_OAEP\b'
+    name: RSA-OAEP
+    usage: encryption
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-phpseclib-pkcs1
+    type: regex
+    value: '::(?:SIGNATURE_PKCS1|ENCRYPTION_PKCS1)\b'
+    name: RSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-phpseclib-loader
+    type: regex
+    value: '\bPublicKeyLoader\s*::\s*load(?:PrivateKey)?\s*\('
+    name: PRIVATE-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-phpseclib-loader-public
+    type: regex
+    value: '\bPublicKeyLoader\s*::\s*loadPublicKey\s*\('
+    name: PUBLIC-KEY
+    assetType: key
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: php-phpseclib-loader-var
+    type: regex
+    value: '\$\w*(?:Key|key)Loader\s*::\s*load(?:PrivateKey|PublicKey)?\s*\('
+    name: PUBLIC-KEY
+    assetType: key
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.55
+
+  - signatureId: php-jose-quoted-alg
+    type: regex
+    value: '["\x27]((?:RS|PS)(?:256|384|512)|ES256K|ES(?:256|384|512))["\x27]'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: php-jose-quoted-eddsa
+    type: regex
+    value: '["\x27]EdDSA["\x27]'
+    name: EdDSA
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: php-curve-literal
+    type: regex
+    value: '["\x27](P-(?:256|384|521)|secp256k1|secp(?:256|384|521)r1|prime256v1|brainpoolP(?:256|384|512)r1)["\x27]'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: php-okp-signing-literal
+    type: regex
+    value: '["\x27](Ed25519|Ed448)["\x27]'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: php-okp-kx-literal
+    type: regex
+    value: '["\x27](X25519|X448)["\x27]'
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: php-curve-nistp256
+    type: regex
+    value: '["\x27]nistp256["\x27]'
+    name: P-256
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: php-curve-nistp384
+    type: regex
+    value: '["\x27]nistp384["\x27]'
+    name: P-384
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: php-curve-nistp521
+    type: regex
+    value: '["\x27]nistp521["\x27]'
+    name: P-521
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7
+
+  - signatureId: php-curve-legacy-ec
+    type: regex
+    value: '["\x27](?:secp192r1|secp224r1|prime192v1)["\x27]'
+    name: EC
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.7

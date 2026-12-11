@@ -16,6 +16,7 @@ var extLanguage = map[string]string{
 	".ipp": "cpp", ".inl": "cpp", ".tpp": "cpp",
 	".rs": "rust", ".rb": "ruby", ".swift": "swift", ".kt": "kotlin", ".kts": "kotlin",
 	".scala": "scala", ".sc": "scala", ".groovy": "groovy", ".cs": "csharp", ".php": "php",
+	".sh": "shell", ".bash": "shell", ".zsh": "shell", ".ksh": "shell",
 	// coverage-only languages (no rule packs yet)
 	".m": "objective-c", ".mm": "objective-cpp", ".pl": "perl", ".pm": "perl", ".dart": "dart",
 	".ex": "elixir", ".exs": "elixir", ".erl": "erlang", ".lua": "lua", ".hs": "haskell",

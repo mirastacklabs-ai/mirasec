@@ -1,0 +1,3 @@
+#!/bin/bash
+# extension-less script found by its shebang
+openssl dhparam -out dh.pem 2048 # mirasec:expect DH

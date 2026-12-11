@@ -2,7 +2,7 @@ name: certbot
 repo: certbot/certbot
 commit: 20544631bbcb6c1b76fc2673877a5bc3efa11809
 license: Apache-2.0
-extensions: [.py]
+extensions: [.py, .sh]
 expect:
   exitCode: 1
 dirs:
@@ -22,7 +22,8 @@ method:
     - '\b(SSL|ssl)\.[A-Za-z_]+|\bx509\.[A-Za-z_]+|public_key\(\)|\.sign\(|\.verify\(|\bec\.[A-Za-z_]+|\bpadding\.|\bhashes\.[A-Z]|load_pem_x509_csr|crypto\.[A-Za-z_]+\('
     - 'make_key\(|generate_key\(|JWK[A-Za-z]*|ComparableRSAKey|ComparableECKey|RS256|ES256|PS256|\bES(384|512)|\bRS(384|512)|jws\.|alg='
     - 'secp(256|384|521)|prime256|brainpool|["''](rsa|ecdsa|ed25519|RSA|ECDSA|EC)["'']|["'']X25519|MLKEM|ML-KEM'
-  candidates: 600
+    - 'openssl[[:space:]]+(genrsa|gendsa|genpkey|ecparam|dhparam|dsaparam|rsautl|pkeyutl|req)\b|-newkey|ssh-keygen|gpg (shell files: .sh/.bash/.zsh/.ksh and sh/bash shebang files; all scopes)'
+  candidates: 601
 decisions:
   - id: d-import
     match: 'lines starting with import or from ... import'
@@ -52,6 +53,10 @@ decisions:
     match: 'acme/__init__.py josepy re-export shim'
     verdict: not-a-site
     why: module aliasing, no algorithm
+  - {id: d-sh-keygen, match: 'openssl genrsa|gendsa|dhparam|dsaparam|ecparam, genpkey -algorithm <literal>, req ... -newkey <alg>', verdict: site, why: "shell openssl CLI key or parameter generation names a public-key algorithm (v0.1.5 shell pack, B.3(a)); anchored at the openssl line"}
+  - {id: d-sh-existing-key, match: 'openssl req -new|-x509 with -key, x509 -req, ca, pkcs8, rehash, asn1parse, dgst', verdict: not-a-site, why: "uses an existing key or processes a certificate; no algorithm is chosen on that line (not in the v0.1.5 shell API list)"}
+  - {id: d-sh-variable-alg, match: 'openssl genpkey -algorithm "${var}"', verdict: not-a-site, why: "algorithm chosen at run time by a shell variable; the shell pack lists literal algorithms only (R25 is not extended to shell: the variable may hold a PQC algorithm)"}
+  - {id: d-sh-nonopenssl, match: 'ssh-keygen, gpg, openssl sha256/rand (hash and RNG)', verdict: not-a-site, why: "not the openssl public-key CLI"}
 sites:
   - {path: acme/src/acme/challenges.py, line: 406, asset: "RS256", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "jose.RS256 default for the DNS/TLS-ALPN validation JWS algorithm"}
   - {path: acme/src/acme/client.py, line: 123, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_csr parses a CSR"}
@@ -115,6 +120,7 @@ sites:
   - {path: certbot/src/certbot/crypto_util.py, line: 639, asset: "X.509", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "load_pem_x509_certificate"}
   - {path: certbot/src/certbot/plugins/dns_test_common.py, line: 18, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "jose.JWKRSA.load of a test key (shipped helper, main scope)"}
   - {path: certbot/src/certbot/plugins/dns_test_common_lexicon.py, line: 30, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: main, heuristic: false, note: "jose.JWKRSA.load of a test key (shipped helper, main scope)"}
+  - {path: certbot/examples/generate-csr.sh, line: 20, asset: "RSA", class: signature, quantumVulnerable: true, pqcReady: false, scope: test, heuristic: false, decision: d-sh-keygen, note: "openssl req -newkey rsa:2048 (key on a continuation line, anchored at the openssl line)"}
 rejected:
   - {path: certbot/src/certbot/crypto_util.py, line: 271, why: "getattr(ec, name) curve lookup by variable, no literal or listed API"}
   - {path: acme/src/acme/crypto_util.py, line: 140, why: "CSR builder .sign(), same statement chain as the builder site at 122"}

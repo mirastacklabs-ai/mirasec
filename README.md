@@ -266,11 +266,13 @@ Excluded files are not scanned and do not count towards coverage. A user exclusi
 | Code | Meaning |
 |---|---|
 | 0 | Complete scan, no quantum-vulnerable findings |
-| 1 | Quantum-vulnerable findings (any scope: main, test or vendored) |
+| 1 | Quantum-vulnerable findings (any scope: main, test or vendored; with `--fail-on main`, main scope only) |
 | 2 | Usage error, failed scan or timeout |
 | 3 | `incomplete`: no vulnerable findings, but a language with crypto-relevant files has no public-key rules, or matches were dropped at the scan caps |
 
 The second line of the summary on stderr is `result: vulnerable | incomplete | no-vulnerable-findings` and lists coverage per language, so a clean exit code is never reported when mirasec had no rules for your code. Treat exit 3 as "not checked", not as "clean". See [Limitations](#limitations).
+
+`--fail-on main` (source scans; default `any`) makes only vulnerable findings in main scope exit 1. Findings in test and vendored paths are still reported in the output; with none in main scope the exit is 0, or 3 if coverage is incomplete. Endpoint findings have no scope, so `scan endpoint` rejects `--fail-on main`.
 
 That makes it usable as a CI gate:
 
@@ -363,11 +365,11 @@ The full CBOM for this fixture is in [docs/examples/cbom-cryptoapp.json](docs/ex
 ## Limitations
 
 - **Coverage is per language, and mirasec says so.** Public-key rules exist for the languages listed in the coverage section of every result (CLI summary, CBOM property `mirasec:coverage`, SARIF `run.properties.coverage`, MCP `coverage`). A language with crypto-relevant files and no public-key rules makes the result `incomplete` (exit 3), never `no-vulnerable-findings`.
-- **Languages without public-key rules** (reported as `not-covered`): Ruby, PHP, C#, Swift, and any other language not in the covered list (C, C++, Go, Java and the JVM family, Python, JavaScript/TypeScript, Rust). Shell scripts are not a coverage language yet.
+- **Languages with public-key rules:** C, C++, Go, Java and the JVM family, Python, JavaScript/TypeScript, Rust, Ruby, PHP, C#, Swift, and shell scripts (`openssl` and `ssh-keygen` calls). Every other language with crypto-relevant files is reported as `not-covered`. Every language that has a rule pack is always scanned; a `source_code_languages` list in mirasec's config can only add languages, and a list that omits a covered language logs a warning.
 - **TLS cipher-suite strings are not detected in source.** Cipher-suite lists such as `ECDHE-RSA-AES256-GCM-SHA384`, Go `tls.TLS_*` constants and OpenSSL `SSL_CTX_set_cipher_list` arguments are not sites. Only key-exchange group lists, context creation, certificate and key loads are. Cipher suites are reported for live endpoints by `scan endpoint`, from the handshake.
 - **A bare TLS group-name literal outside TLS** (for example `"P-256"` or `"X25519"` passed to `EVP_PKEY_Q_keygen` or `EVP_PKEY_CTX_new_from_name`, or a curve-name table) also yields a `TLS-KEX-CLASSICAL` protocol asset on that line.
-- **SM2** (`EVP_PKEY_SM2`) is not detected in v0.1.2.
-- **Not detected in v0.1.2:** algorithms chosen at runtime from config files or flags (reported as configurable where the API is visible), data flow through variables and constants defined in other files, and compiled code or closed binaries. Manifest-level library detection is a hint only. Shell scripts that call the `openssl` CLI are a roadmap item.
+- **SM2** (`EVP_PKEY_SM2`, `NID_sm2`, `SM2_sign`/`SM2_verify`/`SM2_encrypt`/`SM2_decrypt`, GmSSL 3 `sm2_*` functions, `"SM2"` names) is detected in C and C++ since v0.1.5, as a quantum-vulnerable ECC algorithm (P0, like ECDSA).
+- **Not detected:** algorithms chosen at runtime from config files or flags (reported as configurable where the API is visible), data flow through variables and constants defined in other files, and compiled code or closed binaries. Manifest-level library detection is a hint only. Shell scripts are covered for `openssl` key and parameter generation (`genrsa`, `gendsa`, `dsaparam`, `dhparam`, `ecparam`, `genpkey -algorithm <literal>`, `req -newkey`), signing keys (`req -x509 -key`, `x509 -signkey`), `rsautl`, and `ssh-keygen -t`; `pkeyutl`, `dgst -sign` and `ssh-keygen` without `-t` are reported as heuristics. See [signatures](docs/signatures.md#shell-scripts) for what shell scanning cannot see.
 - **Detection is rule-based.** Source detection uses regex and manifest rules, not data-flow analysis. Expect false positives and misses. An absence of findings is not proof that code is safe.
 - Source scans find crypto that is visible in code and manifests. They do not produce a full software bill of materials.
 - Live progress events are per process. With several `serve` instances sharing one MariaDB database, an instance that did not run the scan reads its events from the database.

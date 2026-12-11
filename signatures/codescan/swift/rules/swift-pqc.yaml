@@ -1,0 +1,84 @@
+signatureId: swift-pqc
+version: "0.1.5"
+language: swift
+description: Post-quantum types of CryptoKit and swift-crypto (MLKEM768, MLKEM1024, XWingMLKEM768X25519, MLDSA44/65/87) and ML-DSA / ML-KEM name literals. These are PQC-ready, not vulnerable.
+tags: [crypto, swift, public-key, post-quantum]
+prefilter: ["MLKEM", "MLDSA", "ML-DSA", "ML-KEM", "XWing"]
+patterns:
+  - signatureId: swift-xwing-key
+    type: regex
+    value: '\bXWingMLKEM768X25519\.(?:PrivateKey|PublicKey)\s*\('
+    name: X25519MLKEM768
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: swift-mlkem768-key
+    type: regex
+    value: '\bMLKEM768\.(?:PrivateKey|PublicKey)\s*\('
+    name: MLKEM768
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: swift-mlkem1024-key
+    type: regex
+    value: '\bMLKEM1024\.(?:PrivateKey|PublicKey)\s*\('
+    name: MLKEM1024
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: swift-mldsa44-key
+    type: regex
+    value: '\bMLDSA44(?:\.(?:PrivateKey|PublicKey)|PrivateKey|PublicKey)\s*\('
+    name: ML-DSA-44
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: swift-mldsa65-key
+    type: regex
+    value: '\bMLDSA65(?:\.(?:PrivateKey|PublicKey)|PrivateKey|PublicKey)\s*\('
+    name: ML-DSA-65
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: swift-mldsa87-key
+    type: regex
+    value: '\bMLDSA87(?:\.(?:PrivateKey|PublicKey)|PrivateKey|PublicKey)\s*\('
+    name: ML-DSA-87
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.9
+
+  - signatureId: swift-mldsa-name
+    type: regex
+    value: '"(ML-DSA-(?:44|65|87))"'
+    usage: signature
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85
+
+  - signatureId: swift-mlkem-name
+    type: regex
+    value: '"(ML-KEM-(?:768|1024))"'
+    usage: key_exchange
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.85

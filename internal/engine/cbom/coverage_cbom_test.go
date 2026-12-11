@@ -72,7 +72,7 @@ func TestCBOM_UncoveredHasIncompleteCoverageAndResult(t *testing.T) {
 	if err := json.Unmarshal([]byte(p["mirasec:coverage"]), &cov); err != nil {
 		t.Fatalf("mirasec:coverage: %v (%q)", err, p["mirasec:coverage"])
 	}
-	if cov.Overall != "incomplete" || len(cov.Reasons) == 0 || cov.Reasons[0] != "ruby: 1 crypto-relevant files, no public-key rules" {
+	if cov.Overall != "incomplete" || len(cov.Reasons) == 0 || cov.Reasons[0] != "lua: 1 crypto-relevant files, no public-key rules" {
 		t.Fatalf("coverage = %+v", cov)
 	}
 	var qr struct{ Score string }

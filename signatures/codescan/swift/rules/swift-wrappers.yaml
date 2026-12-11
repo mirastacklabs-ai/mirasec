@@ -1,0 +1,83 @@
+signatureId: swift-wrappers
+version: "0.1.5"
+language: swift
+description: Heuristic tier. Wrappers named after the algorithm in vapor/jwt-kit style libraries (Insecure.RSA keys, EdDSA keys, ES256/384/512 keys, RSASigner/ECDSASigner/EdDSASigner and the add(rsa|pss|ecdsa|eddsa:) key-collection calls). Declarations, stored properties, casts and parameter labels do not match because every pattern needs the call parenthesis.
+tags: [crypto, swift, public-key]
+prefilter: ["Insecure.RSA", "RSASigner", "ECDSASigner", "EdDSASigner", "EdDSA.", "ES256", "ES384", "ES512", ".add("]
+patterns:
+  - signatureId: swift-wrapper-rsa
+    type: regex
+    value: '\b(?:Insecure\.RSA\.(?:PrivateKey|PublicKey)|RSASigner)\s*\('
+    name: RSA
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: swift-wrapper-ecdsa
+    type: regex
+    value: '\b(?:ES(?:256|384|512)(?:PrivateKey|PublicKey)|ECDSASigner)\s*\('
+    name: ECDSA
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: swift-wrapper-eddsa
+    type: regex
+    value: '\b(?:EdDSA\.(?:PrivateKey|PublicKey)|EdDSASigner)\s*\('
+    name: EdDSA
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: swift-wrapper-add-rsa
+    type: regex
+    value: '\.add\(\s*rsa\s*:'
+    name: RSA
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: swift-wrapper-add-pss
+    type: regex
+    value: '\.add\(\s*pss\s*:'
+    name: RSA-PSS
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: swift-wrapper-add-ecdsa
+    type: regex
+    value: '\.add\(\s*ecdsa\s*:'
+    name: ECDSA
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
+
+  - signatureId: swift-wrapper-add-eddsa
+    type: regex
+    value: '\.add\(\s*eddsa\s*:'
+    name: EdDSA
+    usage: signature
+    heuristic: true
+    scope: file
+    evidence:
+      snippetLines: 2
+    confidence: 0.6
