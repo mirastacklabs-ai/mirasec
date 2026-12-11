@@ -17,8 +17,10 @@ import (
 	apidocs "github.com/mirastacklabs-ai/mirasec/api"
 	api "github.com/mirastacklabs-ai/mirasec/internal/api"
 	"github.com/mirastacklabs-ai/mirasec/internal/app"
+	"github.com/mirastacklabs-ai/mirasec/internal/config"
 	"github.com/mirastacklabs-ai/mirasec/internal/logging"
 	"github.com/mirastacklabs-ai/mirasec/internal/scan"
+	gitscan "github.com/mirastacklabs-ai/mirasec/internal/scan/git"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	httpSwagger "github.com/swaggo/http-swagger"
 )
@@ -94,6 +96,7 @@ func runServe(ctx context.Context, args []string, _, stderr io.Writer) int {
 	addr := fs.String("addr", "", "listen address (default 127.0.0.1:$MIRASEC_PORT, else server.port from config, else 127.0.0.1:8020)")
 	var allowedHosts stringList
 	fs.Var(&allowedHosts, "allowed-host", "extra Host header name to accept (repeatable); on a non-loopback --addr only the bind host and these are accepted")
+	allowPrivateGit := fs.Bool("allow-private-git-hosts", false, "on a non-loopback --addr, accept ssh git URLs and private/loopback/link-local git hosts (default: rejected; config server.allow_private_git_hosts)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -107,7 +110,14 @@ func runServe(ctx context.Context, args []string, _, stderr io.Writer) int {
 	if l := logging.InitLogger(); l != nil {
 		defer func() { _ = l.Sync() }()
 	}
-	a, err := cf.newApp(ctx, scan.DispatchQueue)
+	opts := cf.options(scan.DispatchQueue)
+	// The git host policy is decided from the flags and the resolved config
+	// inside app.New, which applies it (clone-time checks, restricted go-git
+	// transports) before any scan worker starts and never undoes it.
+	opts.GitPolicy = func(cfg config.Config) gitscan.Policy {
+		return serveGitPolicy(*addr, *allowPrivateGit, cfg)
+	}
+	a, err := app.New(ctx, opts)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "mirasec serve: %v\n", err)
 		return 2
@@ -115,7 +125,11 @@ func runServe(ctx context.Context, args []string, _, stderr io.Writer) int {
 	// Close stops the scan workers and waits for running jobs (pm.Stop)
 	// before the process exits.
 	defer func() { _ = a.Close() }()
-	if err := serveHTTP(ctx, a, resolveServeAddr(*addr, a.Config.Server.Port), []string(allowedHosts), stderr, nil); err != nil {
+	if *allowPrivateGit {
+		a.Config.Server.AllowPrivateGitHosts = true
+	}
+	listen := resolveServeAddr(*addr, a.Config.Server.Port)
+	if err := serveHTTP(ctx, a, listen, []string(allowedHosts), stderr, nil); err != nil {
 		_, _ = fmt.Fprintf(stderr, "mirasec serve: %v\n", err)
 		return 1
 	}
@@ -175,12 +189,16 @@ func isLoopbackHost(host string) bool {
 // newServeMux wires the HTTP API. There are no network-scan routes in v0.1 and
 // no route accepts a local filesystem path.
 func newServeMux(a *app.App) http.Handler {
+	return newServeMuxWithPolicy(a, api.GitPolicy{})
+}
+
+func newServeMuxWithPolicy(a *app.App, gitPolicy api.GitPolicy) http.Handler {
 	ws := a.Store
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api", api.HealthHandler)
 	mux.Handle("/metrics", promhttp.Handler())
 
-	mux.HandleFunc("POST /api/v1/scan", api.MakeScanHandler(a.PM))
+	mux.HandleFunc("POST /api/v1/scan", api.MakeScanHandlerWithPolicy(a.PM, gitPolicy))
 	mux.HandleFunc("POST /api/v1/scan/endpoint", api.MakeEndpointScanHandler(a.PM, ws))
 	mux.HandleFunc("GET /api/v1/scan/list", api.MakeListScanJobsHandler(ws))
 	mux.HandleFunc("GET /api/v1/scan/{scanId}", api.MakeScanStatusHandler(ws))

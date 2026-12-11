@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	gitscan "github.com/mirastacklabs-ai/mirasec/internal/scan/git"
 )
 
 // scpForm matches the scp-like git syntax user@host:path (not a local path).
@@ -32,3 +34,10 @@ func validGitURL(s string) bool {
 	}
 	return u.Scheme == "https" || u.Scheme == "ssh"
 }
+
+// GitPolicy is the git host policy applied after validGitURL. It is the same
+// type, and the same Check, that the clone runs right before any network
+// access (internal/scan/git), so the request-time 400 and the clone-time
+// refusal share one implementation. The zero value allows everything
+// validGitURL allows (loopback serve).
+type GitPolicy = gitscan.Policy

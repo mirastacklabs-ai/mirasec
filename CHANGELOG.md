@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.1.4
+
+### Security
+
+- **`serve` on a non-loopback address limits git clones.** Unless `--allow-private-git-hosts` (config `server.allow_private_git_hosts`) is set, scan requests accept only `https` git URLs whose host resolves to public addresses; `ssh://`, scp-form, `http`, `git://`, `file://` and local paths are refused. The policy is enforced again when the clone runs: every connection is vetted at dial time (so redirects and DNS rebinding to private addresses fail), proxies are not used, and the other go-git transports are disabled for the process. Loopback `serve`, the CLI and `mirasec mcp` are unchanged. Endpoint (TLS) scans still reach any host the server can reach; restrict who can call a non-loopback `serve` (see `docs/setup.md`).
+- **Queue mode: a claim token fences each job.** A worker whose job was re-queued after its lease expired can no longer heartbeat, record an error or finish the job another worker now owns. Existing SQLite and MariaDB databases are migrated in place.
+- **CRL checks** (not yet wired into scans) verify the CRL signature against the issuer, its `thisUpdate`/`nextUpdate` window (5 minutes of clock skew) and the PEM block type.
+
+### Added
+
+- **Ignore lists for source scans:** repeatable `--exclude-dir <name>` and `--exclude-ext <.ext>` on `mirasec scan source`, and `scan.excludeDirs` / `scan.excludeExts` in mirasec's own config (never a file in the scanned tree). Exclusions never make a scan look clean silently: skipped files are listed in the CBOM (`mirasec:walk.skippedExcluded`, `mirasec:scan.excludeDirs`, `mirasec:scan.excludeExts`), SARIF (`run.properties.exclusions`), the CLI summary and the coverage reasons that `get_quantum_readiness` returns. An exclusion that matched nothing is warned about.
+- **Truncation reporting:** one log line per scan instead of one warning per capped pattern; SARIF `run.properties.truncation` and CBOM `mirasec:walk.truncatedPatterns` / `mirasec:walk.truncatedFiles`.
+
+### Changed
+
+- `mirasec:walk.files` no longer counts files the built-in skips drop (Markdown/reStructuredText, `.github`, `.gitlab`); they are counted in the new `mirasec:walk.skippedBuiltin`. What is scanned is unchanged.
+- The retired `manifest-gradle-gav` signature is purged only while it is exactly the one v0.1.0 shipped, so an edited copy is kept, and the purge no longer runs on every start.
+- Removed dead code (`internal/signatures/endpoint_matcher.go`) and six Java `import` rules that could never match.
+- The per-file line index is built only for files with a match.
+
+Detection results are unchanged: the benchmark gives the same sites on all 8 repositories.
+
 ## v0.1.3
 
 ### Fixed

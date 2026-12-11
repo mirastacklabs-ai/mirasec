@@ -251,6 +251,16 @@ mirasec scan endpoint example.com:443 --out cbom.json
 
 Add `--profile <id>` to show each finding's migration deadline under a jurisdiction (`nist-ir8547`, `us-eo14412`, `uk-ncsc`, `eu`, `ca-cccs`). The dates and quotes are in [docs/deadlines.md](docs/deadlines.md).
 
+Skip more of a source tree with `--exclude-dir <name>` and `--exclude-ext <.ext>` (both repeatable; a name is exact and case-sensitive, with no glob patterns, and matches a directory at any depth; an extension is a case-insensitive file-name suffix such as `.pb.go`). They add to the built-in skips (`.git`, `.github`, `node_modules`, `build`, `dist`, `target`, virtualenvs and similar, plus `.md`, `.markdown`, `.rst` files). The same lists can be set for every scan, including the MCP `scan_source` tool and the HTTP API, in mirasec's own config file (`<data-dir>/config.yaml` or `--config`), never in a file inside the scanned tree:
+
+```yaml
+scan:
+  excludeDirs: [generated, third_party]
+  excludeExts: [.pb.go, .min.js]
+```
+
+Excluded files are not scanned and do not count towards coverage. A user exclusion does not make the scan `incomplete`, but it is always shown: the stderr summary, a `Coverage.Reasons` entry (also in MCP `get_quantum_readiness`), SARIF `run.properties.exclusions` (`dirs`, `exts`, `skippedFiles`) and the CBOM properties `mirasec:scan.excludeDirs`, `mirasec:scan.excludeExts` and `mirasec:walk.skippedExcluded`. An entry that matched nothing is reported as well, and mirasec warns when the config file lies inside the scanned tree. When a pattern hits the 200-matches-per-file cap, one log line per scan reports the count and a few `file:signature` examples; the SARIF `run.properties.truncation` (`patterns`, `files`, `droppedMatches`) carries the same totals when matches were dropped, as do the CBOM properties `mirasec:walk.truncatedPatterns` and `mirasec:walk.truncatedFiles` (one pair per file and signature).
+
 `mirasec scan` runs one scan in-process and writes the CBOM JSON to `--out`, or to stdout if `--out` is not given. A short summary goes to stderr. Exit codes:
 
 | Code | Meaning |
@@ -271,7 +281,7 @@ npx -y mirasec scan source . --out cbom.json   # a non-zero exit fails the CI st
 Other commands:
 
 - `mirasec mcp [--data-dir DIR]`: the stdio MCP server.
-- `mirasec serve [--config FILE] [--addr 127.0.0.1:8020] [--allowed-host NAME]...`: the HTTP API. It binds to `127.0.0.1` by default and has no authentication; it warns if you bind a non-loopback address. See Limitations for the request guard and `--allowed-host`.
+- `mirasec serve [--config FILE] [--addr 127.0.0.1:8020] [--allowed-host NAME]... [--allow-private-git-hosts]`: the HTTP API. It binds to `127.0.0.1` by default and has no authentication; it warns if you bind a non-loopback address. See Limitations for the request guard and `--allowed-host`.
 - `mirasec version`: version, commit and build date.
 
 Scan data is stored in SQLite under the data directory. The directory is chosen in this order: `--data-dir`, `$MIRASEC_DATA_DIR`, `${CLAUDE_PLUGIN_DATA}`, then the user cache directory plus `mirasec`. MariaDB is opt-in (config file only) and experimental in v0.1.
@@ -363,7 +373,7 @@ The full CBOM for this fixture is in [docs/examples/cbom-cryptoapp.json](docs/ex
 - Live progress events are per process. With several `serve` instances sharing one MariaDB database, an instance that did not run the scan reads its events from the database.
 - `mirasec serve` has no authentication. It binds to `127.0.0.1` by default and warns on any other address. Only bind it elsewhere on a network you trust.
 - `serve` accepts only `https://`, `ssh://` and `git@` git URLs, but it can still reach internal hosts such as `https://localhost`. Who may call the API, and so which hosts it may reach, is the operator's responsibility.
-- `serve` guards every route against browser attacks (CSRF and DNS rebinding). The `Host` header must be `localhost`, `127.0.0.1` or `[::1]` on a loopback bind (421 otherwise). On a non-loopback bind only the bind host and the names you pass with `--allowed-host` (repeatable) are accepted, so behind a proxy or in Docker add every name clients use. A request with an `Origin` header that is not same-origin is refused (403). `POST`, `PUT`, `PATCH` and `DELETE` need `Content-Type: application/json` (415). `curl` and other non-browser clients are unaffected as long as they send that header. Server-Sent Events (`GET .../events`) work as before.
+- `serve` guards every route against browser attacks (CSRF and DNS rebinding). The `Host` header must be `localhost`, `127.0.0.1` or `[::1]` on a loopback bind (421 otherwise). On a non-loopback bind only the bind host and the names you pass with `--allowed-host` (repeatable) are accepted, so behind a proxy or in Docker add every name clients use. A request with an `Origin` header that is not same-origin is refused (403). `POST`, `PUT`, `PATCH` and `DELETE` need `Content-Type: application/json` (415). `curl` and other non-browser clients are unaffected as long as they send that header. Server-Sent Events (`GET .../events`) work as before. On a non-loopback bind, `POST /api/v1/scan` also refuses `ssh://`/scp-form git URLs and hosts that are, or resolve to, private, loopback, link-local or special-use addresses (400); `--allow-private-git-hosts` (config `server.allow_private_git_hosts`) lifts that. The same policy is enforced again when a queued job is cloned, queued local-path jobs are failed (no server-filesystem reads), and go-git's ssh, git, file and http transports are disabled in such a `serve` process. Endpoint scans (`POST /api/v1/scan/endpoint`) dial any host:port a client supplies, so a non-loopback `serve` lets clients probe hosts the server can reach: use `--allowed-host`, a firewall or an authenticating proxy. A queue worker that loses its lease can still persist engine results for at most lease/3 before it stops (terminal status is fenced). See [docs/setup.md](docs/setup.md).
 - git URLs with credentials (`https://user:token@host/...`) are rejected, so tokens never reach logs or the scan list. `ssh://` and `git@host:path` URLs use the SSH agent of the user running mirasec, so a caller of `serve` (or an MCP client) can clone anything those keys reach. Treat `serve` as a tool for trusted callers only.
 - Queue mode of `serve` (several instances on one MariaDB) is at-least-once: after a crash or a stalled lease a scan can run again, and a job can be picked up by two workers in rare races. Results are idempotent per scan id, but a scan can be repeated.
 - MariaDB storage is opt-in and experimental in v0.1. SQLite is the default and the tested path.

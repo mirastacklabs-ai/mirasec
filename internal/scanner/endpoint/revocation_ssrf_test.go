@@ -79,7 +79,7 @@ func TestCheckCRL_RefusesLoopbackAndNonHTTP(t *testing.T) {
 	leaf := leafWith(t)
 	leaf.CRLDistributionPoints = []string{srv.URL, "ldap://example.com/crl", "file:///etc/passwd"}
 	det := &EndpointDetector{timeout: 2 * time.Second}
-	res, err := det.CheckCRLDistributionPoints(context.Background(), leaf)
+	res, err := det.CheckCRLDistributionPoints(context.Background(), leaf, nil)
 	if err != nil || len(res) != 3 {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
@@ -108,7 +108,7 @@ func TestCheckCRL_RedirectCapAndScheme(t *testing.T) {
 	leaf := leafWith(t)
 	leaf.CRLDistributionPoints = []string{srv.URL + "/loop", srv.URL + "/ftp"}
 	det := &EndpointDetector{timeout: 2 * time.Second, revocationDial: allowLocalDial}
-	res, _ := det.CheckCRLDistributionPoints(context.Background(), leaf)
+	res, _ := det.CheckCRLDistributionPoints(context.Background(), leaf, nil)
 	if res[0].Fetched || !strings.Contains(res[0].FetchErr, "redirect") {
 		t.Fatalf("redirect loop not capped: %+v", res[0])
 	}
@@ -165,14 +165,14 @@ func TestCheckCRL_BodyCapped(t *testing.T) {
 	leaf.CRLDistributionPoints = []string{srv.URL}
 	det := &EndpointDetector{timeout: 2 * time.Second, revocationDial: allowLocalDial}
 
-	res, _ := det.CheckCRLDistributionPoints(context.Background(), leaf)
+	res, _ := det.CheckCRLDistributionPoints(context.Background(), leaf, ca)
 	if res[0].FetchErr != "" {
 		t.Fatalf("uncapped CRL should parse: %+v", res[0])
 	}
 	old := maxCRLBytes
 	maxCRLBytes = 16
 	defer func() { maxCRLBytes = old }()
-	res, _ = det.CheckCRLDistributionPoints(context.Background(), leaf)
+	res, _ = det.CheckCRLDistributionPoints(context.Background(), leaf, ca)
 	if !strings.Contains(res[0].FetchErr, "failed parse CRL") {
 		t.Fatalf("truncated CRL must fail to parse: %+v", res[0])
 	}

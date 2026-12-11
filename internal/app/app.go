@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/mirastacklabs-ai/mirasec/internal/engine/cbom"
 	"github.com/mirastacklabs-ai/mirasec/internal/logging"
 	"github.com/mirastacklabs-ai/mirasec/internal/scan"
+	gitscan "github.com/mirastacklabs-ai/mirasec/internal/scan/git"
 	"github.com/mirastacklabs-ai/mirasec/internal/scanner/endpoint"
 	"github.com/mirastacklabs-ai/mirasec/internal/signatures"
 	"github.com/mirastacklabs-ai/mirasec/internal/store"
@@ -29,8 +31,40 @@ import (
 	sigfs "github.com/mirastacklabs-ai/mirasec/signatures"
 )
 
-// retiredSignatureIDs are codescan signatures removed from the embedded set.
-var retiredSignatureIDs = []string{"manifest-gradle-gav"}
+// retiredSignatures are codescan signatures removed from the embedded set. A
+// stored signature is purged only while it still equals what the embedded set
+// shipped (isOurs); a user's signature that reuses the id is kept.
+var retiredSignatures = map[string]func(store.Signature) bool{
+	"manifest-gradle-gav": func(s store.Signature) bool {
+		// the row v0.1.0 seeded; TestRetiredPredicate_MatchesGoldenRow ties this to the shipped file
+		return s.Version == "" && s.Priority == 7 &&
+			s.Description == "Detect Gradle/Maven GAV-like entries in manifests/build files" &&
+			strings.Join(s.Tags, ",") == "manifest,gav" &&
+			s.PatternsJSON == gradleGAVPatterns
+	},
+}
+
+// gradleGAVPatterns is the stored patterns JSON of the shipped manifest-gradle-gav.
+const gradleGAVPatterns = `[{"signatureId":"gradle-gav-1","type":"manifest","value":"group:"},{"signatureId":"pom-gav-1","type":"manifest","value":"\u003cgroupId\u003e"}]`
+
+// purgeRetiredSignatures removes retired embedded signatures from data dirs of
+// older versions. The store has no metadata table to record "purge ran", so the
+// content check is the guard: once purged, nothing matches and no delete runs.
+func purgeRetiredSignatures(ctx context.Context, st store.Store) {
+	for id, isOurs := range retiredSignatures {
+		sig, err := st.GetSignature(ctx, id)
+		if err != nil {
+			logging.Logger.Warnw("look up retired signature", "id", id, "error", err)
+			continue
+		}
+		if sig == nil || !isOurs(*sig) {
+			continue
+		}
+		if err := st.DeleteSignature(ctx, id); err != nil {
+			logging.Logger.Warnw("delete retired signature", "id", id, "error", err)
+		}
+	}
+}
 
 // pageSize is the page used when draining paged store listings.
 const pageSize = 500
@@ -45,23 +79,33 @@ type Options struct {
 	// SignaturesDir, when set (or via signatures.base_dir), overrides the
 	// embedded signatures with a directory holding codescan/ and endpointscan/.
 	SignaturesDir string
+	// ExcludeDirs and ExcludeExts add to scan.excludeDirs / scan.excludeExts
+	// of the config (the CLI's --exclude-dir and --exclude-ext).
+	ExcludeDirs, ExcludeExts []string
 	// Dispatch selects inline execution (mcp, scan) or the SQL queue (serve).
 	Dispatch scan.Dispatch
+	// GitPolicy, if set, decides the process's git host policy from the
+	// resolved config. New applies it (clone-time checks, restricted go-git
+	// transports) before any scan worker starts. Nil means unrestricted.
+	GitPolicy func(config.Config) gitscan.Policy
 }
 
 // App wires the store, bus, process manager and engines of one process.
 type App struct {
-	Config config.Config
-	Store  store.Store
-	Bus    *bus.Bus
-	PM     *scan.ProcessManager
-	Cache  cache.CacheClient // in-memory cache shared with the engines (used by the HTTP CBOM upload handler)
+	// ConfigFile is the config file in use, empty when running on defaults.
+	ConfigFile string
+	Config     config.Config
+	Store      store.Store
+	Bus        *bus.Bus
+	PM         *scan.ProcessManager
+	Cache      cache.CacheClient // in-memory cache shared with the engines (used by the HTTP CBOM upload handler)
 
-	eng     engine.Engine
-	pool    *endpoint.TLSConnPool
-	cancel  context.CancelFunc
-	workers sync.WaitGroup
-	once    sync.Once
+	gitPolicy gitscan.Policy
+	eng       engine.Engine
+	pool      *endpoint.TLSConnPool
+	cancel    context.CancelFunc
+	workers   sync.WaitGroup
+	once      sync.Once
 }
 
 // New opens the store, seeds signatures and starts the process manager (and,
@@ -81,6 +125,13 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	exDirs, exExts, err := config.NormalizeExcludes(
+		append(append([]string(nil), cfg.Scan.ExcludeDirs...), opts.ExcludeDirs...),
+		append(append([]string(nil), cfg.Scan.ExcludeExts...), opts.ExcludeExts...))
+	if err != nil {
+		return nil, err
+	}
+	cfg.Scan.ExcludeDirs, cfg.Scan.ExcludeExts = exDirs, exExts
 	if cfg.Storage.NormalizedDriver() == "sqlite" && cfg.Storage.SQLite.Path == "" {
 		cfg.Storage.SQLite.Path = filepath.Join(dataDir, "mirasec.db")
 	}
@@ -89,7 +140,10 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
 	}
-	a := &App{Config: cfg, Store: st}
+	a := &App{Config: cfg, Store: st, ConfigFile: cfgPath}
+	if opts.GitPolicy != nil {
+		a.gitPolicy = opts.GitPolicy(cfg)
+	}
 	ok := false
 	defer func() {
 		if !ok {
@@ -125,11 +179,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	}
 	if sigDir == "" {
 		// signatures retired from the embedded set must not survive in data dirs of older versions
-		for _, id := range retiredSignatureIDs {
-			if err := st.DeleteSignature(ctx, id); err != nil {
-				logging.Logger.Warnw("delete retired signature", "id", id, "error", err)
-			}
-		}
+		purgeRetiredSignatures(ctx, st)
 	}
 	if err := signatures.LoadQuantumSignatures(ctx, st); err != nil {
 		logging.Logger.Errorw("load quantum signatures; using hardcoded fallback", "error", err)
@@ -146,7 +196,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.Bus = bus.New(st.AppendEvent, 0)
 	memCache := cache.NewMemory(5*time.Minute, 10000)
 	a.Cache = memCache
-	a.eng = cbom.New(st, memCache, cfg.Quantum.PolicyPath)
+	a.eng = cbom.New(st, memCache, cfg.Quantum.PolicyPath, cbom.WithIgnores(cfg.Scan.ExcludeDirs, cfg.Scan.ExcludeExts), cbom.WithGitPolicy(a.gitPolicy))
 	a.PM = scan.NewProcessManager(a.eng, st, a.Bus, opts.Dispatch)
 	a.PM.SetLease(cfg.Storage.JobQueue.ClaimLease()) // every mode, so heartbeats match the lease
 	det := endpoint.NewEndpointDetector(st)
@@ -154,6 +204,10 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.pool = endpoint.NewTLSConnPool(10, 30*time.Second)
 	det.SetConnPool(a.pool)
 	a.PM.SetEndpointDetector(det)
+
+	// go-git's transports are process-global: restrict them before anything
+	// can clone, and never undo it (the process exits with the server).
+	gitscan.InstallRestrictedTransports(a.gitPolicy)
 
 	runCtx, cancel := context.WithCancel(ctx)
 	a.cancel = cancel
@@ -186,6 +240,9 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	ok = true
 	return a, nil
 }
+
+// GitPolicy returns the git host policy this App enforces on every clone.
+func (a *App) GitPolicy() gitscan.Policy { return a.gitPolicy }
 
 func fileExists(p string) bool {
 	fi, err := os.Stat(p)

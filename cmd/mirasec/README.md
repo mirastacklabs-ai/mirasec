@@ -17,6 +17,7 @@ MIRASEC_PORT=9000 go run ./cmd/mirasec serve
 # Containers only: the API has NO authentication, so publish the port on 127.0.0.1 only.
 # A non-loopback bind accepts just the bind host plus --allowed-host names.
 go run ./cmd/mirasec serve --addr 0.0.0.0:8020 --allowed-host localhost
+# ...and then rejects ssh and private/special-use git hosts unless --allow-private-git-hosts is given.
 ```
 
 Notes:

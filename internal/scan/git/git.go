@@ -36,6 +36,9 @@ type CloneOptions struct {
 	Timeout time.Duration
 	// MaxBytes caps the clone's size on disk; DefaultMaxCloneBytes when zero.
 	MaxBytes int64
+	// Policy is the process's git host policy, checked before any network
+	// access. The zero value (CLI, MCP, loopback serve) allows every URL.
+	Policy Policy
 }
 
 // CloneResult reports what was actually cloned.
@@ -73,7 +76,16 @@ func dirSize(root string) int64 {
 
 // Clone makes a shallow (depth 1), single-branch clone without submodules or
 // tags, bounded by a timeout and a size cap. The checked-out branch is returned.
+//
+// opts.Policy is enforced first, before the destination is touched or any
+// network is used: a restrictive policy refuses everything but https to
+// public hosts, whatever path the URL took to reach this clone (the API, the
+// queue, another instance sharing the database).
 func (g *gitService) Clone(ctx context.Context, repoURL string, creds *Credentials, dest string, opts CloneOptions) (CloneResult, error) {
+	if err := opts.Policy.Check(ctx, repoURL); err != nil {
+		logging.Logger.Warnw("git clone refused by host policy", "repo", repoURL, "error", err)
+		return CloneResult{}, err
+	}
 	// Ensure destination directory exists (go-git requires non-existing dest or empty).
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return CloneResult{}, err

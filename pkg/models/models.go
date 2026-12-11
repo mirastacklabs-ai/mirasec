@@ -64,6 +64,9 @@ type ScanJob struct {
 	StartedAt         *time.Time     `json:"startedAt,omitempty"`
 	FinishedAt        *time.Time     `json:"finishedAt,omitempty"`
 	Metadata          map[string]any `json:"metadata,omitempty"`
+	// ClaimToken proves ownership of a queue claim. It is set only on the job
+	// returned by ClaimPendingScanJob and is never serialised.
+	ClaimToken string `json:"-"`
 }
 
 // ProgressEvent describes a scan progression message.

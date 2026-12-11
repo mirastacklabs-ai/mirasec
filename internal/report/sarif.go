@@ -49,6 +49,27 @@ type Options struct {
 	// run properties; Coverage is any JSON-encodable coverage report.
 	Result   string
 	Coverage any
+	// Truncation, when it records dropped matches, becomes run.properties.truncation.
+	Truncation *Truncation
+	// Exclusions, when it lists a user directory or extension, becomes
+	// run.properties.exclusions.
+	Exclusions *Exclusions
+}
+
+// Exclusions records the user's own ignore lists and how many files they
+// skipped. The scan stays complete: the exclusion is deliberate, but visible.
+type Exclusions struct {
+	Dirs         []string `json:"dirs"`
+	Exts         []string `json:"exts"`
+	SkippedFiles int      `json:"skippedFiles"`
+}
+
+// Truncation summarises matches a source scan dropped at the per-file cap or
+// the per-scan cap: (pattern, file) pairs capped, distinct files, matches lost.
+type Truncation struct {
+	Patterns       int `json:"patterns"`
+	Files          int `json:"files"`
+	DroppedMatches int `json:"droppedMatches"`
 }
 
 const (
@@ -204,6 +225,19 @@ func SARIFWithOptions(findings []Finding, toolVersion string, opts Options) ([]b
 	}
 	if opts.Coverage != nil {
 		run.Properties["coverage"] = opts.Coverage
+	}
+	if t := opts.Truncation; t != nil && t.DroppedMatches > 0 {
+		run.Properties["truncation"] = t
+	}
+	if x := opts.Exclusions; x != nil && (len(x.Dirs) > 0 || len(x.Exts) > 0) {
+		out := *x
+		if out.Dirs == nil {
+			out.Dirs = []string{}
+		}
+		if out.Exts == nil {
+			out.Exts = []string{}
+		}
+		run.Properties["exclusions"] = out
 	}
 	if len(run.Properties) == 0 {
 		run.Properties = nil

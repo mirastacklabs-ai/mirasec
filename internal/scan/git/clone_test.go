@@ -52,16 +52,20 @@ func fixtureBare(t *testing.T) string {
 		t.Fatal(err)
 	}
 	bare := filepath.Join(root, "remote.git")
-	if _, err := gg.PlainClone(bare, true, &gg.CloneOptions{URL: work}); err != nil {
+	// A mirror clone copies refs/heads/* as is (a plain bare clone would only
+	// keep the checked-out branch under refs/heads and file the rest under
+	// refs/remotes/origin), so the remote serves both branches.
+	if _, err := gg.PlainClone(bare, true, &gg.CloneOptions{URL: work, Mirror: true}); err != nil {
 		t.Fatal(err)
 	}
-	// make sure the bare repo has both branches as refs/heads/*
 	br, err := gg.PlainOpen(bare)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := br.Reference(plumbing.NewBranchReferenceName("feature"), true); err != nil {
-		t.Skipf("fixture lacks feature branch in bare repo: %v", err)
+	for _, b := range []string{"trunk", "feature"} {
+		if _, err := br.Reference(plumbing.NewBranchReferenceName(b), true); err != nil {
+			t.Fatalf("fixture lacks branch %s in the bare repo: %v", b, err)
+		}
 	}
 	return bare
 }
