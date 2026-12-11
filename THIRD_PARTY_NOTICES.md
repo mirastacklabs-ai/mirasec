@@ -52,7 +52,7 @@ Modules marked (MPL) are under the Mozilla Public License 2.0. mirasec uses them
 | go.uber.org/zap | v1.28.0 | MIT | https://pkg.go.dev/go.uber.org/zap |
 | golang.org/x/crypto | v0.60.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/crypto |
 | golang.org/x/mod | v0.42.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/mod |
-| golang.org/x/net | v0.63.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/net |
+| golang.org/x/net | v0.64.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/net |
 | golang.org/x/sync | v0.25.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/sync |
 | golang.org/x/sys | v0.50.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/sys |
 | golang.org/x/tools | v0.52.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/tools |
