@@ -3,7 +3,7 @@ module github.com/mirastacklabs-ai/mirasec
 go 1.27.5
 
 require (
-	github.com/go-git/go-git/v5 v5.19.4
+	github.com/go-git/go-git/v5 v5.19.5
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/gofrs/uuid/v5 v5.1.0
 	github.com/hashicorp/golang-lru/v2 v2.0.7
